@@ -339,6 +339,9 @@
   - 옛 가설("Download는 권한 사본이 있어 License 없이도 내려받는다")은 지금 구조와 맞지 않아 버렸다. Download는 사본 없이 License에 묻고, 응답이 없으면 미보유로 바꾸지 않고 503으로 끝낸다.
   - 넣지 않은 것: 장애 중에 한 구매가 복구 뒤 지급되는지. License 여정(`verify-license.py`)의 재시작 단계가 다룬다.
 - [x] **T50. `docs/api-demo.md`가 걷어낸 결제 시뮬레이터·콜백 API를 안내한다** — PR #292 ([결정 remove-pg-adapters](../../docs/decisions.md#remove-pg-adapters)): 문서 전체가 재작성 전 기록(없는 `scripts/api-demo.sh`, 시뮬레이터, 할인·월 마감)이어서 지금 있는 여정 작업 목록과 `PurchaseJourney`가 밟는 호출 순서로 다시 썼다. 옛 절차와 실행 기록은 git 이력에 둔다.
+- [ ] **T54. 여정 뒤 관측(`StackObservations.awaitQuiescent`)이 놓칠 수 있는 두 틈** (PR #290 재리뷰 2에서 이관)
+  - 틈 1: 소비 그룹이 위치를 한 번도 기록하지 못한 채 구성원이 내려갔거나 재할당 중이면, 맡은 파티션도 기록한 위치도 없어 그 그룹을 건너뛴다. 할 일: 떠 있는 앱이 가져야 할 소비 그룹·토픽 목록을 기준으로 확인하고, 확인할 수 없는 그룹은 기다리거나 실패로 본다.
+  - 틈 2: 그룹을 차례로 보는 사이에 뒤쪽 소비자가 새 이벤트를 내보내고 릴레이가 곧바로 `SENT`로 바꾸면, 그 메시지가 아직 소비되지 않았어도 한 번의 확인이 통과한다. 할 일: 같은 상태(Outbox 0건, 토픽 끝 위치와 그룹 위치가 같음)가 연속 두 번 유지될 때만 통과시킨다.
 - [ ] **T45. HTTP 오류 관측: 구조화 로그와 로그 수집** ([결정 error-observability](../../docs/decisions.md#error-observability) 3·4)
   - 앞 단계: 1(경보 `HttpServerErrorRateHigh`)·2(`http_server_requests`의 `error_code` 태그)는 PR #273.
   - 할 일 3: 앱 12개의 콘솔 로그를 구조화(JSON) 형식으로 낸다. Spring Boot 3.5의 `logging.structured.format.console`로 켤 수 있다. 값 안의 개행이 이스케이프되므로 `GlobalExceptionHandler`의 `malformed request` 로그에 요청 값이 실려 로그 줄을 위조할 수 있는 경로([결정 remove-unknown-property-net](../../docs/decisions.md#remove-unknown-property-net)의 선택지 C)가 함께 닫히는지 확인한다. 정할 것: 형식(ecs·logstash 등), 컨테이너 배포에서만 켤지 로컬 `bootRun`·테스트에서도 켤지. 로그를 읽는 검증 도구(`tools/verification`)가 평문 형식에 기대는지 먼저 확인한다.
