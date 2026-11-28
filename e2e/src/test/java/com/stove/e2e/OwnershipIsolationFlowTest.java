@@ -124,13 +124,16 @@ class OwnershipIsolationFlowTest {
     }
 
     /**
-     * 열두 앱이 모두 떠 있는 정상 여정 뒤의 관측: 내보낼 이벤트가 남아 있지 않고, 재시도를 소진해 격리된 메시지가 없다.
+     * 열두 앱이 모두 떠 있는 정상 여정 뒤의 관측: 내보낼 이벤트가 남아 있지 않고, 받은 쪽이 모두 읽었고, 재시도를
+     * 소진해 격리 표나 DLT 토픽으로 넘어간 메시지가 없다.
      * 여정이 초록인 채로 릴레이가 막혀 있거나 소비자 하나가 계속 실패하고 있어도 여기서 드러난다.
      */
     @Test
     @Order(4)
     void afterTheJourneyNothingIsStuckOrQuarantined(LocalStack stack) {
         StackObservations.requireOutboxDrained(stack);
+        StackObservations.awaitConsumersCaughtUp();
         StackObservations.requireNothingQuarantined(stack);
+        StackObservations.requireNothingDeadLettered();
     }
 }
