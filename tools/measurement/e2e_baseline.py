@@ -30,11 +30,13 @@ GUARD_VIOLATION = 2
 RESTORE_UNCONFIRMED = 3
 CONDITION_KEYS = ("seconds", "warmup", "buyers", "faults")
 _SERIES = re.compile(r"^[a-z0-9][a-z0-9.-]{0,40}$")
-# 장애 4종을 한 회차에 겹치지 않게 넣는다(첫 주문 기준 초). 각 장애의 흔적이 다른 소비 그룹·토픽에 남아 서로 구분된다.
+# 장애 4종을 한 회차에 겹치지 않게 넣는다(첫 주문 기준 초). 권한 회수와 재시작은 둘 다 License 에 넣지만 37초 떨어져 있어
+# 시각으로 구분되고, 나머지는 흔적이 남는 토픽·소비 그룹이 다르다.
 SMOKE_FAULTS = [
     "db-revoke:at=40,for=3,table=stove_license.product_license",   # 재시도 창보다 짧다 → 재시도 뒤 완료
     "malformed:at=60,topic=stove.order.v1,count=1",                 # 그 토픽 소비 그룹마다 격리
-    "kill:at=80,for=10,service=settlement",                         # 정산 소비자 재시작
+    # 소비자 재시작(E13 시나리오 5). settlement 는 소비를 꺼 두어(결정 settlement-consumption-off) 죽여도 흔적이 없다.
+    "kill:at=80,for=10,service=license",
     "dlt-limit:at=100,for=15,limit=512",                            # 결정 235 Store DLT 쓰기 거부 → 복구 뒤 단일 저장
 ]
 
