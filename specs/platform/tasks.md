@@ -304,9 +304,7 @@
   - [ ] settlement의 PG 포트 구현을 넣고 `SETTLEMENT_CONSUMPTION_ENABLED`를 켠다.
   - [ ] 결제 실패·환불 여정과 야간 검증을 되살린다.
 
-- [ ] **T42. 층 1 smoke의 정산 소비자 재시작 장애가 흔적을 남기지 않는다** ([결정 settlement-consumption-off](../../docs/decisions.md#settlement-consumption-off))
-  - 어디서: `tools/measurement/e2e_baseline.py`의 `SMOKE_FAULTS` 중 `kill:...service=settlement`(정산 소비자 재시작).
-  - 목표: settlement가 소비하지 않는 동안 이 장애는 흔적을 남기지 않으므로 다른 소비 앱으로 바꾸거나 뺀다.
+- [x] **T42. 층 1 smoke의 정산 소비자 재시작 장애가 흔적을 남기지 않는다** — PR #293 ([결정 settlement-consumption-off](../../docs/decisions.md#settlement-consumption-off)): 재시작 대상을 `settlement`에서 `license`로 바꿨다(실험 E13 시나리오 5가 원래 License 소비자 재시작이다). 실제 smoke에서 장애 회차의 적체 해소가 45.5초(정상 2.8초)로 흔적이 남는다.
 
 - [x] **T43. `e2e`의 옛 `e2eTest` 여정이 지금 없는 API를 부른다** — PR #275 ([결정 remove-pg-adapters](../../docs/decisions.md#remove-pg-adapters))
   - 지운 것: `TrackBCommerceFlowTest`·`TrackCFulfillmentFlowTest`·`PaymentFailurePathTest`·`PaymentSimulatorE2eTest`·`PromotionOperationsE2eTest`(payment·settlement에 없는 콜백·시뮬레이터·`settlements/orders` 경로)와 `TrackACreatorFlowTest`(Studio에 없는 `credentials`·`store-page-revisions`·`submissions`·`ci`·`testers` 경로). `E2eClient`의 콜백 서명과 `postUnsigned`, `Journey`의 여정 값도 지웠다.
