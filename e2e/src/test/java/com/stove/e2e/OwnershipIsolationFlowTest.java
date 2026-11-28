@@ -131,8 +131,7 @@ class OwnershipIsolationFlowTest {
     @Test
     @Order(4)
     void afterTheJourneyNothingIsStuckOrQuarantined(LocalStack stack) {
-        StackObservations.requireOutboxDrained(stack);
-        StackObservations.awaitConsumersCaughtUp();
+        StackObservations.awaitQuiescent(stack);
         StackObservations.requireNothingQuarantined(stack);
         StackObservations.requireNothingDeadLettered();
     }
