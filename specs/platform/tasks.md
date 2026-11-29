@@ -356,7 +356,7 @@
   - [ ] [외부 대기] 사용자가 에이전트 전용 GitHub 계정(또는 GitHub App)과 토큰을 준비하고 저장소 쓰기 권한을 준다. 규칙셋 변경을 지시한다.
   - [x] 직접 확인할 범위 — 모든 PR. 문서만 바꾼 PR도 예외가 아니다([결정 approve-every-pr](../../docs/decisions.md#approve-every-pr)).
   - [x] 열어 둘 수 있는 미병합 PR 수 — 상한과 묶기 규칙을 두지 않는다([결정 no-open-pr-cap](../../docs/decisions.md#no-open-pr-cap)).
-  - [ ] PR 템플릿에 `읽는 순서` 절(핵심 파일을 읽을 순서대로, 훑어봐도 되는 기계적 변경, 바뀐 계약, 직접 돌려볼 명령)을 두고, 코드 PR에서 비어 있으면 `review-gate`가 실패한다([결정 pr-reading-guide](../../docs/decisions.md#pr-reading-guide)). 계정 준비와 무관하게 진행한다.
+  - [x] PR 템플릿에 `읽는 순서` 절(핵심 파일을 읽을 순서대로, 훑어봐도 되는 기계적 변경, 바뀐 계약, 직접 돌려볼 명령)을 두고, 코드 PR에서 비어 있으면 `review-gate`가 실패한다([결정 pr-reading-guide](../../docs/decisions.md#pr-reading-guide)) — PR #297. "비어 있지 않다"는 그 절이 바뀐 코드 파일(`*.md`가 아닌 것)을 경로나 파일 이름으로 하나 이상 짚는 것으로 본다(`review_gate.reading_guide_errors`). 리뷰 묶음은 그 절을 구현한 쪽의 주장으로 표시해 넘기고, 기계적 변경 분류가 맞는지 리뷰어가 diff와 대조한다.
   - [ ] 에이전트 실행 환경(Claude Code·Codex·kirocrew)의 `gh`·`git push` 인증을 전용 계정으로 바꾼다. 사용자 토큰은 에이전트 환경에 두지 않는다.
   - [ ] main 규칙셋: 필수 승인 1건, 마지막 push 뒤 재승인, push 뒤 옛 승인 무효.
   - [ ] `pr_finish.py`: `merge`를 없애거나 승인 상태 확인으로 바꾸고, `check`가 승인 대기를 알린다. `start_task.py`·`finish-pr` skill·PR 템플릿을 맞춘다.
