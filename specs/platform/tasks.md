@@ -352,6 +352,17 @@
 
 ## CI·PR 도구
 
+- [ ] **T56. 병합 전에 사용자가 PR을 직접 승인한다** ([결정 human-approval-before-merge](../../docs/decisions.md#human-approval-before-merge))
+  - [ ] [외부 대기] 사용자가 에이전트 전용 GitHub 계정(또는 GitHub App)과 토큰을 준비하고 저장소 쓰기 권한을 준다. 규칙셋 변경을 지시한다.
+  - [x] 직접 확인할 범위 — 모든 PR. 문서만 바꾼 PR도 예외가 아니다([결정 approve-every-pr](../../docs/decisions.md#approve-every-pr)).
+  - [x] 열어 둘 수 있는 미병합 PR 수 — 상한과 묶기 규칙을 두지 않는다([결정 no-open-pr-cap](../../docs/decisions.md#no-open-pr-cap)).
+  - [ ] PR 템플릿에 `읽는 순서` 절(핵심 파일을 읽을 순서대로, 훑어봐도 되는 기계적 변경, 바뀐 계약, 직접 돌려볼 명령)을 두고, 코드 PR에서 비어 있으면 `review-gate`가 실패한다([결정 pr-reading-guide](../../docs/decisions.md#pr-reading-guide)). 계정 준비와 무관하게 진행한다.
+  - [ ] 에이전트 실행 환경(Claude Code·Codex·kirocrew)의 `gh`·`git push` 인증을 전용 계정으로 바꾼다. 사용자 토큰은 에이전트 환경에 두지 않는다.
+  - [ ] main 규칙셋: 필수 승인 1건, 마지막 push 뒤 재승인, push 뒤 옛 승인 무효.
+  - [ ] `pr_finish.py`: `merge`를 없애거나 승인 상태 확인으로 바꾸고, `check`가 승인 대기를 알린다. `start_task.py`·`finish-pr` skill·PR 템플릿을 맞춘다.
+  - [ ] AGENTS.md 1절·5절의 "에이전트가 사용자 지시 없이 병합한다"를 이 결정으로 바꾼다.
+  - 완료 조건: 에이전트 계정으로 연 PR이 사용자 승인 없이는 병합되지 않고(시도해 거절을 확인), 승인 뒤 push가 승인을 무효로 만든다.
+
 [결정 rereview-cap-two](../../docs/decisions.md#rereview-cap-two)로 재리뷰 2회차에서 옮긴 지적이다.
 
 - [ ] `pr_finish.py main_ci_failure`가 main push CI를 최근 100건만 읽는다. 실패 뒤 취소·건너뜀이 100건 넘게 쌓이면 실패한 run을 찾지 못하고 복구 PR까지 막는다. 성공·실패를 찾거나 이력이 끝날 때까지 페이지를 넘겨 읽는다(PR #261 재리뷰 2 R1, medium)
