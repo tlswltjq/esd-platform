@@ -2979,6 +2979,15 @@
 - 구분: 추천 수용
 - 결과: [PR #296](https://github.com/tlswltjq/esd-platform/pull/296) (결정 기록), [PR #297](https://github.com/tlswltjq/esd-platform/pull/297) (구현), 근거 색인 2026-11-29 읽는 순서 행
 
+<a id="keep-packet-cross-review"></a>
+## 교차 리뷰는 리뷰 묶음 방식을 유지한다 — Codex 자체 코드 리뷰 기능으로 바꾸지 않는다
+- 문제: 교차 리뷰는 `cross_review.py`가 `codex exec`에 리뷰 묶음(AGENTS 코드 규칙, 이 PR의 결정 원문, 언급된 요구사항 절, 이전 지적, 읽는 순서 주장, diff)을 넣어 받는다([결정 145](#review-packet)·[결정 237](#cross-review-invocation)). Codex에는 자체 코드 리뷰 기능이 둘 있다 — 로컬 `codex review --base`(codex-cli 0.166.0에 있음)와 PR에 Codex가 리뷰를 다는 GitHub 연동. 사용자가 PR을 GitHub에서 직접 읽게 되어([결정 human-approval-before-merge](#human-approval-before-merge)) 인라인 지적이 읽기에 도움이 될 수 있다. GitHub 연동의 현재 요금·한도·설정은 확인하지 않았다.
+- 선택지: A 지금 방식 유지 — 묶음의 맥락, 모델·추론 수준 확인, 재리뷰 차분 제어, `review-gate`가 그대로다, 지적이 PR 본문 표에만 남는다 / B 지금 방식을 게이트로 두고 GitHub 연동 리뷰를 PR 3~5건에 함께 돌려 지적을 비교한 뒤 정한다 — 품질을 비교할 수 있다, 그동안 Codex 사용량이 두 배다 / C GitHub 연동 리뷰로 바로 바꾼다 — 인라인 지적과 봇 계정의 리뷰 기록을 얻는다, 모델·추론 수준을 고정·확인하기 어렵고 묶음을 넘기지 못하며 `review-gate`·재리뷰 규칙을 다시 써야 한다 (추천: B — 한 번에 바꾸면 리뷰 품질이 떨어졌는지 알 방법이 없다)
+- 내 의견: "코덱스 코드리뷰 기능 사용하는것은 별로야?" → 비교를 받은 뒤 "리뷰는  현재 방식을 유지하겠음."
+- 선택: A — 리뷰 묶음과 `cross_review.py`를 그대로 쓴다. 비교 실험은 하지 않는다. 사용자는 이유를 따로 적지 않았다.
+- 구분: 추천과 다른 선택
+- 결과: [PR #298](https://github.com/tlswltjq/esd-platform/pull/298) (결정 기록). 도구 변경 없음
+
 ---
 
 ## 검증하며 드러난 것
