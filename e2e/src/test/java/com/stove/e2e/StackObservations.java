@@ -58,19 +58,13 @@ final class StackObservations {
         assertThat(expected).as("떠 있는 앱이 가져야 할 소비 그룹").isNotEmpty();
         Settling settling = new Settling();
         try (Admin admin = Admin.create(Map.<String, Object>of("bootstrap.servers", brokers()))) {
-            Awaitility.await().atMost(Duration.ofSeconds(120)).pollInterval(Duration.ofSeconds(2)).untilAsserted(() -> {
-                Map<String, String> unsentBefore = unsent(stack, schemas);
-                Consumption consumption = consumption(admin, expected);
-                Map<String, String> unsentAfter = unsent(stack, schemas);
-                if (!unsentBefore.isEmpty() || !consumption.behind().isEmpty() || !unsentAfter.isEmpty()) {
-                    settling.disturbed();
-                }
-                assertThat(unsentBefore).as("나가지 않은 Outbox 이벤트(스키마=건수)").isEmpty();
-                assertThat(consumption.behind()).as("다 읽지 못했거나 확인할 수 없는 소비 그룹(그룹=사유)").isEmpty();
-                assertThat(unsentAfter).as("소비 중에 새로 생겨 아직 나가지 않은 Outbox 이벤트(스키마=건수)").isEmpty();
-                assertThat(settling.clean(consumption.ends()))
-                        .as("직전 확인도 깨끗했고 그 뒤로 토픽의 끝 위치가 그대로다").isTrue();
-            });
+            Awaitility.await().atMost(Duration.ofSeconds(120)).pollInterval(Duration.ofSeconds(2))
+                    .untilAsserted(() -> settling.check(() -> {
+                        Map<String, String> unsentBefore = unsent(stack, schemas);
+                        Consumption consumption = consumption(admin, expected);
+                        return new Settling.Observation(
+                                unsentBefore, consumption.behind(), consumption.ends(), unsent(stack, schemas));
+                    }));
         }
     }
 
