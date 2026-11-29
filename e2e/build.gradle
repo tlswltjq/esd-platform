@@ -30,9 +30,11 @@ dependencies {
 // (실행 앱이 plain jar 를 만들지 않는 것과 같은 이유).
 tasks.named('jar') { enabled = false }
 
-// **기본 빌드에서 뺀다.** `./gradlew build` 는 스택이 떠 있다고 가정할 수 없다.
-// 여기가 켜져 있으면 컨테이너가 없는 로컬에서 전체 빌드가 항상 빨개진다.
-tasks.named('test') { enabled = false }
+// **기본 빌드는 여정을 돌리지 않는다.** `./gradlew build` 는 스택을 띄울 수 있다고 가정할 수 없다.
+// `test` 는 스택 없이 도는 단위 테스트(`@Tag("unit")`, 여정 도우미의 판정 로직)만 돌린다. 여정은 아래 표의 태스크다.
+tasks.named('test') {
+    useJUnitPlatform { includeTags 'unit' }
+}
 
 // 그레이들은 `-D` 를 테스트 JVM 으로 자동 전달하지 않는다. 여기서 넘기지 않으면
 // Stove 가 값을 영영 못 본다 — stove.java-base 의 `stove.openapi.update` 와 같은 자리다.

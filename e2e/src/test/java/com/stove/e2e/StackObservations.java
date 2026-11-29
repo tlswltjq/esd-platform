@@ -3,15 +3,17 @@ package com.stove.e2e;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
-import java.util.concurrent.atomic.AtomicReference;
 import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.admin.ConsumerGroupDescription;
 import org.apache.kafka.clients.admin.ConsumerGroupListing;
@@ -52,19 +54,22 @@ final class StackObservations {
     static void awaitQuiescent(LocalStack stack) {
         List<String> schemas = schemasWith(stack, "outbox_event");
         assertThat(schemas).as("Outbox가 있는 스키마").isNotEmpty();
-        List<String> expected = ConsumerGroups.expectedFor(stack.apps());
+        Map<String, List<String>> expected = ConsumerGroups.expectedFor(stack.apps());
         assertThat(expected).as("떠 있는 앱이 가져야 할 소비 그룹").isNotEmpty();
-        AtomicReference<Map<TopicPartition, Long>> lastCleanEnds = new AtomicReference<>();
+        Settling settling = new Settling();
         try (Admin admin = Admin.create(Map.<String, Object>of("bootstrap.servers", brokers()))) {
             Awaitility.await().atMost(Duration.ofSeconds(120)).pollInterval(Duration.ofSeconds(2)).untilAsserted(() -> {
-                Map<TopicPartition, Long> previous = lastCleanEnds.getAndSet(null);
-                assertThat(unsent(stack, schemas)).as("나가지 않은 Outbox 이벤트(스키마=건수)").isEmpty();
+                Map<String, String> unsentBefore = unsent(stack, schemas);
                 Consumption consumption = consumption(admin, expected);
+                Map<String, String> unsentAfter = unsent(stack, schemas);
+                if (!unsentBefore.isEmpty() || !consumption.behind().isEmpty() || !unsentAfter.isEmpty()) {
+                    settling.disturbed();
+                }
+                assertThat(unsentBefore).as("나가지 않은 Outbox 이벤트(스키마=건수)").isEmpty();
                 assertThat(consumption.behind()).as("다 읽지 못했거나 확인할 수 없는 소비 그룹(그룹=사유)").isEmpty();
-                assertThat(unsent(stack, schemas)).as("소비 중에 새로 생겨 아직 나가지 않은 Outbox 이벤트(스키마=건수)")
-                        .isEmpty();
-                lastCleanEnds.set(consumption.ends());
-                assertThat(previous).as("직전 확인도 깨끗했고 그 뒤로 토픽의 끝 위치가 그대로다").isEqualTo(consumption.ends());
+                assertThat(unsentAfter).as("소비 중에 새로 생겨 아직 나가지 않은 Outbox 이벤트(스키마=건수)").isEmpty();
+                assertThat(settling.clean(consumption.ends()))
+                        .as("직전 확인도 깨끗했고 그 뒤로 토픽의 끝 위치가 그대로다").isTrue();
             });
         }
     }
@@ -85,35 +90,59 @@ final class StackObservations {
     }
 
     /**
-     * 있어야 할 그룹마다 다 읽었는지 본다. 그룹이 브로커에 없거나, 구성원이 없거나, 재조정 중이면 "확인할 수 없다"로
-     * 적는다 — 그런 그룹을 건너뛰면 미처리 메시지가 있어도 통과한다. 위치를 기록한 파티션뿐 아니라 구성원이 지금 맡고
-     * 있는 파티션도 센다. 위치를 한 번도 기록하지 못한 파티션은 처음부터 다 남은 것이다(앱은 {@code earliest}부터 읽는다).
+     * 있어야 할 그룹마다, 읽어야 할 토픽을 다 읽었는지 본다. 그룹이 브로커에 없거나, 구성원이 없거나, 재조정 중이거나,
+     * 읽어야 할 토픽의 파티션을 맡고 있지 않으면 "확인할 수 없다"로 적는다 — 그런 것을 건너뛰면 미처리 메시지가 있어도
+     * 통과한다. 위치를 한 번도 기록하지 못한 파티션은 처음부터 다 남은 것이다(앱은 {@code earliest}부터 읽는다).
+     * 아직 만들어지지 않은 토픽은 읽을 것이 없으므로 세지 않는다.
      */
-    private static Consumption consumption(Admin admin, List<String> expected)
+    private static Consumption consumption(Admin admin, Map<String, List<String>> expected)
             throws InterruptedException, ExecutionException, TimeoutException {
         List<String> listed = admin.listConsumerGroups().all().get(15, TimeUnit.SECONDS).stream()
                 .map(ConsumerGroupListing::groupId).sorted().toList();
         // 목록(ConsumerGroups)이 낡으면 새 그룹을 보지 않게 된다. 조용히 넘어가지 않는다.
         assertThat(listed.stream().filter(group -> !ConsumerGroups.known(group)).toList())
                 .as("ConsumerGroups에 없는 소비 그룹 — 앱에 리스너가 생겼다면 목록에 더한다").isEmpty();
+        Set<String> existing = admin.listTopics().names().get(15, TimeUnit.SECONDS);
+        List<String> topics = expected.values().stream().flatMap(List::stream).distinct()
+                .filter(existing::contains).toList();
+        Map<String, List<TopicPartition>> partitions = new LinkedHashMap<>();
+        for (TopicDescription topic : admin.describeTopics(topics).allTopicNames().get(15, TimeUnit.SECONDS).values()) {
+            partitions.put(topic.name(), topic.partitions().stream()
+                    .map(partition -> new TopicPartition(topic.name(), partition.partition())).toList());
+        }
         Map<String, String> behind = new LinkedHashMap<>();
         Map<TopicPartition, Long> allEnds = new TreeMap<>(
                 Comparator.comparing(TopicPartition::topic).thenComparing(TopicPartition::partition));
-        List<String> present = expected.stream().filter(listed::contains).toList();
-        expected.stream().filter(group -> !listed.contains(group))
+        List<String> present = expected.keySet().stream().filter(listed::contains).toList();
+        expected.keySet().stream().filter(group -> !listed.contains(group))
                 .forEach(group -> behind.put(group, "브로커에 없다(합류하지 못했다)"));
         Map<String, ConsumerGroupDescription> described =
                 admin.describeConsumerGroups(present).all().get(15, TimeUnit.SECONDS);
         for (String group : present) {
             ConsumerGroupDescription description = described.get(group);
-            Map<TopicPartition, Long> positions = new LinkedHashMap<>();
+            Set<TopicPartition> assigned = new HashSet<>();
             for (MemberDescription member : description.members()) {
-                member.assignment().topicPartitions().forEach(partition -> positions.put(partition, 0L));
+                assigned.addAll(member.assignment().topicPartitions());
             }
-            if (description.state() != ConsumerGroupState.STABLE || positions.isEmpty()) {
+            if (description.state() != ConsumerGroupState.STABLE || assigned.isEmpty()) {
                 behind.put(group, "구성원이 파티션을 맡고 있지 않다(상태 " + description.state() + ")");
                 continue;
             }
+            Map<TopicPartition, Long> positions = new LinkedHashMap<>();
+            List<TopicPartition> unassigned = new ArrayList<>();
+            for (String topic : expected.get(group)) {
+                for (TopicPartition partition : partitions.getOrDefault(topic, List.of())) {
+                    positions.put(partition, 0L);
+                    if (!assigned.contains(partition)) {
+                        unassigned.add(partition);
+                    }
+                }
+            }
+            if (!unassigned.isEmpty()) {
+                behind.put(group, "읽어야 할 파티션을 맡고 있지 않다 " + unassigned);
+                continue;
+            }
+            assigned.forEach(partition -> positions.putIfAbsent(partition, 0L));
             Map<TopicPartition, OffsetAndMetadata> committed = admin.listConsumerGroupOffsets(group)
                     .partitionsToOffsetAndMetadata().get(15, TimeUnit.SECONDS);
             committed.forEach((partition, offset) -> positions.put(partition, offset == null ? 0L : offset.offset()));
