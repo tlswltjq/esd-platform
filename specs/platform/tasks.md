@@ -338,6 +338,9 @@
   - 넣지 않은 것: 장애 중에 한 구매가 복구 뒤 지급되는지. License 여정(`verify-license.py`)의 재시작 단계가 다룬다.
 - [x] **T50. `docs/api-demo.md`가 걷어낸 결제 시뮬레이터·콜백 API를 안내한다** — PR #292 ([결정 remove-pg-adapters](../../docs/decisions.md#remove-pg-adapters)): 문서 전체가 재작성 전 기록(없는 `scripts/api-demo.sh`, 시뮬레이터, 할인·월 마감)이어서 지금 있는 여정 작업 목록과 `PurchaseJourney`가 밟는 호출 순서로 다시 썼다. 옛 절차와 실행 기록은 git 이력에 둔다.
 - [x] **T54. 여정 뒤 관측(`StackObservations.awaitQuiescent`)이 놓칠 수 있는 두 틈** — PR #295 (PR #290 재리뷰 2에서 이관): 앱별로 있어야 할 소비 그룹과 읽어야 할 토픽 목록(`ConsumerGroups`)을 기준으로 보고, 브로커에 없거나 구성원이 없거나 토픽을 맡지 않은 그룹은 건너뛰지 않는다. 깨끗한 확인이 연속 두 번이고 그 사이 토픽의 끝 위치가 그대로일 때만 통과한다. 목록에 없는 그룹이 보이면 실패한다.
+- [ ] **T55. `awaitQuiescent`가 `Settling.check`를 부르는 한 줄에는 테스트가 없다** (PR #295 재리뷰 2에서 이관)
+  - 지금: 확인 한 번의 판정은 `Settling.check`에 있고 단위 테스트가 그것을 직접 부른다. `StackObservations.awaitQuiescent`가 이 메서드를 되풀이해 부르는 연결을 지우거나 우회해도 단위 테스트는 통과한다.
+  - 할 일: 관측(Outbox·소비 그룹 조회)을 바꿔 끼울 수 있는 경계로 `awaitQuiescent`의 흐름 자체를 테스트하고, 연결을 뺐을 때 실패하는지 확인한다.
 - [x] **T45. HTTP 오류 관측: 구조화 로그와 로그 수집** — PR #294 ([결정 error-observability](../../docs/decisions.md#error-observability) 3·4)
   - 형식 ECS([결정 structured-log-format](../../docs/decisions.md#structured-log-format)), 컨테이너 스택에서만([결정 structured-logs-in-containers-only](../../docs/decisions.md#structured-logs-in-containers-only)), 수집기는 소켓 없이 로그 디렉터리를 읽는다([결정 log-collection-by-file-mount](../../docs/decisions.md#log-collection-by-file-mount)), 로그·트레이스 보존 24시간([결정 log-retention-one-day](../../docs/decisions.md#log-retention-one-day)·[결정 trace-retention-matches-logs](../../docs/decisions.md#trace-retention-matches-logs)).
   - 조회 방법은 [실행 안내](../../docs/getting-started.md#logs).
