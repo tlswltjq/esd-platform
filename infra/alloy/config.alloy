@@ -1,0 +1,68 @@
+// Alloy — 로그 수집기. Docker 가 받아 적은 컨테이너 로그 파일을 읽어 Loki 로 보낸다
+// (결정 log-collection-by-file-mount: Docker 소켓을 쓰지 않고 로그 디렉터리를 읽기 전용으로 읽는다).
+//
+// 파일 이름은 컨테이너 ID 라 그것만으로는 어느 서비스인지 알 수 없다. 앱 서비스는 json-file 드라이버의
+// `labels` 옵션으로 Compose 프로젝트·서비스 이름을 줄마다 `attrs` 에 싣는다(docker-compose.apps.yml 의 x-app).
+// 그 표시가 없거나 프로젝트가 다른 줄은 버린다 — 이 호스트의 다른 컨테이너 로그까지 모으지 않는다.
+
+local.file_match "containers" {
+  path_targets = [{ __path__ = "/var/lib/docker/containers/*/*-json.log" }]
+}
+
+loki.source.file "containers" {
+  targets    = local.file_match.containers.targets
+  forward_to = [loki.process.apps.receiver]
+}
+
+loki.process "apps" {
+  forward_to = [loki.write.default.receiver]
+
+  // Docker json-file 한 줄: {"log":"...","stream":"stdout","attrs":{...},"time":"..."}
+  stage.json {
+    expressions = {
+      line    = "log",
+      stream  = "stream",
+      time    = "time",
+      project = "attrs.\"com.docker.compose.project\"",
+      service = "attrs.\"com.docker.compose.service\"",
+    }
+  }
+
+  stage.labels {
+    values = { project = "", service = "", stream = "" }
+  }
+
+  stage.match {
+    selector = "{project!=\"" + sys.env("LOG_COMPOSE_PROJECT") + "\"}"
+    action   = "drop"
+  }
+
+  stage.timestamp {
+    source = "time"
+    format = "RFC3339Nano"
+  }
+
+  stage.output {
+    source = "line"
+  }
+
+  // 앱이 낸 ECS JSON({"log":{"level":"WARN",...},...})에서 수준만 라벨로 올린다.
+  // JSON 이 아닌 줄(기동 배너 등)은 수준 없이 그대로 들어간다.
+  stage.json {
+    expressions = { level = "log.level" }
+  }
+
+  stage.labels {
+    values = { level = "" }
+  }
+
+  stage.label_drop {
+    values = ["project", "filename"]
+  }
+}
+
+loki.write "default" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

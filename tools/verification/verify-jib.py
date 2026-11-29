@@ -187,6 +187,9 @@ def main():
                           "healthcheck": configured["healthcheck"], "stop_grace_period": configured["stop_grace_period"],
                           "ports": ["127.0.0.1:" + str(port + offset) + ":" + str(port)], "mem_limit": "768m",
                           "networks": ["app"]}
+        # 로그 줄에 프로젝트·서비스 이름을 싣는 설정(결정 log-collection-by-file-mount)을 그대로 가져온다.
+        if configured.get("logging"):
+            services[name]["logging"] = configured["logging"]
         if name == "gateway":
             del services[name]["ports"]
     prometheus = None
@@ -196,7 +199,7 @@ def main():
     tracing = None
     if args.tracing:
         from support.tracing_verification import TracingVerification
-        tracing = TracingVerification(ROOT, output, services, offset, run, capture, args.foundation_only)
+        tracing = TracingVerification(ROOT, output, services, offset, run, capture, args.foundation_only, project)
     compose = output / "compose.json"
     configuration = {"services": services, "networks": {"app": {}}}
     if tracing:
@@ -343,7 +346,7 @@ def main():
             recovery.close()
         if tracing:
             subprocess.run(docker + ["unpause", "kafka"], cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        for name in [*PORTS, *(["tempo", "grafana"] if tracing else []), *(["prometheus"] if prometheus else [])]:
+        for name in [*PORTS, *(["tempo", "grafana", "loki", "alloy"] if tracing else []), *(["prometheus"] if prometheus else [])]:
             with (output / (name + ".log")).open("w") as log:
                 subprocess.run(docker + ["logs", "--no-color", name], cwd=ROOT, stdout=log, stderr=subprocess.STDOUT)
         run(docker + ["down", "--volumes", "--remove-orphans"], "cleanup")

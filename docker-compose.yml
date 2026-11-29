@@ -200,6 +200,33 @@ services:
       - ./infra/tempo/tempo.yml:/etc/tempo/tempo.yml:ro
       - tempo-data:/var/tempo
 
+  # 로그 저장소(결정 error-observability 4). Grafana 가 3100 으로 읽는다. 버전은 loki.yml 과 같이 움직인다.
+  loki:
+    image: grafana/loki:3.7.11
+    container_name: stove-loki
+    command: ["-config.file=/etc/loki/loki.yml"]
+    volumes:
+      - ./infra/loki/loki.yml:/etc/loki/loki.yml:ro
+      - loki-data:/loki
+
+  # 로그 수집기(결정 log-collection-by-file-mount). Docker 소켓 없이, Docker 가 받아 적은 컨테이너 로그 파일을
+  # 읽기 전용으로 읽어 Loki 로 보낸다. 호스트의 로그 파일은 root 소유라 root 로 돈다 — 마운트가 읽기 전용이고
+  # 소켓이 없어 이 컨테이너가 할 수 있는 일은 로그 읽기와 Loki 전송뿐이다.
+  # LOG_COMPOSE_PROJECT 와 Compose 프로젝트 표시가 같은 컨테이너의 줄만 보낸다(infra/alloy/config.alloy).
+  alloy:
+    image: grafana/alloy:v1.22.0
+    container_name: stove-alloy
+    user: "0"
+    command: ["run", "/etc/alloy/config.alloy", "--storage.path=/var/lib/alloy/data"]
+    environment:
+      LOG_COMPOSE_PROJECT: ${STOVE_APPS_PROJECT:-stove-apps}
+    volumes:
+      - ./infra/alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - alloy-data:/var/lib/alloy/data
+    depends_on:
+      - loki
+
   grafana:
     image: grafana/grafana:12.2.1
     container_name: stove-grafana
@@ -211,9 +238,12 @@ services:
     depends_on:
       - prometheus
       - tempo
+      - loki
 
 volumes:
   mysql-data:
   mongo-data:
   minio-data:
   tempo-data:
+  loki-data:
+  alloy-data:

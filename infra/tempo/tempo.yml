@@ -23,9 +23,11 @@ distributor:
 ingester:
   max_block_duration: 5m
 
+# 로그(Loki)와 같은 24시간을 둔다(결정 trace-retention-matches-logs). 다르면 로그에서 찾은 traceId 의
+# 트레이스가 이미 지워져 있다.
 compactor:
   compaction:
-    block_retention: 1h
+    block_retention: 24h
 
 storage:
   trace:

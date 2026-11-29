@@ -1,0 +1,43 @@
+# Loki — 로그 저장소. 로컬 개발·검증용 단일 프로세스 구성이다(결정 error-observability 4).
+#
+# 본문은 색인하지 않고 라벨(service·level·stream)만 색인한다. traceId 같은 값은 라벨로 올리지 않는다 —
+# 요청마다 스트림이 하나씩 생겨 느려진다. 본문 JSON 필드로 두고 질의할 때 거른다.
+#
+# 이미지 태그(3.7.11)와 이 파일은 같이 움직인다(tempo.yml 과 같은 이유).
+auth_enabled: false
+
+server:
+  http_listen_port: 3100
+
+common:
+  instance_addr: 127.0.0.1
+  path_prefix: /loki
+  replication_factor: 1
+  storage:
+    filesystem:
+      chunks_directory: /loki/chunks
+      rules_directory: /loki/rules
+  ring:
+    kvstore:
+      store: inmemory
+
+schema_config:
+  configs:
+    - from: 2026-01-01
+      store: tsdb
+      object_store: filesystem
+      schema: v13
+      index:
+        prefix: index_
+        period: 24h
+
+limits_config:
+  retention_period: 24h
+
+compactor:
+  working_directory: /loki/compactor
+  retention_enabled: true
+  delete_request_store: filesystem
+
+analytics:
+  reporting_enabled: false

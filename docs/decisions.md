@@ -2820,9 +2820,10 @@
 - 선택: 1·2·3·4 모두. 임계값·태그 이름 등 세부는 채팅에서 "정할 것"으로만 적었고 구현하며 정했다(AI 해석).
   - 1: `HttpServerErrorRateHigh` — 서비스별 5xx 비율이 5%를 넘은 채 5분, `warning`. `/actuator` 요청은 뺀다(헬스 체크의 503은 `ServiceDown`이 다루고 스크레이프가 분모를 채운다).
   - 2: `http_server_requests`에 `error_code` 태그. 실패 응답(`ApiResponse.error`)의 코드를 싣고 성공은 `none`. MVC 앱만 해당한다(Gateway·웹 BFF는 WebFlux).
-  - 3·4: 후속 PR에서 정한 세부를 이 항목에 더한다.
+  - 3: 형식은 ECS([결정 structured-log-format](#structured-log-format)), 컨테이너 스택에서만 켠다([결정 structured-logs-in-containers-only](#structured-logs-in-containers-only)).
+  - 4: 수집기는 소켓 없이 로그 디렉터리를 읽고([결정 log-collection-by-file-mount](#log-collection-by-file-mount)), 로그와 트레이스를 24시간 보존한다([결정 log-retention-one-day](#log-retention-one-day)·[결정 trace-retention-matches-logs](#trace-retention-matches-logs)).
 - 구분: 추천과 다른 선택
-- 결과: 1·2 [PR #273](https://github.com/tlswltjq/esd-platform/pull/273), 근거 색인 2026-11-28 HTTP 오류 지표 행. 3·4는 후속 PR에서 이 줄을 채운다
+- 결과: 1·2 [PR #273](https://github.com/tlswltjq/esd-platform/pull/273), 근거 색인 2026-11-28 HTTP 오류 지표 행. 3·4 [PR #294](https://github.com/tlswltjq/esd-platform/pull/294), 근거 색인 2026-11-29 로그 수집 행
 
 <a id="remove-envelope-term"></a>
 ## "봉투"라는 용어를 걷어내고 `EventEnvelope`를 `EventMessage`로 바꾼다
@@ -2896,6 +2897,51 @@
 - 선택: B — `UploadFiles.stage`가 상한을 넘으면 `PAYLOAD_TOO_LARGE`(413)로 던진다. 빌드 등록과 썸네일 업로드가 같은 메서드를 쓴다. 빈 파일, ZIP 형식 위반, 썸네일의 픽셀 상한(8192) 초과는 크기 한도가 아니라 입력 형식 문제라 400 `INVALID_REQUEST` 그대로 둔다(AI 해석).
 - 구분: 추천 수용
 - 결과: [PR #291](https://github.com/tlswltjq/esd-platform/pull/291), 근거 색인 2026-11-29 Studio 413 오류 코드 행
+
+<a id="structured-log-format"></a>
+## 구조화 로그의 형식은 ECS다
+- 문제: [결정 error-observability](#error-observability)의 3(구조화 로그)에서 형식을 정하지 않았다. 앱 12개는 평문 한 줄(`WARN [order,<traceId>,<spanId>] ...`)로 로그를 낸다. 수집기가 수준·서비스·traceId를 뽑으려면 정규식으로 잘라야 하고, 스택 트레이스는 줄마다 따로 수집되며, 요청 값의 개행으로 가짜 로그 줄을 만들 수 있다([결정 remove-unknown-property-net](#remove-unknown-property-net)의 선택지 C).
+- 선택지: A ECS — 공개 표준 필드(`@timestamp`·`log.level`·`service.name`·`error.stack_trace`), 서비스 이름이 표준 필드 / B Logstash — 필드가 평평해 Loki 질의가 짧지만 서비스 이름을 따로 넣어야 한다 / C GELF — 수준이 숫자이고 Graylog용이다 (추천: A — 서비스 이름이 표준 필드로 들어가 앱 12개를 추가 설정 없이 구분하고, 수집기를 바꿔도 필드 뜻이 유지된다)
+- 내 의견: "A, 수집기의 동작 원리도 설명해줘"
+- 선택: A — Spring Boot의 `logging.structured.format.console=ecs`. 켜는 범위(컨테이너만인지 로컬·테스트도인지)와 수집 방식은 따로 정한다. 실제 출력은 점 이름이 아니라 중첩 객체다(`{"log":{"level":…},"service":{"name":…}}`). 수집기와 질의는 그 모양을 따른다.
+- 구분: 추천 수용
+- 결과: [PR #294](https://github.com/tlswltjq/esd-platform/pull/294), 근거 색인 2026-11-29 로그 수집 행
+
+<a id="log-collection-by-file-mount"></a>
+## 로그 수집기는 Docker 소켓 없이 컨테이너 로그 디렉터리를 읽기 전용으로 읽는다
+- 문제: [결정 error-observability](#error-observability)의 4(Loki 수집)에서 수집 방식을 정하지 않았다. 앱은 표준 출력에 쓰고 Docker가 호스트의 `/var/lib/docker/containers/<id>/<id>-json.log`에 받아 적는다. 수집기가 이 로그에 어떻게 닿느냐가 권한과 구성의 차이를 만든다. 지금 `docker-compose.yml`에는 소켓·호스트 경로 마운트가 없다.
+- 선택지: A 수집기 + Docker 소켓 — 자동 발견·자동 라벨, 소켓은 사실상 호스트 관리자 권한 / B 수집기 + 로그 디렉터리 읽기 전용 마운트 — 권한이 로그 읽기로 한정, 서비스 이름을 붙일 로그 태그 설정이 필요 / C Loki Docker 로그 드라이버 — 호스트 데몬에 플러그인 설치, `docker logs`가 제한될 수 있다 / D 앱이 Loki로 직접 전송 — 앱 12개에 의존성·주소가 들어가고 Loki 장애가 앱에 닿는다 (추천: B — 소켓 마운트가 없는 기존 경계를 로그 수집 때문에 열지 않고, 앱을 건드리지 않는다)
+- 내 의견: "B"
+- 선택: B — 수집기 컨테이너가 Docker의 컨테이너 로그 디렉터리를 읽기 전용으로 마운트해 읽고 Loki로 보낸다. 앱은 표준 출력만 쓴다.
+- 구분: 추천 수용
+- 결과: [PR #294](https://github.com/tlswltjq/esd-platform/pull/294), 근거 색인 2026-11-29 로그 수집 행
+
+<a id="structured-logs-in-containers-only"></a>
+## 구조화 로그는 컨테이너 스택에서만 켠다
+- 문제: JSON 로그([결정 structured-log-format](#structured-log-format))는 수집기가 읽기 좋지만 사람이 터미널에서 읽기는 나쁘다. 앱은 세 곳에서 돈다 — 컨테이너 스택(수집기가 있는 유일한 곳), 호스트 프로세스(`bootRun`·`:e2e`의 `LocalStack`), 테스트(CI 로그에서 사람이 실패 원인을 읽는다).
+- 선택지: A 컨테이너 스택에서만(Compose가 환경 변수로 켠다) — 로컬·테스트·CI는 평문 유지, 형식이 환경마다 다르다 / B 어디서나(앱 기본값) — 형식이 하나, 로컬과 CI 실패 로그가 읽기 어렵다 / C 기본 JSON, 로컬·테스트만 평문으로 끈다 — 켜는 것을 잊지 않지만 끄는 설정이 세 곳에 흩어진다 (추천: A — JSON이 필요한 이유는 수집이고 수집기는 컨테이너 스택에만 있다)
+- 내 의견: "A"
+- 선택: A — `docker-compose.apps.yml`이 앱 서비스에 `LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs`를 준다. 앱의 `application.yml`은 바꾸지 않는다. 요청 값의 개행으로 로그 줄을 위조하는 경로는 컨테이너 스택에서 닫히고 로컬 평문에는 남는다.
+- 구분: 추천 수용
+- 결과: [PR #294](https://github.com/tlswltjq/esd-platform/pull/294), 근거 색인 2026-11-29 로그 수집 행
+
+<a id="log-retention-one-day"></a>
+## 로그는 24시간 보존한다
+- 문제: Loki는 정한 기간이 지난 로그를 지운다. 길수록 과거 장애를 되짚기 좋지만 디스크를 쓴다. 이 스택은 로컬 개발·검증용이고 같은 스택의 Tempo는 트레이스를 1시간 보존한다. 트레이스→로그 연결은 둘 다 남아 있는 동안만 된다.
+- 선택지: A 1시간(Tempo와 같게) — 수명이 같아 연결이 끊기는 구간이 없다, 한 시간 전 오류를 못 본다 / B 24시간 — 하루 안의 문제를 되짚는다, 1시간 뒤에는 로그만 남는다 / C 7일 — 며칠 전과 비교한다, 디버그 수준 로그라 디스크를 많이 쓴다 (추천: B — 로그는 트레이스 없이도 쓸모가 있고 하루치면 "어제 돌린 것"을 확인하기에 충분하다)
+- 내 의견: "B, Tempo의 트레이스를 남기는 시간도 늘리는게 좋을까?"
+- 선택: B — `infra/loki/loki.yml`의 `limits_config.retention_period: 24h`. 격리 검증 스택은 저장소가 컨테이너와 함께 사라져 이 값의 영향을 받지 않는다. Tempo 보존 기간은 따로 정한다.
+- 구분: 추천 수용
+- 결과: [PR #294](https://github.com/tlswltjq/esd-platform/pull/294), 근거 색인 2026-11-29 로그 수집 행
+
+<a id="trace-retention-matches-logs"></a>
+## 트레이스도 로그와 같이 24시간 보존한다
+- 문제: Tempo는 트레이스를 1시간 보존하고 로그는 24시간 보존한다([결정 log-retention-one-day](#log-retention-one-day)). 어제 저녁의 오류 로그에서 traceId를 찾아도 그 트레이스는 이미 지워져 있다 — 로그→트레이스 연결이 23시간 동안 끊긴다. 1시간으로 둔 이유는 `tempo.yml`에 적혀 있지 않다.
+- 선택지: A 1시간 유지 — 변경 없음, 로그만 있고 트레이스가 없는 구간이 23시간 / B 24시간(로그와 같게) — 하루 동안 로그에서 트레이스로 건너간다, 트레이스 디스크 사용이 는다(샘플링 100%) / C 로그를 1시간으로 낮춰 맞춘다 — 방금 정한 24시간을 뒤집는다 (추천: B — 로그 수집의 목적이 오류 로그에서 그 요청의 흐름으로 건너가는 것인데 보존 기간이 다르면 대부분의 시간 동안 끊긴다. 비용은 디스크뿐이고 로컬 스택에서는 작다고 봤다. 실제 사용량은 재지 않았다)
+- 내 의견: "B"
+- 선택: B — `infra/tempo/tempo.yml`의 `block_retention: 24h`.
+- 구분: 추천 수용
+- 결과: [PR #294](https://github.com/tlswltjq/esd-platform/pull/294), 근거 색인 2026-11-29 로그 수집 행
 
 ---
 
