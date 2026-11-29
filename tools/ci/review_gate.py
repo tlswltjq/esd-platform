@@ -195,6 +195,12 @@ def check(body, files, expected_files=None, entries=None):
     return errors
 
 
+def mentions(text, file_name):
+    """PR #297 R1: 파일 이름이 다른 이름의 일부(`A.java.bak`·`BA.java`)가 아닌 독립된 낱말로 나오는지. 앞의 디렉터리는 따지지 않는다."""
+    # 한글 조사(`A.java의`)는 바로 붙을 수 있으므로 이름의 경계는 ASCII 글자로만 본다.
+    return bool(re.search(r'(?<![A-Za-z0-9_.-])' + re.escape(file_name) + r'(?![A-Za-z0-9_-]|\.[A-Za-z0-9_])', text))
+
+
 def reading_guide_errors(body, files):
     """결정 pr-reading-guide: 코드 PR의 `읽는 순서` 절이 바뀐 코드 파일을 하나도 짚지 않으면 오류."""
     code = [name for name in files if not name.endswith('.md')]
@@ -204,7 +210,7 @@ def reading_guide_errors(body, files):
     if lines is None:
         return ['PR 본문에 `## ' + GUIDE_TITLE + '` 절이 없다(결정 pr-reading-guide).']
     text = '\n'.join(lines)
-    if any(name in text or name.rsplit('/', 1)[-1] in text for name in code):
+    if any(mentions(text, name.rsplit('/', 1)[-1]) for name in code):
         return []
     return ['`' + GUIDE_TITLE + '` 절이 바뀐 코드 파일을 하나도 짚지 않는다(결정 pr-reading-guide). '
             '먼저 읽을 파일을 경로나 파일 이름으로 순서대로 적는다(주석·코드 블록 밖에).']

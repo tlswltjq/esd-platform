@@ -24,6 +24,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import review_gate  # noqa: E402
+
 INSTRUCTIONS = """# 리뷰 묶음 (결정 145)
 
 읽기 전용 교차 리뷰다. 파일을 고치거나 커밋·push·PR 댓글을 하지 않는다.
@@ -49,7 +52,6 @@ INPUT_CAP = 1000 * 1000
 MODULE_PATH = re.compile(r'^(?:apps|specs)/([a-z0-9-]+)/')
 
 
-GUIDE_SECTION = '## 읽는 순서'
 GUIDE_HEADING = '## 구현한 쪽이 적은 읽는 순서 (주장 — diff와 대조한다)'
 TARGET_LABEL = '리뷰 대상 커밋'
 # diff 본문의 줄은 `+`·`-`·공백으로 시작하므로 줄 머리에서만 찾는다.
@@ -284,7 +286,8 @@ def compose(root, base, head, since, pr_body, previous, list_docs, list_deleted=
             if titles:
                 out.append('바뀐 클래스가 나오는 다른 절(제목만, 필요하면 %s에서 연다):\n%s\n'
                            % (path, '\n'.join('- ' + t for t in titles)))
-    guide = '\n'.join(section(pr_body, GUIDE_SECTION).split('\n')[1:]).strip()
+    # PR #297 R2: 게이트가 검사하는 바로 그 절(주석·코드 블록 밖, 제목 일치)을 싣는다.
+    guide = '\n'.join(review_gate.section_lines(pr_body, review_gate.GUIDE_TITLE) or []).strip()
     if guide:
         out.append(GUIDE_HEADING + '\n')
         out.append(guide + '\n')

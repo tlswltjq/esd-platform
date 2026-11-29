@@ -229,6 +229,16 @@ class BuildTest(unittest.TestCase):
             self.assertNotIn(absent, packet)
         self.assertIn('pr-reading-guide', review_packet.INSTRUCTIONS)
 
+    def test_r2_the_guide_is_the_section_the_gate_checks_not_an_example_in_a_code_fence(self):
+        """PR #297 R2: 코드 블록 안의 `## 읽는 순서` 예시가 앞에 있어도 실제 절을 싣는다."""
+        self.write('apps/payment/src/main/java/a/Holder.java', 'class Holder { int x; }\n')
+        self.commit('fix: 보류')
+        body = ('## 계획과 구현\n\n```markdown\n## 읽는 순서\n\n- 예시일 뿐\n```\n\n'
+                '## 읽는 순서\n\n- 먼저 읽을 것: `Holder.java`\n\n## 검증\n')
+        packet, _, _ = review_packet.build(self.root, self.base, 'HEAD', pr_body=body)
+        self.assertIn('- 먼저 읽을 것: `Holder.java`', packet)
+        self.assertNotIn('예시일 뿐', packet)
+
     def test_packet_without_a_reading_guide_has_no_guide_heading(self):
         self.write('apps/payment/src/main/java/a/Holder.java', 'class Holder { int x; }\n')
         self.commit('fix: 보류')

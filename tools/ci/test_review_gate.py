@@ -172,6 +172,18 @@ class ReadingGuideTest(unittest.TestCase):
             with self.subTest(content=content):
                 self.assertEqual(len(review_gate.reading_guide_errors('## 읽는 순서\n\n' + content, CODE)), 1)
 
+    def test_r1_a_changed_file_name_inside_another_name_does_not_count(self):
+        """PR #297 R1: `A.java.bak`·`BA.java`·`A.javascript`는 `A.java`를 짚은 것이 아니다."""
+        for other in ('A.java.bak', 'BA.java', 'A.javascript', 'my-A.java', 'A.java-old',
+                      'apps/license/src/main/java/A.java.orig'):
+            with self.subTest(other=other):
+                self.assertEqual(len(review_gate.reading_guide_errors('## 읽는 순서\n\n- `' + other + '`\n', CODE)), 1)
+
+    def test_r1_a_file_name_next_to_punctuation_or_in_another_directory_counts(self):
+        for mention in ('A.java.', 'A.java:12', '(A.java)', 'A.java의 잠금', 'java/A.java', '**A.java**', 'A.java,'):
+            with self.subTest(mention=mention):
+                self.assertEqual(review_gate.reading_guide_errors('## 읽는 순서\n\n- ' + mention + ' 먼저\n', CODE), [])
+
     def test_a_file_named_only_in_a_comment_fence_or_another_section_does_not_count(self):
         named = '`apps/license/src/main/java/A.java`\n'
         for text in ('## 읽는 순서\n\n<!-- ' + named + ' -->\n',
