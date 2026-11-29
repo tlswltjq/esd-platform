@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
 
 import pr_finish
@@ -118,12 +118,12 @@ class MainCiTest(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 pr_finish.main_ci_failure()
 
-    def test_merge_stops_on_red_main(self):
+    def test_check_reports_red_main_as_not_mergeable(self):
         red = {'id': 4611, 'url': 'u', 'sha': 'c' * 40}
         with mock.patch.object(pr_finish, 'main_ci_failure', return_value=red), \
                 mock.patch.object(pr_finish, 'view', return_value=pr()), \
                 mock.patch.object(pr_finish, 'gh') as gh, redirect_stdout(io.StringIO()) as out:
-            self.assertEqual(1, pr_finish.merge(argparse.Namespace(numbers=[7])))
+            self.assertEqual(1, pr_finish.check(argparse.Namespace(numbers=[7])))
         gh.assert_not_called()
         self.assertIn('main CI가 실패해 있다', out.getvalue())
 
@@ -188,46 +188,42 @@ class PendingUserVerdictsTest(unittest.TestCase):
         self.assertEqual([], review_gate.pending_user_verdicts('## 무엇을 왜\n'))
 
 
-class MergeTest(unittest.TestCase):
+class NoMergeTest(unittest.TestCase):
+    """결정 user-merges-without-account-split: 에이전트는 병합하지 않는다. 도구에 병합 명령이 없고, 판정은 읽기만 한다."""
+
     def setUp(self):
         patcher = mock.patch.object(pr_finish, 'main_ci_failure', return_value=None)
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    def test_stops_at_first_unmergeable_pr_and_merges_nothing_after(self):
-        # careers에서 draft #21 실패 뒤 #24가 먼저 병합된 사례.
+    def test_there_is_no_merge_command(self):
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()) as err:
+            with self.assertRaises(SystemExit) as raised:
+                pr_finish.main(['merge', '7'])
+        self.assertEqual(2, raised.exception.code)
+        self.assertIn('invalid choice', err.getvalue())
+        self.assertFalse(hasattr(pr_finish, 'merge'))
+
+    def test_the_tool_never_asks_github_to_merge(self):
+        source = Path(pr_finish.__file__).read_text(encoding='utf-8')
+        self.assertNotIn("'merge'", source)
+        self.assertNotIn('pr merge', source)
+
+    def test_check_of_a_ready_pr_says_it_waits_for_the_user_and_changes_nothing(self):
+        with mock.patch.object(pr_finish, 'view', return_value=pr(number=7)), \
+                mock.patch.object(pr_finish, 'gh') as gh, redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(0, pr_finish.check(argparse.Namespace(numbers=[7])))
+        gh.assert_not_called()
+        self.assertIn('#7: 병합 조건 충족', out.getvalue())
+        self.assertIn('사용자의 확인과 병합을 기다린다', out.getvalue())
+
+    def test_check_judges_every_pr_and_fails_when_any_is_not_ready(self):
         views = {1: pr(number=1, isDraft=True), 2: pr(number=2)}
         with mock.patch.object(pr_finish, 'view', side_effect=lambda n: views[n]), \
-                mock.patch.object(pr_finish, 'gh') as gh, redirect_stdout(io.StringIO()):
-            code = pr_finish.merge(argparse.Namespace(numbers=[1, 2]))
-        self.assertEqual(1, code)
-        gh.assert_not_called()
-
-    def test_stops_when_merge_does_not_reach_merged(self):
-        views = {1: pr(number=1), 2: pr(number=2)}
-        with mock.patch.object(pr_finish, 'view', side_effect=lambda n: views[n]), \
-                mock.patch.object(pr_finish, 'gh', return_value=(1, '', 'boom')) as gh, \
-                redirect_stdout(io.StringIO()):
-            code = pr_finish.merge(argparse.Namespace(numbers=[1, 2]))
-        self.assertEqual(1, code)
-        self.assertEqual(1, gh.call_count)
-
-    def test_merges_in_order_with_head_pinned(self):
-        states = {1: 'OPEN', 2: 'OPEN'}
-
-        def fake_view(number):
-            return pr(number=number, state=states[number])
-
-        def fake_gh(args, check=True):
-            states[int(args[2])] = 'MERGED'
-            return 0, '', ''
-
-        with mock.patch.object(pr_finish, 'view', side_effect=fake_view), \
-                mock.patch.object(pr_finish, 'gh', side_effect=fake_gh) as gh, redirect_stdout(io.StringIO()):
-            code = pr_finish.merge(argparse.Namespace(numbers=[1, 2]))
-        self.assertEqual(0, code)
-        self.assertEqual(['1', '2'], [call.args[0][2] for call in gh.call_args_list])
-        self.assertIn('--match-head-commit', gh.call_args_list[0].args[0])
+                redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(1, pr_finish.check(argparse.Namespace(numbers=[1, 2])))
+        self.assertIn('#1: 병합 불가', out.getvalue())
+        self.assertIn('#2: 병합 조건 충족', out.getvalue())
 
 
 class WaitTest(unittest.TestCase):

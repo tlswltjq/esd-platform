@@ -1,4 +1,6 @@
-"""결정 213: PR의 필수 검사를 기다리고, 병합 조건(AGENTS 5절)을 판정해 하나씩 병합한다.
+"""결정 213: PR의 필수 검사를 기다리고, 병합 조건(AGENTS 5절)을 판정한다. 병합은 하지 않는다.
+
+결정 user-merges-without-account-split: 병합은 사용자가 PR을 직접 확인한 뒤에 한다. 이 도구에는 병합 명령이 없다.
 
     wait   필수 검사가 등록될 때까지 기다린 뒤(push 직후 바로 감시하면 즉시 끝난다, PR #122),
            모두 끝날 때까지 기다린다. `--head-sha`를 주면 PR head가 그 커밋이 된 뒤부터 센다.
@@ -8,13 +10,11 @@
     edit   `--body-file`로 본문을 바꾸고 wait한다. 본문 수정은 `review-gate`만 다시 돌린다. 본문이 글자 그대로
            같으면 보내지 않고 지금 결과로 wait한다. 보냈으면 공백만 달라도 새 review-gate를 기다린다.
            (review-gate.yml은 edited에 돈다. 트리거를 바꾸면 RERUN도 바꾼다.)
-    check  병합 조건을 판정만 한다. 여러 PR을 주면 모두 판정한다.
-    merge  주어진 순서대로 판정 → `gh pr merge --merge` → MERGED 확인을 하나씩 한다.
-           한 PR이라도 조건을 못 채우거나 병합이 실패하면 거기서 멈춘다.
+    check  병합 조건을 판정만 한다. 여러 PR을 주면 모두 판정한다. 충족이면 사용자의 확인과 병합을 기다린다고 알린다.
 
 병합 조건(결정 107·112·118·137·ai-judges-adopted-high·stop-merge-on-red-main):
 - main push CI 가운데 성공·실패로 끝난 가장 최근 실행이 실패가 아니다(취소·건너뜀은 해소가 아니다). 실패면
-  본문(주석 밖)에 `- main CI 복구: <그 run URL>` 줄을 적은, 그 실패를 고치는 PR만 병합한다.
+  본문(주석 밖)에 `- main CI 복구: <그 run URL>` 줄을 적은, 그 실패를 고치는 PR만 조건을 충족한다.
 - 열린 PR이고 draft가 아니다(draft는 작업 중이다).
 - `mergeStateStatus`가 CLEAN이다.
 - head 커밋에서 가장 최근에 시작한 `build`·`review-gate` 검사가 모두 COMPLETED·SUCCESS다.
@@ -26,7 +26,7 @@
     python3 tools/ci/pr_finish.py wait 226 --head-sha "$(git rev-parse HEAD)"
     python3 tools/ci/pr_finish.py ready 226
     python3 tools/ci/pr_finish.py edit 226 --body-file body.md
-    python3 tools/ci/pr_finish.py merge 224 225
+    python3 tools/ci/pr_finish.py check 224 225
 """
 import argparse
 import json
@@ -277,7 +277,7 @@ def report(pr, found):
         for item in found:
             print('  - ' + item)
     else:
-        print('#{}: 병합 조건 충족 (head {})'.format(pr['number'], pr['headRefOid'][:8]))
+        print('#{}: 병합 조건 충족 (head {}) — 사용자의 확인과 병합을 기다린다'.format(pr['number'], pr['headRefOid'][:8]))
 
 
 def check(args):
@@ -289,35 +289,6 @@ def check(args):
         report(pr, found)
         failed += bool(found)
     return 1 if failed else 0
-
-
-def merged_state(number, attempts=5, delay=2):
-    # 병합 직후 API가 잠깐 OPEN을 돌려줄 수 있다.
-    state = None
-    for _ in range(attempts):
-        state = view(number)['state']
-        if state == 'MERGED':
-            return state
-        time.sleep(delay)
-    return state
-
-
-def merge(args):
-    for number in args.numbers:
-        pr = view(number)
-        # 앞 PR을 병합한 뒤 main CI가 바뀔 수 있어 PR마다 다시 읽는다.
-        found = problems(pr, main_ci_failure())
-        report(pr, found)
-        if found:
-            print('멈춤: #{}에서 멈췄다. 뒤 PR은 병합하지 않았다.'.format(number))
-            return 1
-        code, _, err = gh(['pr', 'merge', str(number), '--merge', '--match-head-commit', pr['headRefOid']], check=False)
-        state = merged_state(number) if code == 0 else view(number)['state']
-        if code != 0 or state != 'MERGED':
-            print('멈춤: #{} 병합 실패(종료 코드 {}, 상태 {}): {}'.format(number, code, state, err.strip()))
-            return 1
-        print('#{}: MERGED'.format(number))
-    return 0
 
 
 def main(argv=None):
@@ -335,11 +306,10 @@ def main(argv=None):
             waiting.set_defaults(head_sha=None)
         if name == 'edit':
             waiting.add_argument('--body-file', required=True)
-    for name in ('check', 'merge'):
-        sub = commands.add_parser(name)
-        sub.add_argument('numbers', type=int, nargs='+', help='병합 순서대로')
+    sub = commands.add_parser('check')
+    sub.add_argument('numbers', type=int, nargs='+')
     args = parser.parse_args(argv)
-    return {'wait': wait, 'ready': ready, 'edit': edit, 'check': check, 'merge': merge}[args.command](args)
+    return {'wait': wait, 'ready': ready, 'edit': edit, 'check': check}[args.command](args)
 
 
 if __name__ == '__main__':
