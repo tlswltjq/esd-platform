@@ -48,6 +48,7 @@ HIGH = re.compile(r'\(\s*high\b', re.IGNORECASE)
 # 인용 안에 따옴표·공백이 아닌 글자가 하나 이상 있어야 한다(PR #226 재리뷰: \S는 따옴표도 센다).
 USER_CONFIRMED = re.compile(r'사용자 확정\s*[:：]\s*["“][^"”]*[^"”\s][^"”]*["”]')
 POLICY = '정책'
+MENTIONED_DIRECTORY = re.compile(r'[A-Za-z0-9_./-]*$')
 TABLE_FORMAT = '표는 템플릿처럼 줄 앞뒤에 `|`를 쓰고, 머리 행 다음 줄에 구분 행(`|---|---|`)을 둔다.'
 
 
@@ -195,10 +196,23 @@ def check(body, files, expected_files=None, entries=None):
     return errors
 
 
-def mentions(text, file_name):
-    """PR #297 R1: 파일 이름이 다른 이름의 일부(`A.java.bak`·`BA.java`)가 아닌 독립된 낱말로 나오는지. 앞의 디렉터리는 따지지 않는다."""
-    # 한글 조사(`A.java의`)는 바로 붙을 수 있으므로 이름의 경계는 ASCII 글자로만 본다.
-    return bool(re.search(r'(?<![A-Za-z0-9_.-])' + re.escape(file_name) + r'(?![A-Za-z0-9_-]|\.[A-Za-z0-9_])', text))
+def mentions(text, path):
+    """바뀐 파일 `path`를 `text`가 짚는지.
+
+    PR #297 R1: 파일 이름이 다른 이름의 일부(`A.java.bak`·`BA.java`)면 세지 않는다.
+    한글 조사(`A.java의`)는 바로 붙을 수 있으므로 이름의 경계는 ASCII 글자로만 본다.
+    PR #297 재리뷰 1 R3: 앞에 경로를 붙여 적었으면 그 경로가 `path`의 끝부분(디렉터리 경계)이어야 한다.
+    파일 이름만 적으면 이름으로 본다.
+    """
+    file_name = path.rsplit('/', 1)[-1]
+    for match in re.finditer(r'(?<![A-Za-z0-9_.-])' + re.escape(file_name) + r'(?![A-Za-z0-9_-]|\.[A-Za-z0-9_])', text):
+        written = MENTIONED_DIRECTORY.search(text[:match.start()]).group() + file_name
+        while written.startswith('./'):
+            written = written[2:]
+        written = written.lstrip('/')
+        if path == written or path.endswith('/' + written):
+            return True
+    return False
 
 
 def reading_guide_errors(body, files):
@@ -210,7 +224,7 @@ def reading_guide_errors(body, files):
     if lines is None:
         return ['PR 본문에 `## ' + GUIDE_TITLE + '` 절이 없다(결정 pr-reading-guide).']
     text = '\n'.join(lines)
-    if any(mentions(text, name.rsplit('/', 1)[-1]) for name in code):
+    if any(mentions(text, name) for name in code):
         return []
     return ['`' + GUIDE_TITLE + '` 절이 바뀐 코드 파일을 하나도 짚지 않는다(결정 pr-reading-guide). '
             '먼저 읽을 파일을 경로나 파일 이름으로 순서대로 적는다(주석·코드 블록 밖에).']

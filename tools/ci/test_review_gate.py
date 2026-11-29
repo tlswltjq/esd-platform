@@ -184,6 +184,17 @@ class ReadingGuideTest(unittest.TestCase):
             with self.subTest(mention=mention):
                 self.assertEqual(review_gate.reading_guide_errors('## 읽는 순서\n\n- ' + mention + ' 먼저\n', CODE), [])
 
+    def test_r3_a_path_to_an_unchanged_file_with_the_same_name_does_not_count(self):
+        """PR #297 재리뷰 1 R3: 경로를 적었으면 그 경로가 바뀐 파일이어야 한다. 파일 이름만 적으면 이름으로 본다."""
+        changed = ['apps/auth/build.gradle']
+        for other in ('apps/catalog/build.gradle', 'catalog/build.gradle', 'xapps/auth/build.gradle', 'apps/.../build.gradle'):
+            with self.subTest(other=other):
+                self.assertEqual(len(review_gate.reading_guide_errors('## 읽는 순서\n\n- `' + other + '`\n', changed)), 1)
+        for mention in ('build.gradle', 'apps/auth/build.gradle', 'auth/build.gradle', './apps/auth/build.gradle',
+                        '/apps/auth/build.gradle', '`apps/catalog/build.gradle`이 아니라 `auth/build.gradle`'):
+            with self.subTest(mention=mention):
+                self.assertEqual(review_gate.reading_guide_errors('## 읽는 순서\n\n- ' + mention + '\n', changed), [])
+
     def test_a_file_named_only_in_a_comment_fence_or_another_section_does_not_count(self):
         named = '`apps/license/src/main/java/A.java`\n'
         for text in ('## 읽는 순서\n\n<!-- ' + named + ' -->\n',
