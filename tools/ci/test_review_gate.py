@@ -12,11 +12,13 @@ WORKFLOW = ROOT / '.github' / 'workflows' / 'review-gate.yml'
 TEMPLATE = ROOT / '.github' / 'pull_request_template.md'
 CODE = ['apps/license/src/main/java/A.java', 'docs/decisions.md']
 DOCS = ['docs/decisions.md', 'AGENTS.md']
+GUIDE = '## 읽는 순서\n\n- 먼저 읽을 것: `apps/license/src/main/java/A.java` — 잠금 순서가 바뀐 곳\n\n'
 
 
 def body(table_rows, after='## 남은 범위\n\n- 없음\n'):
     return (
-        '## 검증\n\n| 검증 | 결과 |\n|---|---|\n| 단위 | 통과 |\n\n'
+        GUIDE
+        + '## 검증\n\n| 검증 | 결과 |\n|---|---|\n| 단위 | 통과 |\n\n'
         '## 리뷰 판정\n\n'
         '<!-- 지적마다 판정과 이유. 사람이 판정한다. -->\n'
         '| 지적 | 판정 (채택 / 부분 반영 / 기각) | 이유 |\n'
@@ -137,6 +139,80 @@ class ReviewTableTest(unittest.TestCase):
         self.assertEqual(review_gate.check(body(['| R1 | 채택 | 이유 |']).replace('\n', '\r\n'), CODE), [])
 
 
+class ReadingGuideTest(unittest.TestCase):
+    """결정 pr-reading-guide: 코드 PR은 `읽는 순서` 절에 바뀐 코드 파일을 하나 이상 짚어야 한다."""
+
+    def test_markdown_only_pull_request_needs_no_guide(self):
+        self.assertEqual(review_gate.reading_guide_errors('', DOCS), [])
+
+    def test_missing_section_fails(self):
+        errors = review_gate.reading_guide_errors('## 검증\n\n`apps/license/src/main/java/A.java`\n', CODE)
+        self.assertEqual(len(errors), 1)
+        self.assertIn('읽는 순서', errors[0])
+        self.assertIn('pr-reading-guide', errors[0])
+
+    def test_untouched_template_fails(self):
+        errors = review_gate.reading_guide_errors(TEMPLATE.read_text(encoding='utf-8'), CODE)
+        self.assertEqual(len(errors), 1)
+        self.assertIn('짚', errors[0])
+
+    def test_template_has_the_section_before_the_review_table(self):
+        text = TEMPLATE.read_text(encoding='utf-8')
+        self.assertIsNotNone(review_gate.section_lines(text, review_gate.GUIDE_TITLE))
+        self.assertLess(text.index('## ' + review_gate.GUIDE_TITLE), text.index('## ' + review_gate.SECTION_TITLE))
+
+    def test_naming_a_changed_code_file_by_path_or_file_name_passes(self):
+        for mention in ('apps/license/src/main/java/A.java', 'A.java'):
+            with self.subTest(mention=mention):
+                text = '## 읽는 순서\n\n- `' + mention + '` — 핵심\n'
+                self.assertEqual(review_gate.reading_guide_errors(text, CODE), [])
+
+    def test_text_that_names_no_changed_code_file_fails(self):
+        for content in ('- 없음\n', '- `docs/decisions.md` — 결정 기록\n', '- `B.java` — 바뀌지 않은 파일\n'):
+            with self.subTest(content=content):
+                self.assertEqual(len(review_gate.reading_guide_errors('## 읽는 순서\n\n' + content, CODE)), 1)
+
+    def test_r1_a_changed_file_name_inside_another_name_does_not_count(self):
+        """PR #297 R1: `A.java.bak`·`BA.java`·`A.javascript`는 `A.java`를 짚은 것이 아니다."""
+        for other in ('A.java.bak', 'BA.java', 'A.javascript', 'my-A.java', 'A.java-old',
+                      'apps/license/src/main/java/A.java.orig'):
+            with self.subTest(other=other):
+                self.assertEqual(len(review_gate.reading_guide_errors('## 읽는 순서\n\n- `' + other + '`\n', CODE)), 1)
+
+    def test_r1_a_file_name_next_to_punctuation_or_in_another_directory_counts(self):
+        for mention in ('A.java.', 'A.java:12', '(A.java)', 'A.java의 잠금', 'java/A.java', '**A.java**', 'A.java,'):
+            with self.subTest(mention=mention):
+                self.assertEqual(review_gate.reading_guide_errors('## 읽는 순서\n\n- ' + mention + ' 먼저\n', CODE), [])
+
+    def test_r3_a_path_to_an_unchanged_file_with_the_same_name_does_not_count(self):
+        """PR #297 재리뷰 1 R3: 경로를 적었으면 그 경로가 바뀐 파일이어야 한다. 파일 이름만 적으면 이름으로 본다."""
+        changed = ['apps/auth/build.gradle']
+        for other in ('apps/catalog/build.gradle', 'catalog/build.gradle', 'xapps/auth/build.gradle', 'apps/.../build.gradle'):
+            with self.subTest(other=other):
+                self.assertEqual(len(review_gate.reading_guide_errors('## 읽는 순서\n\n- `' + other + '`\n', changed)), 1)
+        for mention in ('build.gradle', 'apps/auth/build.gradle', 'auth/build.gradle', './apps/auth/build.gradle',
+                        '/apps/auth/build.gradle', '`apps/catalog/build.gradle`이 아니라 `auth/build.gradle`'):
+            with self.subTest(mention=mention):
+                self.assertEqual(review_gate.reading_guide_errors('## 읽는 순서\n\n- ' + mention + '\n', changed), [])
+
+    def test_a_file_named_only_in_a_comment_fence_or_another_section_does_not_count(self):
+        named = '`apps/license/src/main/java/A.java`\n'
+        for text in ('## 읽는 순서\n\n<!-- ' + named + ' -->\n',
+                     '## 읽는 순서\n\n```\n' + named + '```\n',
+                     '## 읽는 순서\n\n- 아래 참고\n\n## 검증\n\n' + named):
+            with self.subTest(text=text):
+                self.assertEqual(len(review_gate.reading_guide_errors(text, CODE)), 1)
+
+    def test_the_previous_path_of_a_renamed_code_file_counts(self):
+        files = review_gate.read_files('apps/x/B.java\tapps/x/Old.java\n')[1]
+        self.assertEqual(review_gate.reading_guide_errors('## 읽는 순서\n\n- `Old.java`를 `B.java`로 옮김\n', files), [])
+
+    def test_review_table_check_does_not_depend_on_the_guide(self):
+        text = body(['| R1 | 채택 | 이유 |']).replace(GUIDE, '')
+        self.assertEqual(review_gate.check(text, CODE), [])
+        self.assertEqual(len(review_gate.reading_guide_errors(text, CODE)), 1)
+
+
 class CrossReviewFindingsTest(unittest.TestCase):
     """PR #125 교차 리뷰 R1~R5 (판정: R1·R2·R4 채택, R3·R5 부분 반영)."""
 
@@ -236,6 +312,17 @@ class CommandLineTest(unittest.TestCase):
 
     def test_success_exits_zero(self):
         self.assertEqual(self.run_main(body(['| R1 | 기각 (사용자 확정: "기각해") | 이유 |']), CODE)[0], 0)
+
+    def test_code_pull_request_without_a_reading_guide_exits_one(self):
+        code, out = self.run_main(body(['| R1 | 채택 | 이유 |']).replace(GUIDE, ''), CODE)
+        self.assertEqual(code, 1)
+        self.assertIn('pr-reading-guide', out)
+        self.assertNotIn('리뷰 판정` 표', out)
+
+    def test_truncated_file_list_reports_only_the_count_mismatch(self):
+        code, out = self.run_main('', CODE, expected=3001)
+        self.assertEqual(code, 1)
+        self.assertEqual(out.count('\n- '), 1)
 
     def test_r1_a_code_file_renamed_to_markdown_needs_review(self):
         """PR #232 R1: 이름 변경의 이전 경로도 리뷰 대상이다. 줄 수가 변경 파일 수다."""

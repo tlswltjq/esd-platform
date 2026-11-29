@@ -2977,7 +2977,7 @@
 - 내 의견: "C"
 - 선택: C — 템플릿에 `읽는 순서` 절을 두고, 코드 PR(변경 파일 중 `*.md`가 아닌 것이 있음)은 그 절이 비어 있으면 `review-gate`가 실패한다. 기계적 변경으로 분류한 것이 맞는지는 교차 리뷰가 함께 본다.
 - 구분: 추천 수용
-- 결과: [PR #296](https://github.com/tlswltjq/esd-platform/pull/296) (결정 기록). 구현은 플랫폼 T56의 읽기 안내 항목
+- 결과: [PR #296](https://github.com/tlswltjq/esd-platform/pull/296) (결정 기록), [PR #297](https://github.com/tlswltjq/esd-platform/pull/297) (구현), 근거 색인 2026-11-29 읽는 순서 행
 
 ---
 

@@ -8,13 +8,15 @@
      결정은 번호(1~238)나 식별자(결정 decision-name-ids, `결정 spec-root`)로 찾는다
   4. 바뀐 모듈의 요구사항 중 R 번호가 언급된 절은 원문, 바뀐 운영 클래스 이름만 나오는 절은 제목 목록
   번호·식별자는 PR 본문(HTML 주석 제외)·커밋 메시지(병합 커밋 제외)·diff의 추가/삭제 줄에서만 센다.
-  5. 이전 리뷰 지적(재리뷰일 때)
-  6. diff — 운영 코드·이행 파일 → 테스트 → 그 밖 → 문서 순
+  5. PR 본문의 `읽는 순서` 절(결정 pr-reading-guide) — 구현한 쪽의 주장이며 검증 대상으로만 넘긴다
+  6. 이전 리뷰 지적(재리뷰일 때)
+  7. diff — 운영 코드·이행 파일 → 테스트 → 그 밖 → 문서 순
   결정 packet-size-cap: 묶음이 SIZE_CAP(300KB)을 넘으면 문서(`*.md`) diff를 파일 목록(바뀐 줄 수)으로 바꾸고,
   문서 diff의 결정·R 번호는 세지 않은 채 다시 만든다. 그 사실을 묶음 머리에 적는다.
   결정 packet-deleted-files: 그래도 리뷰어 입력 한도(INPUT_CAP)를 넘으면 통째로 지운 파일의 diff도 파일 목록으로 바꾼다.
 
-구현한 쪽의 설명이나 결론은 넣지 않는다(결정 112의 독립 문맥). 모으는 규칙은 기계적이다.
+구현한 쪽의 설명이나 결론은 넣지 않는다(결정 112의 독립 문맥). 예외는 `읽는 순서` 절 하나다: 사용자가 그 안내를 따라
+읽으므로, 기계적 변경으로 묶은 분류가 맞는지 리뷰어가 diff와 대조한다(결정 pr-reading-guide). 모으는 규칙은 기계적이다.
 """
 import argparse
 import re
@@ -22,12 +24,16 @@ import subprocess
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import review_gate  # noqa: E402
+
 INSTRUCTIONS = """# 리뷰 묶음 (결정 145)
 
 읽기 전용 교차 리뷰다. 파일을 고치거나 커밋·push·PR 댓글을 하지 않는다.
 - 아래 묶음은 이 PR이 언급한 결정·요구사항 원문과 diff다. 부족하면 저장소의 다른 파일을 직접 열어도 된다. 열었다면 결과 끝에 그 경로를 적는다.
 - 테스트는 실행하지 않는다. CI와 PR 본문의 Red→Green 기록을 근거로 쓴다.
 - 결과는 지적 표만 쓴다. 확인 범위를 다시 늘어놓지 않는다.
+- 묶음에 `읽는 순서`가 있으면 구현한 쪽의 주장이다(결정 pr-reading-guide). 근거로 쓰지 않는다. "훑어봐도 되는 것"으로 묶은 파일에 동작을 바꾸는 변경이 있거나, 핵심 변경이 "먼저 읽을 것"에서 빠졌으면 지적한다.
 
 | 번호 | 심각도(high/medium/low) | 파일:줄 | 실패 시나리오(입력 → 잘못된 결과) | 고칠 방향 | 정책 변경 여부 |
 |---|---|---|---|---|---|
@@ -46,6 +52,7 @@ INPUT_CAP = 1000 * 1000
 MODULE_PATH = re.compile(r'^(?:apps|specs)/([a-z0-9-]+)/')
 
 
+GUIDE_HEADING = '## 구현한 쪽이 적은 읽는 순서 (주장 — diff와 대조한다)'
 TARGET_LABEL = '리뷰 대상 커밋'
 # diff 본문의 줄은 `+`·`-`·공백으로 시작하므로 줄 머리에서만 찾는다.
 TARGET = re.compile(r'(?m)^' + TARGET_LABEL + r': ([0-9a-f]{40})$')
@@ -279,6 +286,11 @@ def compose(root, base, head, since, pr_body, previous, list_docs, list_deleted=
             if titles:
                 out.append('바뀐 클래스가 나오는 다른 절(제목만, 필요하면 %s에서 연다):\n%s\n'
                            % (path, '\n'.join('- ' + t for t in titles)))
+    # PR #297 R2: 게이트가 검사하는 바로 그 절(주석·코드 블록 밖, 제목 일치)을 싣는다.
+    guide = '\n'.join(review_gate.section_lines(pr_body, review_gate.GUIDE_TITLE) or []).strip()
+    if guide:
+        out.append(GUIDE_HEADING + '\n')
+        out.append(guide + '\n')
     if previous:
         out.append('## 이전 리뷰 지적 (%s 이후 차분만 본다)\n' % since)
         out.append(previous.rstrip() + '\n')

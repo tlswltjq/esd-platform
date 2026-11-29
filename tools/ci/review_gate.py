@@ -8,6 +8,8 @@
 (병합 도구 pr_finish.py도 이 함수를 쓴다).
 결정 rereview-cap-two: 재리뷰 2회차 이후의 medium·low(지적 칸에 `재리뷰 N`, N ≥ 2)는 `할 일로 이관`과 옮긴 위치(`tasks.md`·`D-NNN`)를 적는다.
 high는 이관하지 않는다.
+결정 pr-reading-guide: 사용자가 PR을 직접 읽고 승인하므로, 코드 PR은 `## 읽는 순서` 절에 바뀐 코드 파일(`*.md`가 아닌 것)을
+경로나 파일 이름으로 하나 이상 짚어야 한다. 주석·코드 블록·다른 절에 적은 것은 세지 않는다.
 
 변경 파일 목록은 줄마다 `경로` 또는 `경로<TAB>이전 경로`다. 이름 변경은 이전 경로도 리뷰 대상 판단에 넣는다
 (코드 파일을 *.md로 옮겨도 코드 삭제이므로 리뷰 대상이다). 줄 수가 PR의 변경 파일 수다.
@@ -26,6 +28,7 @@ import sys
 
 CHECK_NAME = 'review-gate'
 SECTION_TITLE = '리뷰 판정'
+GUIDE_TITLE = '읽는 순서'
 ADOPTED = '채택'
 MOVED = '할 일로 이관'
 VERDICTS = (ADOPTED, '부분 반영', '기각', MOVED)
@@ -34,7 +37,6 @@ REREVIEW = re.compile(r'재리뷰\s*(\d+)')
 MOVE_FROM_REREVIEW = 2
 NO_FINDINGS = '지적 없음'
 COMMENT = re.compile(r'<!--.*?-->', re.DOTALL)
-SECTION_START = re.compile(r'^ {0,3}## +' + SECTION_TITLE + r'\s*$')
 SECTION_END = re.compile(r'^ {0,3}#{1,2}(\s|$)')
 FENCE = re.compile(r'^ {0,3}(`{3,}|~{3,})')
 SEPARATOR_CELL = re.compile(r'^:?-{3,}:?$')
@@ -46,6 +48,7 @@ HIGH = re.compile(r'\(\s*high\b', re.IGNORECASE)
 # 인용 안에 따옴표·공백이 아닌 글자가 하나 이상 있어야 한다(PR #226 재리뷰: \S는 따옴표도 센다).
 USER_CONFIRMED = re.compile(r'사용자 확정\s*[:：]\s*["“][^"”]*[^"”\s][^"”]*["”]')
 POLICY = '정책'
+MENTIONED_DIRECTORY = re.compile(r'[A-Za-z0-9_./-]*$')
 TABLE_FORMAT = '표는 템플릿처럼 줄 앞뒤에 `|`를 쓰고, 머리 행 다음 줄에 구분 행(`|---|---|`)을 둔다.'
 
 
@@ -72,13 +75,14 @@ def outside_fences(lines):
     return result
 
 
-def section_lines(body):
+def section_lines(body, title=SECTION_TITLE):
+    start = re.compile(r'^ {0,3}## +' + re.escape(title) + r'\s*$')
     lines = outside_fences(COMMENT.sub('', body.replace('\r\n', '\n')).split('\n'))
     found = False
     collected = []
     for line in lines:
         if not found:
-            found = bool(SECTION_START.match(line))
+            found = bool(start.match(line))
             continue
         if SECTION_END.match(line):
             break
@@ -192,6 +196,40 @@ def check(body, files, expected_files=None, entries=None):
     return errors
 
 
+def mentions(text, path):
+    """바뀐 파일 `path`를 `text`가 짚는지.
+
+    PR #297 R1: 파일 이름이 다른 이름의 일부(`A.java.bak`·`BA.java`)면 세지 않는다.
+    한글 조사(`A.java의`)는 바로 붙을 수 있으므로 이름의 경계는 ASCII 글자로만 본다.
+    PR #297 재리뷰 1 R3: 앞에 경로를 붙여 적었으면 그 경로가 `path`의 끝부분(디렉터리 경계)이어야 한다.
+    파일 이름만 적으면 이름으로 본다.
+    """
+    file_name = path.rsplit('/', 1)[-1]
+    for match in re.finditer(r'(?<![A-Za-z0-9_.-])' + re.escape(file_name) + r'(?![A-Za-z0-9_-]|\.[A-Za-z0-9_])', text):
+        written = MENTIONED_DIRECTORY.search(text[:match.start()]).group() + file_name
+        while written.startswith('./'):
+            written = written[2:]
+        written = written.lstrip('/')
+        if path == written or path.endswith('/' + written):
+            return True
+    return False
+
+
+def reading_guide_errors(body, files):
+    """결정 pr-reading-guide: 코드 PR의 `읽는 순서` 절이 바뀐 코드 파일을 하나도 짚지 않으면 오류."""
+    code = [name for name in files if not name.endswith('.md')]
+    if not code:
+        return []
+    lines = section_lines(body or '', GUIDE_TITLE)
+    if lines is None:
+        return ['PR 본문에 `## ' + GUIDE_TITLE + '` 절이 없다(결정 pr-reading-guide).']
+    text = '\n'.join(lines)
+    if any(mentions(text, name) for name in code):
+        return []
+    return ['`' + GUIDE_TITLE + '` 절이 바뀐 코드 파일을 하나도 짚지 않는다(결정 pr-reading-guide). '
+            '먼저 읽을 파일을 경로나 파일 이름으로 순서대로 적는다(주석·코드 블록 밖에).']
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('--body', required=True, help='PR 본문 파일')
@@ -201,15 +239,19 @@ def main(argv=None):
     body = Path(args.body).read_text(encoding='utf-8')
     entries, files = read_files(Path(args.files).read_text(encoding='utf-8'))
     errors = check(body, files, args.expected_files, entries)
+    if args.expected_files in (None, entries):
+        errors += reading_guide_errors(body, files)
     if errors:
-        print('실패: 코드가 바뀐 PR은 병합 전에 교차 리뷰를 받고 `리뷰 판정`에 적는다(결정 108·109).')
+        print('실패: 코드가 바뀐 PR은 병합 전에 교차 리뷰를 받고 `리뷰 판정`에 적으며(결정 108·109), '
+              '`읽는 순서`에 먼저 읽을 파일을 적는다(결정 pr-reading-guide).')
         for error in errors:
             print('- ' + error)
         return 1
     if not needs_review(files):
         print('통과: 변경 파일 ' + str(entries) + '개가 모두 *.md라 교차 리뷰 대상이 아니다(결정 108).')
         return 0
-    print('통과: `리뷰 판정` 행 ' + str(len(table_rows(section_lines(body)))) + '개, 모든 지적에 판정이 있다.')
+    print('통과: `리뷰 판정` 행 ' + str(len(table_rows(section_lines(body)))) + '개, 모든 지적에 판정이 있다. '
+          '`읽는 순서`가 바뀐 코드 파일을 짚는다.')
     return 0
 
 

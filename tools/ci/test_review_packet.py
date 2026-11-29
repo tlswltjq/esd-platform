@@ -214,6 +214,39 @@ class BuildTest(unittest.TestCase):
         self.assertIn('int v', packet)
         self.assertNotIn('int later', packet)
 
+    def test_reading_guide_is_carried_as_a_claim_to_verify_and_nothing_else_from_the_body(self):
+        """결정 pr-reading-guide: 기계적 변경으로 분류한 것이 맞는지 교차 리뷰가 본다. 본문의 다른 설명은 넘기지 않는다."""
+        self.write('apps/payment/src/main/java/a/Holder.java', 'class Holder { int x; }\n')
+        self.commit('fix: 보류')
+        body = ('## 계획과 구현\n\n구현한 쪽의 결론\n\n'
+                '## 읽는 순서\n\n<!-- 안내 주석 -->\n- 훑어봐도 되는 것(기계적 변경): `Holder.java`\n\n'
+                '## 검증\n\n통과했다\n')
+        packet, _, _ = review_packet.build(self.root, self.base, 'HEAD', pr_body=body)
+        self.assertIn(review_packet.GUIDE_HEADING, packet)
+        self.assertIn('- 훑어봐도 되는 것(기계적 변경): `Holder.java`', packet)
+        self.assertLess(packet.index(review_packet.GUIDE_HEADING), packet.index('## diff'))
+        for absent in ('구현한 쪽의 결론', '통과했다', '안내 주석'):
+            self.assertNotIn(absent, packet)
+        self.assertIn('pr-reading-guide', review_packet.INSTRUCTIONS)
+
+    def test_r2_the_guide_is_the_section_the_gate_checks_not_an_example_in_a_code_fence(self):
+        """PR #297 R2: 코드 블록 안의 `## 읽는 순서` 예시가 앞에 있어도 실제 절을 싣는다."""
+        self.write('apps/payment/src/main/java/a/Holder.java', 'class Holder { int x; }\n')
+        self.commit('fix: 보류')
+        body = ('## 계획과 구현\n\n```markdown\n## 읽는 순서\n\n- 예시일 뿐\n```\n\n'
+                '## 읽는 순서\n\n- 먼저 읽을 것: `Holder.java`\n\n## 검증\n')
+        packet, _, _ = review_packet.build(self.root, self.base, 'HEAD', pr_body=body)
+        self.assertIn('- 먼저 읽을 것: `Holder.java`', packet)
+        self.assertNotIn('예시일 뿐', packet)
+
+    def test_packet_without_a_reading_guide_has_no_guide_heading(self):
+        self.write('apps/payment/src/main/java/a/Holder.java', 'class Holder { int x; }\n')
+        self.commit('fix: 보류')
+        for body in ('', '## 읽는 순서\n\n<!-- 안내 주석 -->\n\n## 검증\n'):
+            with self.subTest(body=body):
+                packet, _, _ = review_packet.build(self.root, self.base, 'HEAD', pr_body=body)
+                self.assertNotIn(review_packet.GUIDE_HEADING, packet)
+
     def test_rereview_only_carries_the_new_commits_and_previous_findings(self):
         self.write('apps/payment/src/main/java/a/Holder.java', 'class Holder { int x; }\n')
         self.commit('first')
