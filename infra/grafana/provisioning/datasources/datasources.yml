@@ -41,3 +41,11 @@ datasources:
     uid: loki
     access: proxy
     url: http://loki:3100
+    jsonData:
+      # 로그 줄의 traceId 에서 그 요청의 트레이스로 건너간다(로그 → 트레이스). 앱의 ECS JSON 은 traceId 를
+      # 최상위 필드로 싣는다. `$$` 는 프로비저닝이 환경 변수로 풀지 않게 하는 이스케이프다.
+      derivedFields:
+        - name: traceId
+          matcherRegex: '"traceId":"([0-9a-f]+)"'
+          datasourceUid: tempo
+          url: '$${__value.raw}'
