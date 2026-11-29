@@ -2897,6 +2897,15 @@
 - 구분: 추천 수용
 - 결과: [PR #291](https://github.com/tlswltjq/esd-platform/pull/291), 근거 색인 2026-11-29 Studio 413 오류 코드 행
 
+<a id="structured-log-format"></a>
+## 구조화 로그의 형식은 ECS다
+- 문제: [결정 error-observability](#error-observability)의 3(구조화 로그)에서 형식을 정하지 않았다. 앱 12개는 평문 한 줄(`WARN [order,<traceId>,<spanId>] ...`)로 로그를 낸다. 수집기가 수준·서비스·traceId를 뽑으려면 정규식으로 잘라야 하고, 스택 트레이스는 줄마다 따로 수집되며, 요청 값의 개행으로 가짜 로그 줄을 만들 수 있다([결정 remove-unknown-property-net](#remove-unknown-property-net)의 선택지 C).
+- 선택지: A ECS — 공개 표준 필드(`@timestamp`·`log.level`·`service.name`·`error.stack_trace`), 서비스 이름이 표준 필드 / B Logstash — 필드가 평평해 Loki 질의가 짧지만 서비스 이름을 따로 넣어야 한다 / C GELF — 수준이 숫자이고 Graylog용이다 (추천: A — 서비스 이름이 표준 필드로 들어가 앱 12개를 추가 설정 없이 구분하고, 수집기를 바꿔도 필드 뜻이 유지된다)
+- 내 의견: "A, 수집기의 동작 원리도 설명해줘"
+- 선택: A — Spring Boot의 `logging.structured.format.console=ecs`. 켜는 범위(컨테이너만인지 로컬·테스트도인지)와 수집 방식은 따로 정한다.
+- 구분: 추천 수용
+- 결과: PR #294에서 채운다
+
 ---
 
 ## 검증하며 드러난 것
