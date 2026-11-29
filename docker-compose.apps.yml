@@ -9,6 +9,9 @@
 name: stove-apps
 
 x-common-env: &common-env
+  # 구조화(JSON) 로그는 수집기가 있는 컨테이너 스택에서만 켠다(결정 structured-logs-in-containers-only).
+  # common-env 를 쓰지 않는 서비스(web-bff·gateway·download)는 각자 적는다 — LogCollectionContractTest 가 지킨다.
+  LOGGING_STRUCTURED_FORMAT_CONSOLE: ecs
   DB_HOST: mysql
   DB_PORT: "3306"
   DB_USER: stove
@@ -54,6 +57,7 @@ services:
       <<: *app-health
       test: [CMD-SHELL, "wget -qO- http://localhost:8080/actuator/health | grep -q UP || exit 1"]
     environment:
+      LOGGING_STRUCTURED_FORMAT_CONSOLE: ecs
       REDIS_HOST: redis
       REDIS_PORT: "6379"
       # 계정 접근 변경 사실을 받아 그 subject의 세션 토큰 기록을 지운다(GW-T18, 결정 225).
@@ -74,6 +78,7 @@ services:
       <<: *app-health
       test: [CMD-SHELL, "wget -qO- http://localhost:8093/actuator/health | grep -q UP || exit 1"]
     environment:
+      LOGGING_STRUCTURED_FORMAT_CONSOLE: ecs
       OTLP_ENDPOINT: http://tempo:4318/v1/traces
       # 계정 접근 변경 사실을 받아 거절 기준을 Redis에 둔다(GW-T18, 결정 225).
       KAFKA_BROKERS: kafka:19092
@@ -217,6 +222,7 @@ services:
       test: [CMD-SHELL, "wget -qO- http://localhost:8088/actuator/health | grep -q UP || exit 1"]
     expose: ["8088"]
     environment:
+      LOGGING_STRUCTURED_FORMAT_CONSOLE: ecs
       JWT_ISSUER_URI: ${AUTH_ISSUER:-http://localhost:8091}
       JWT_JWK_SET_URI: http://auth:8091/oauth2/jwks
       OTLP_ENDPOINT: http://tempo:4318/v1/traces

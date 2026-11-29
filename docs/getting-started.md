@@ -97,7 +97,24 @@ Download URL 발급은 별도 요청이므로 그 응답의 trace ID로 License�
 
 추적이 보이지 않으면 Tempo의 `/ready`, 앱의 `OTLP_ENDPOINT`·`TRACING_SAMPLE_RATE`, Outbox 적재·발행과 부모 보존을 순서대로 확인한다.
 컨테이너 안의 전송 주소는 `http://tempo:4318/v1/traces`, 호스트 JVM의 기본 주소는 `http://localhost:4318/v1/traces`다.
-전송·후속 이벤트 처리에는 지연이 있고 현재 로컬 보존 기간은 1시간이다. 샘플링 0과 Tempo 중단 중의 업무 성공을 완전한 trace 수집으로 판정하지 않는다.
+전송·후속 이벤트 처리에는 지연이 있고 현재 로컬 보존 기간은 로그와 같은 24시간이다([결정 trace-retention-matches-logs](decisions.md#trace-retention-matches-logs)). 샘플링 0과 Tempo 중단 중의 업무 성공을 완전한 trace 수집으로 판정하지 않는다.
+
+<a id="logs"></a>
+
+### 로그 조회
+
+컨테이너 스택의 앱은 로그를 ECS 형식 JSON으로 내고([결정 structured-log-format](decisions.md#structured-log-format)), 수집기(Alloy)가 Loki에 모은다. `bootRun`과 테스트는 평문 그대로다([결정 structured-logs-in-containers-only](decisions.md#structured-logs-in-containers-only)).
+Grafana Explore에서 Loki 데이터소스를 고른다. 라벨은 `service`·`level`·`stream`뿐이고 나머지는 본문 필드다.
+
+```
+{service="order", level="ERROR"}
+{service=~".+"} |= "<traceId>"
+{service="auth"} | json | log_level="WARN"
+```
+
+Tempo에서 스팬을 고르면 그 서비스의 같은 traceId 로그로 건너간다. 로그는 24시간 보존한다([결정 log-retention-one-day](decisions.md#log-retention-one-day)).
+수집기는 Docker 소켓 없이 호스트의 `/var/lib/docker/containers`를 읽기 전용으로 읽는다([결정 log-collection-by-file-mount](decisions.md#log-collection-by-file-mount)). Docker의 로그 드라이버가 `json-file`이 아니거나 데이터 경로가 다른 호스트에서는 로그가 모이지 않는다.
+성공한 요청은 로그를 남기지 않는다. traceId로 찾을 수 있는 것은 오류·경고 로그와 디버그 로그다.
 
 검증 도구는 실행별 주소·DB·브로커·볼륨을 사용하고 완료 후 전용 스택을 정리한다. 조회 결과는 `runs/tracing-validation-*/`의 trace JSON·`result.json`에서 확인한다.
 이미지를 재사용할 때는 같은 작업본에서 이미지를 준비한 뒤 `--skip-build`를 사용한다. [범위·정책·검증 기록](experiments.md)을 따른다.

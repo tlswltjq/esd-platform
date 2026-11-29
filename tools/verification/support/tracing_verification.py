@@ -7,6 +7,8 @@ import shutil
 import socket
 import subprocess
 import time
+import urllib.error
+import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 
@@ -18,11 +20,12 @@ def free_port():
 
 
 class TracingVerification:
-    def __init__(self, root, output, services, offset, run, capture, foundation_only=False):
+    def __init__(self, root, output, services, offset, run, capture, foundation_only=False, project=None):
         self.root, self.output, self.services, self.offset = root, output, services, offset
         self.run, self.capture = run, capture
         self.foundation_only = foundation_only
-        self.tempo_port, self.grafana_port = free_port(), free_port()
+        self.tempo_port, self.grafana_port, self.loki_port = free_port(), free_port(), free_port()
+        self.loki_url = "http://127.0.0.1:" + str(self.loki_port)
         self.tempo_url = "http://127.0.0.1:" + str(self.tempo_port)
         self.grafana_url = "http://127.0.0.1:" + str(self.grafana_port)
         self.evidence = output / "tracing.json"
@@ -48,7 +51,8 @@ class TracingVerification:
 
         # Resolve a fixed version to its immutable digest before constructing the stack.
         images = {}
-        for name, tag in [("tempo", "grafana/tempo:2.9.4"), ("grafana", "grafana/grafana:12.2.1")]:
+        for name, tag in [("tempo", "grafana/tempo:2.9.4"), ("grafana", "grafana/grafana:12.2.1"),
+                          ("loki", "grafana/loki:3.7.11"), ("alloy", "grafana/alloy:v1.22.0")]:
             try:
                 info = json.loads(capture(["docker", "image", "inspect", tag]))[0]
             except subprocess.CalledProcessError:
@@ -68,6 +72,17 @@ class TracingVerification:
                                "environment": {"GF_AUTH_ANONYMOUS_ENABLED": "true", "GF_AUTH_ANONYMOUS_ORG_ROLE": "Viewer",
                                                "GF_ANALYTICS_REPORTING_ENABLED": "false", "GF_ANALYTICS_CHECK_FOR_UPDATES": "false"},
                                "volumes": [str(datasource) + ":/etc/grafana/provisioning/datasources:ro"]}
+        # 로그 수집(결정 error-observability 4·log-collection-by-file-mount): docker-compose.yml 과 같은 설정 파일을 쓴다.
+        # 수집기는 이 격리 프로젝트의 표시가 붙은 줄만 보낸다. 저장소는 컨테이너와 함께 사라진다.
+        services["loki"] = {"image": images["loki"]["image"], "networks": ["app"], "mem_limit": "512m",
+                            "ports": ["127.0.0.1:" + str(self.loki_port) + ":3100"],
+                            "command": ["-config.file=/etc/loki/loki.yml"],
+                            "volumes": [str(root / "infra/loki/loki.yml") + ":/etc/loki/loki.yml:ro"]}
+        services["alloy"] = {"image": images["alloy"]["image"], "networks": ["app"], "mem_limit": "256m", "user": "0",
+                             "command": ["run", "/etc/alloy/config.alloy", "--storage.path=/var/lib/alloy/data"],
+                             "environment": {"LOG_COMPOSE_PROJECT": project or ""},
+                             "volumes": [str(root / "infra/alloy/config.alloy") + ":/etc/alloy/config.alloy:ro",
+                                         "/var/lib/docker/containers:/var/lib/docker/containers:ro"]}
         services["payment"]["environment"]["PAYMENT_PROCESSING_ENABLED"] = str(foundation_only).lower()
         services["payment"]["environment"].update(PAYMENT_POLL_MS="1000", PAYMENT_RETRY_MS="5000", PAYMENT_BATCH_SIZE="20")
         if not foundation_only:
@@ -115,7 +130,8 @@ class TracingVerification:
 
     def start(self, docker, compose):
         self.docker, self.compose = docker, compose
-        self.run(docker + ["up", "-d", "--no-build", "tempo", "grafana"], "start-observability")
+        self.run(docker + ["up", "-d", "--no-build", "tempo", "grafana", "loki", "alloy"], "start-observability")
+        self.wait_for(lambda: self.ready(self.loki_url + "/ready"), "Loki ready", 240)
         self.wait_for(lambda: self.ready(self.tempo_url + "/ready"), "Tempo ready", 240)
         self.wait_for(lambda: self.ready(self.grafana_url + "/api/health"), "Grafana ready", 240)
         self.wait_for(lambda: self.ready(self.grafana_url + "/api/datasources/proxy/uid/tempo/ready"), "Grafana Tempo datasource", 90)
@@ -168,7 +184,8 @@ class TracingVerification:
         checks = {
             "payment": self.sql("SELECT COUNT(*) FROM stove_payment.purchase_payment WHERE status='PAID'"),
             "payment_outbox": self.sql("SELECT COUNT(*) FROM stove_payment.outbox_event WHERE event_type='OrderPaymentCompleted' AND status='SENT'"),
-            "order_inbox": self.sql("SELECT COUNT(*) FROM stove_order.processed_event"),
+            # Order 는 구매 한 건에 결제 결과와 보유권 등록을 각각 받는다. 결제 결과를 받은 쪽만 센다.
+            "order_inbox": self.sql("SELECT COUNT(*) FROM stove_order.processed_event WHERE consumer_group='order-payment-result'"),
             "license": self.sql("SELECT COUNT(*) FROM stove_license.product_license")}
         if not self.foundation_only:
             checks["trace_metadata"] = self.sql("SELECT COUNT(*) FROM stove_payment.payment_request_trace")
@@ -195,7 +212,7 @@ class TracingVerification:
                              "sampling": 1, "phases": self.phases, "trace_policy": "saved-parent-child-span",
                              "revision": self.revision, "dirty": self.dirty,
                              "limits_seconds": {"infrastructure": 240, "apps_per_restart_group": 180, "tempo_trace": 90},
-                             "tempo_retention": "1h"}
+                             "tempo_retention": "24h"}
         settings = {}
         for name in app_names:
             container = self.capture(self.docker + ["ps", "-q", name])
@@ -212,6 +229,7 @@ class TracingVerification:
             self.verify_foundation()
             result["tracing"]["ledger_counts"] = self.ledger_check()
             self.grafana_trace(result, self.active("recovered")[0]["traceId"])
+            self.logs_by_trace(result)
             return
         self.phase("prepareTwoDurableReceipts")
         if self.payment_count("initial", "status='PENDING'") != "2":
@@ -278,6 +296,7 @@ class TracingVerification:
             if purchase["scenario"] not in {"tempo-outage", "disabled-payment-tracing", "sampling-zero"} and not purchase.get("traceVerified"):
                 raise RuntimeError("Missing trace assertion: " + purchase["scenario"])
         self.grafana_trace(result, self.active("recovered")[0]["traceId"])
+        self.logs_by_trace(result)
 
     def verify_foundation(self):
         self.phase("prepareTwoDurableReceipts", expected="PAID")
@@ -303,6 +322,51 @@ class TracingVerification:
                 raise RuntimeError("Grafana datasource returned no spans")
             (self.output / "grafana-trace.json").write_text(json.dumps(trace, indent=2))
         result["tracing"]["grafana_trace_id"] = trace_id
+
+    def loki(self, query):
+        url = self.loki_url + "/loki/api/v1/query_range?" + urllib.parse.urlencode({"query": query, "limit": 200})
+        with urllib.request.urlopen(url, timeout=10) as response:
+            return json.load(response)["data"]["result"]
+
+    def logs_by_trace(self, result):
+        """오류 요청 한 건의 traceId 로 그 로그가 검색된다(결정 error-observability 3·4).
+
+        성공한 요청은 로그를 남기지 않으므로 깨진 JSON 본문을 Auth 에 직접 보낸다. `GlobalExceptionHandler` 가
+        `malformed request` 를 WARN 으로 남기고 응답 헤더(`X-Correlation-Id`)로 traceId 를 돌려준다.
+        """
+        request = urllib.request.Request(
+            "http://127.0.0.1:%d/api/v1/auth/signup/member" % (8091 + self.offset), data=b'{"email": "a\nFAKE ',
+            headers={"Content-Type": "application/json"}, method="POST")
+        try:
+            urllib.request.urlopen(request, timeout=10)
+            raise RuntimeError("Malformed signup request was accepted")
+        except urllib.error.HTTPError as error:
+            if error.code != 400:
+                raise RuntimeError("Malformed signup request answered %d" % error.code)
+            trace_id = error.headers.get("X-Correlation-Id")
+        if not trace_id:
+            raise RuntimeError("Malformed request carried no trace id header")
+        query = '{service="auth", level="WARN"} |= "%s"' % trace_id
+        found = []
+
+        def collected():
+            found[:] = self.loki(query)
+            return bool(found)
+
+        self.wait_for(collected, "Loki returns the WARN log line for trace " + trace_id, 90)
+        entries = [value for stream in found for value in stream["values"]]
+        lines = [json.loads(value[1]) for value in entries]
+        malformed = [line for line in lines if "malformed request" in line.get("message", "")]
+        # 본문의 개행은 값 안에서 이스케이프돼 한 사건이 한 줄이다. 줄이 갈라졌다면 여기서 JSON 으로 읽히지 않는다.
+        if len(malformed) != 1:
+            raise RuntimeError("Expected one malformed-request line for the trace, got %d of %d" % (len(malformed), len(lines)))
+        line = malformed[0]
+        if line.get("service", {}).get("name") != "auth" or line.get("log", {}).get("level") != "WARN" \
+                or not line.get("@timestamp"):
+            raise RuntimeError("Collected line is not the expected ECS record: " + json.dumps(line)[:300])
+        (self.output / "loki-trace-logs.json").write_text(json.dumps(found, indent=2, ensure_ascii=False))
+        result["tracing"]["logs_by_trace"] = {"trace_id": trace_id, "query": query, "lines": len(lines),
+                                              "images": {name: self.images[name]["tag"] for name in ("loki", "alloy")}}
 
     def check_preserved_volumes(self):
         remaining = set(self.capture(["docker", "volume", "ls", "-q"]).splitlines())

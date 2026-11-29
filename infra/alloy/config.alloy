@@ -46,9 +46,10 @@ loki.process "apps" {
     source = "line"
   }
 
-  // 앱이 낸 ECS JSON 에서 수준만 라벨로 올린다. JSON 이 아닌 줄(기동 배너 등)은 수준 없이 그대로 들어간다.
+  // 앱이 낸 ECS JSON({"log":{"level":"WARN",...},...})에서 수준만 라벨로 올린다.
+  // JSON 이 아닌 줄(기동 배너 등)은 수준 없이 그대로 들어간다.
   stage.json {
-    expressions = { level = "\"log.level\"" }
+    expressions = { level = "log.level" }
   }
 
   stage.labels {

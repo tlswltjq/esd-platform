@@ -26,7 +26,7 @@
 
 ## 현행 Payment·Tempo 추적 검증
 
-`python3 tools/verification/verify-tracing.py`는 기존 Jib 실행 기반에 격리된 Tempo·Grafana를 추가한다.
+`python3 tools/verification/verify-tracing.py`는 기존 Jib 실행 기반에 격리된 Tempo·Grafana와 Loki·수집기(Alloy)를 추가한다. 끝에 깨진 JSON 요청 한 건을 보내 그 응답의 traceId로 WARN 로그가 Loki에서 검색되는지 본다.
 `--foundation-only`는 Payment 추적 저장·복원에 의존하지 않고 공통 HTTP 전파·수집·조회·Tempo 중단·샘플링 전환을 먼저 검증한다.
 Payment 추적 통합은 실제 Micrometer/OpenTelemetry와 메모리 exporter로 접수/작업 스레드·부모·scope·HTTP client span을 대조한다. 별도 스케줄러 통합 검사는 처리 메서드를 직접 호출하지 않는다.
 `:e2e:tracingE2eTest`는 현재 공개 구매 API·실제 ZIP 다운로드와 Tempo의 span/parent 관계를 판정하며, 원래 콜백 기반 `TracePropagationE2eTest`를 대체한다. 일반 `e2eTest`에서는 tracing 태그를 제외한다.

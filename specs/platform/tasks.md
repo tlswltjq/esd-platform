@@ -340,11 +340,9 @@
 - [ ] **T54. 여정 뒤 관측(`StackObservations.awaitQuiescent`)이 놓칠 수 있는 두 틈** (PR #290 재리뷰 2에서 이관)
   - 틈 1: 소비 그룹이 위치를 한 번도 기록하지 못한 채 구성원이 내려갔거나 재할당 중이면, 맡은 파티션도 기록한 위치도 없어 그 그룹을 건너뛴다. 할 일: 떠 있는 앱이 가져야 할 소비 그룹·토픽 목록을 기준으로 확인하고, 확인할 수 없는 그룹은 기다리거나 실패로 본다.
   - 틈 2: 그룹을 차례로 보는 사이에 뒤쪽 소비자가 새 이벤트를 내보내고 릴레이가 곧바로 `SENT`로 바꾸면, 그 메시지가 아직 소비되지 않았어도 한 번의 확인이 통과한다. 할 일: 같은 상태(Outbox 0건, 토픽 끝 위치와 그룹 위치가 같음)가 연속 두 번 유지될 때만 통과시킨다.
-- [ ] **T45. HTTP 오류 관측: 구조화 로그와 로그 수집** ([결정 error-observability](../../docs/decisions.md#error-observability) 3·4)
-  - 앞 단계: 1(경보 `HttpServerErrorRateHigh`)·2(`http_server_requests`의 `error_code` 태그)는 PR #273.
-  - 할 일 3: 앱 12개의 콘솔 로그를 구조화(JSON) 형식으로 낸다. Spring Boot 3.5의 `logging.structured.format.console`로 켤 수 있다. 값 안의 개행이 이스케이프되므로 `GlobalExceptionHandler`의 `malformed request` 로그에 요청 값이 실려 로그 줄을 위조할 수 있는 경로([결정 remove-unknown-property-net](../../docs/decisions.md#remove-unknown-property-net)의 선택지 C)가 함께 닫히는지 확인한다. 정할 것: 형식(ecs·logstash 등), 컨테이너 배포에서만 켤지 로컬 `bootRun`·테스트에서도 켤지. 로그를 읽는 검증 도구(`tools/verification`)가 평문 형식에 기대는지 먼저 확인한다.
-  - 할 일 4: `docker-compose.yml`에 Loki와 수집기를 더하고 Grafana 데이터 소스를 등록한다(`infra/grafana/provisioning/datasources/datasources.yml`의 "로그 수집기(Loki)는 스택에 없다" 주석, Tempo의 트레이스→로그 연결). 정할 것: 수집 방식(수집기가 Docker 소켓으로 컨테이너 로그를 읽는 방식은 소켓 마운트가 필요하다 — `test_protected_compose.py`·`common/test`의 배포 계약 테스트와 맞는지 확인), 이미지 버전 고정, 보존 기간.
-  - 검증: 격리 스택(`verify-jib.py`)에서 traceId로 로그가 검색되는지 본다.
+- [x] **T45. HTTP 오류 관측: 구조화 로그와 로그 수집** — PR #294 ([결정 error-observability](../../docs/decisions.md#error-observability) 3·4)
+  - 형식 ECS([결정 structured-log-format](../../docs/decisions.md#structured-log-format)), 컨테이너 스택에서만([결정 structured-logs-in-containers-only](../../docs/decisions.md#structured-logs-in-containers-only)), 수집기는 소켓 없이 로그 디렉터리를 읽는다([결정 log-collection-by-file-mount](../../docs/decisions.md#log-collection-by-file-mount)), 로그·트레이스 보존 24시간([결정 log-retention-one-day](../../docs/decisions.md#log-retention-one-day)·[결정 trace-retention-matches-logs](../../docs/decisions.md#trace-retention-matches-logs)).
+  - 조회 방법은 [실행 안내](../../docs/getting-started.md#logs).
 - [x] **T46. "봉투"라는 용어를 걷어낸다** — PR #274 ([결정 remove-envelope-term](../../docs/decisions.md#remove-envelope-term))
   - 응답은 "공통 응답 형식", 이벤트 식별 값은 "헤더", 수신 단위는 "이벤트 메시지"(`EventMessage`, 옛 이름 `EventEnvelope`)로 쓴다. 지난 기록 문서(`docs/decisions.md`의 이전 결정, `docs/evidence.md`·`docs/evidence.d/`, `docs/experiments.md`)는 고치지 않았다.
 - [x] **T47. Studio `UploadExceptionHandler`가 413을 `INVALID_REQUEST` 코드로 답한다** — PR #291 ([결정 studio-upload-413-code](../../docs/decisions.md#studio-upload-413-code)): multipart 상한 초과의 `error.code`를 `PAYLOAD_TOO_LARGE`로 바꿨다.
