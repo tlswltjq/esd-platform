@@ -354,7 +354,7 @@
 
 - [ ] **T56. 병합 전에 사용자가 PR을 직접 승인한다** ([결정 human-approval-before-merge](../../docs/decisions.md#human-approval-before-merge))
   - [ ] [외부 대기] 사용자가 에이전트 전용 GitHub 계정(또는 GitHub App)과 토큰을 준비하고 저장소 쓰기 권한을 준다. 규칙셋 변경을 지시한다.
-  - [ ] [결정 필요] 직접 확인할 범위 — 모든 PR인지, 코드 PR만인지(문서만 바꾼 PR의 병합 주체).
+  - [x] 직접 확인할 범위 — 모든 PR. 문서만 바꾼 PR도 예외가 아니다([결정 approve-every-pr](../../docs/decisions.md#approve-every-pr)).
   - [ ] [결정 필요] 열어 둘 수 있는 미병합 PR 수의 상한과 PR을 묶는 기준 — 사용자가 읽을 수 있는 크기와 속도.
   - [ ] [결정 필요] PR 본문의 읽기 안내(핵심 변경 파일과 읽는 순서, 바뀐 계약, 직접 돌려볼 명령)를 템플릿에 넣을지.
   - [ ] 에이전트 실행 환경(Claude Code·Codex·kirocrew)의 `gh`·`git push` 인증을 전용 계정으로 바꾼다. 사용자 토큰은 에이전트 환경에 두지 않는다.
