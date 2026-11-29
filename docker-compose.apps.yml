@@ -30,6 +30,12 @@ x-app-health: &app-health
 
 x-app: &app
   restart: unless-stopped
+  # 로그 줄마다 Compose 프로젝트·서비스 이름을 싣는다. 수집기(Alloy)는 소켓 없이 로그 파일만 읽으므로
+  # (결정 log-collection-by-file-mount) 이 표시로 어느 서비스의 줄인지 안다. `docker logs` 출력은 바뀌지 않는다.
+  logging:
+    driver: json-file
+    options:
+      labels: com.docker.compose.project,com.docker.compose.service
   networks:
     - stove
   # SIGTERM 뒤 SIGKILL 까지의 유예. **스프링의 종료 단계 타임아웃(30초)보다 길어야 한다** —

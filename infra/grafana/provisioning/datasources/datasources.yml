@@ -17,10 +17,27 @@ datasources:
     url: http://tempo:3200
     jsonData:
       # 트레이스 화면에서 스팬 하나를 골랐을 때 그 구간의 로그/지표로 건너뛰는 연결.
-      # 지금은 지표만 잇는다 — 로그 수집기(Loki)는 스택에 없다.
+      # 로그는 그 스팬의 서비스(`service` 라벨)에서 traceId 가 들어 있는 줄을 찾는다. 앞뒤 1분을 더 본다 —
+      # 스팬 시각과 로그 시각이 딱 맞지 않는다.
+      tracesToLogsV2:
+        datasourceUid: loki
+        spanStartTimeShift: -1m
+        spanEndTimeShift: 1m
+        tags:
+          - key: service.name
+            value: service
+        filterByTraceID: true
       tracesToMetrics:
         datasourceUid: prometheus
       serviceMap:
         datasourceUid: prometheus
       nodeGraph:
         enabled: true
+
+  # 로그(결정 error-observability 4). 라벨은 service·level·stream 뿐이고 나머지는 본문 JSON 필드다:
+  #   {service="order", level="ERROR"} | json | traceId="..."
+  - name: Loki
+    type: loki
+    uid: loki
+    access: proxy
+    url: http://loki:3100
