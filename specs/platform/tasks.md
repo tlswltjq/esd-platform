@@ -365,5 +365,6 @@
 
 [결정 rereview-cap-two](../../docs/decisions.md#rereview-cap-two)로 재리뷰 2회차에서 옮긴 지적이다.
 
+- [ ] `review_gate.py mentions`가 파일 이름 뒤에 `/`가 이어져도 일치로 본다. 바뀐 파일이 `apps/A.java`일 때 읽는 순서에 `apps/A.java/Other.java`만 적어도 통과한다. 파일 이름 뒤에 `/`가 오면 디렉터리 경로의 일부로 보고 일치에서 뺀다(PR #297 재리뷰 2 R4, medium)
 - [ ] `pr_finish.py main_ci_failure`가 main push CI를 최근 100건만 읽는다. 실패 뒤 취소·건너뜀이 100건 넘게 쌓이면 실패한 run을 찾지 못하고 복구 PR까지 막는다. 성공·실패를 찾거나 이력이 끝날 때까지 페이지를 넘겨 읽는다(PR #261 재리뷰 2 R1, medium)
 - [ ] `pr_finish.py fixes_main`이 HTML 주석과 fenced 코드 블록만 빼고 들여쓰기 코드 블록(4칸)은 뺀다. 들여쓴 예시 `    - main CI 복구: <URL>`을 복구 표시로 읽는다. 들여쓰기 코드 블록도 뺀다(PR #261 재리뷰 2 R2, medium)
