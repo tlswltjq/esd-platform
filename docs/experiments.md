@@ -739,6 +739,8 @@ Kafka 트랜잭션은 쓰지 않는다(원자성은 Outbox, `acks=all`, `ack-mod
 
 ### 벤치마크 계약 — 다른 기술의 독립 구현이 지킬 것
 
+> 이 계약으로 다른 기술을 재는 비교는 하지 않기로 했다([결정 close-messaging-comparison](decisions.md#close-messaging-comparison)). 아래는 Kafka 기준선을 잴 때 정한 조건의 기록이다.
+
 구현 인터페이스가 아니다. RabbitMQ·PostgreSQL 큐 등으로 같은 업무를 따로 만들어 Kafka 기준선과 같은 판정으로 비교할 때의 조건이다. 앱 내부에 공통 추상화를 다시 두지 않는다(결정 227).
 
 1. **페이로드** — 층 2: UTF-8 JSON 본문, 크기 1·10·100KB(패딩 필드로 맞춤), 헤더 `eventId`(UUID, 메시지 ID — 운영 봉투의 `EventHeaders.EVENT_ID`)·`eventType`(`BenchMessage`)·`x-bench-sent-at`(발행 요청 시각, epoch µs)·`x-bench-fail`(선택). 키는 정한 개수의 키를 고르게 돌려 쓴다(기본 600개, 회차 설정에 기록). 층 1: 현행 `OrderPaid` 봉투 그대로.
