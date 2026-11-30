@@ -7,7 +7,7 @@
 
 ```bash
 ./gradlew build         # 결함 테스트 제외하고 전건 통과
-./gradlew defectTest    # 남아 있는 결함만 재현. 현재 1건 ([D-026](#d-026))
+./gradlew defectTest    # 남아 있는 결함만 재현. 현재 2건 ([D-026](#d-026)·[D-063](#d-063))
 ```
 
 ## 빌드 연동
@@ -15,7 +15,7 @@
 - 고치기 전의 재현 테스트는 `@Tag("known-defect")`로 먼저 커밋한다. 루트 `build.gradle`이 `test`·`integrationTest` **두 태스크에 각각** 이 태그를 제외한다(`withType`으로 걸면 `defectTest`까지 걸러져 0건으로 초록이 된다). `integrationTest` 제외는 통합 소스셋에 들어온 [D-026](#d-026) 때문에 추가됐다.
 - `defectTest`는 단위·통합 소스셋을 모두 훑어 `known-defect` 테스트만 돌리고, 루트 태스크가 전 모듈 결과를 합산한다. 0건이면 "통과가 아니라 미실행", 실패가 있으면 "아직 살아 있다", 전부 통과하면 "태그를 떼고 회귀 방어선으로 승격"을 출력한다.
 - 수정이 끝난 항목은 재현 테스트에서 태그를 떼어 기본 빌드가 지키는 회귀 방어선으로 옮긴다. 테스트 이름은 `[D-0NN]`으로 이 문서와 연결한다. 작성 규칙과 태그 운용은 [testing.md](testing.md) 참고.
-- **현재 남은 결함은 [D-026](#d-026) 1건**이다(`ConsumerLagMetricTest#appMetricGoesSilent`는 의도적으로 영구 실패).
+- **현재 남은 결함은 [D-026](#d-026)·[D-063](#d-063) 2건**이다(`ConsumerLagMetricTest#appMetricGoesSilent`는 의도적으로 영구 실패, `RefundStallIntegrationTest`는 플랫폼 T58에서 고친다).
 
 **현재 저장소에 남은 재현 테스트**(2026-11-06 파일 검색 기준): `OutboxEventTest`·`OutboxRelayTest`·`OutboxPendingQueryTest`·`KeyOrderGuardTest`(D-003·D-013·D-014·D-055·D-056·D-057), `EventMessageTest`·`ProcessedEventGuardTest`(D-004), `BusinessExceptionStatusTest`(D-015 참조), `ArchRuleEnforcementTest`(D-021), `ConsumerLagMetricTest`(D-026), `PaymentApprovalIntegrationTest`(D-044·D-049·D-051, 회귀 방어선), `PortOneRefundCancellationGatewayTest`·`RefundCancellationDispatchIntegrationTest`(D-048, 회귀 방어선), `SettlementIntegrationTest`·`SettlementMigrationIntegrationTest`(D-045·D-046, 회귀 방어선), `StoreIntegrationTest`(D-047, 회귀 방어선), `RefundWorkerTracingIntegrationTest`(D-050, 회귀 방어선), `LicenseRestorationIntegrationTest`·`LicenseApprovalCorrectionIntegrationTest`·`LicenseMigrationIntegrationTest`(D-052, 회귀 방어선), `DeploymentShutdownContractTest`·`GatewayGracefulShutdownTest`(D-034·D-035), `GatewayActuatorExposureTest`(닫힌 항목). 나머지 항목의 재현 테스트는 재작성 때 해당 코드와 함께 제거됐다.
 
@@ -86,6 +86,7 @@
 | [D-059](#d-059) | 소비 실패를 DB에 격리한 뒤(PR #209) 격리 경보가 없어 7개 소비 앱의 소비 실패가 조용히 쌓임 | 운영 감지(멈춘 키의 뒤 메시지까지 처리 안 됨, 결정 160 위반) | **수정됨** | `infra/prometheus/tests/consumer-quarantine.yml` Red(2026-11-19) |
 | [D-060](#d-060) | Outbox 릴레이가 브로커 확인을 기다리는 동안 간격 잠금을 쥐어 다른 주문의 Outbox 삽입이 막힘 | 브로커 장애 중 업무 요청 실패(S7 Kafka 주문 39·45건 500) | **수정됨**(S7 재측정 남음) | `RelayLockHoldTest` Red(2026-11-23, 삽입 2.99초 대기) → Green(PR #228) |
 | [D-061](#d-061) | 운영자 역할 변경이 회수 커밋 전 스냅샷의 요청자 역할로 통과함 | 회수 직후 운영자의 계정 변경이 통과(R7.1), main CI 간헐 실패 | **수정됨** | 순서 고정 재현 테스트 Red(2026-11-26, 대상 먼저인 경우) → Green(PR #251, 3회) |
+| [D-063](#d-063) | Payment가 환불 실행 요청을 받기만 하고 환불을 확정하지 않음 | 환불 신청이 끝나지 않음(돈 미반환, 보유권 정지 유지) | **열림**(플랫폼 T58) | 코드 확인(결정 payment-core-pending-outcome) → `RefundStallIntegrationTest` Red(2026-12-01, PR #305) |
 
 반복된 부류가 둘 있다. **고쳐 본 자리를 다시 밟는다** — D-027~D-030은 이미 한 번씩 등장한 자리(D-002·D-003·D-010·D-013)에서 나왔고, D-018·D-019는 D-007·D-009가 같은 메서드·같은 이름의 다른 값 객체에 남아 있던 경우다. D-042는 D-040과 같은 최초 삽입 경합이 Catalog에 남아 있던 경우다. **장치가 있는데 그 자리를 지키지 않는다(공허 통과)** — D-021(규칙이 대상 0건 검사)·D-023(게이트가 컨테이너 0개에도 통과)·D-030(회귀 테스트가 없는 경로를 지킴)·D-031(알람이 조건이 참인 내내 침묵)·D-035(설정은 있는데 SIGKILL)이고, D-033은 같은 원인이 반대로 영원히 실패한 경우다.
 
@@ -790,6 +791,16 @@
 - **재현** `test_cross_review.VerifyTest.test_d062_packet_with_unicode_line_separator_is_found` — U+2028이 든 묶음을 `ensure_ascii=False`로 쓴 세션에서 `verify`가 수정 전 코드로 1을 돌려준다(`python3 -B -m unittest discover -s tools/ci -p test_cross_review.py`).
 - **수정** 세션 JSONL과 `codex exec --json` 출력을 `'\n'`으로만 나눈다.
 - **부류** 줄 단위 형식(JSONL)을 `splitlines()`로 나누면 내용 속 유니코드 줄 구분자에서 기록이 쪼개진다. `decision_numbers.py`는 반대로 마크다운 줄 번호를 GitHub와 맞추려고 `splitlines()`를 쓴다 — 형식마다 줄의 정의가 다르다.
+
+<a id="d-063"></a>
+## D-063 Payment가 환불 실행 요청을 받기만 하고 환불을 확정하지 않음
+
+**상태** 열림([플랫폼 T58](../specs/platform/tasks.md)에서 고친다) · **영향** 기본 설정으로 뜬 Payment는 `RefundExecutionRequested`를 받아 `refund_execution`에 `PENDING` 행을 남기고 거기서 멈춘다. `RefundPaymentConfirmed`가 나오지 않으므로 환불 신청은 Order "환불 진행 중", License "정지"에서 끝나지 않는다. 돈은 돌려주지 않았고 구매자의 보유권은 묶인 채 남는다. PG 어댑터를 걷어낸 뒤([결정 remove-pg-adapters](decisions.md#remove-pg-adapters)) 환불 여정을 기준선에서 빼면서([결정 in-process-pg-approval](decisions.md#in-process-pg-approval)) 가려져 있었다.
+
+- **원인** 환불을 실제로 실행하는 쪽이 조립되지 않는다. `RefundExecutionEventListener`는 수신을 커밋한 뒤 `Optional<RequestFirstRefundCancellation>`이 있을 때만 첫 실행을 부르는데, 그 빈은 `stove.payment.refund-execution.enabled=true`(기본 `false`)이고 `RequestRefundCancellation`이 있을 때만 생긴다. `RequestRefundCancellation`은 `PortOneConfiguration`(`stove.payment.pg.provider=PORTONE_TEST`, 기본 `SIMULATED`)에서만 조립되고, 그것이 쓰는 포트 `RefundCancellationGateway`·`RefundPaymentLookup`에는 운영 구현이 없다. 받은 요청을 뒤에서 이어 갈 재시도·조회 작업자(`refund-retry`·`refund-lookup`)도 기본으로 꺼져 있다. 결제는 프로세스 안 구현(`ImmediateApprovalPgGateway`)이 승인하지만 환불에는 그에 해당하는 구현이 없다.
+- **재현** `RefundStallIntegrationTest#aReceivedRefundRequestShouldBeConfirmed`(`@Tag("known-defect")`) — 결제 완료 건에 대한 `RefundExecutionRequested`를 Kafka로 넣는다. 수신 행은 생기지만 10초를 기다려도 `expected: SUCCEEDED but was: PENDING`으로 실패한다(`./gradlew :apps:payment:defectTest`).
+- **수정** 아직 없다. 공급자 중립 환불 흐름(요청 수신 → "보냄" 저장 → 포트 호출 → 확정 → `RefundPaymentConfirmed`)과 항상 환불됨으로 답하는 프로세스 안 구현을 쓴다([결정 payment-core-pending-outcome](decisions.md#payment-core-pending-outcome)·[결정 payment-thin-scope](decisions.md#payment-thin-scope)). 그때 이 테스트의 태그를 뗀다.
+- **부류** 포트의 구현을 걷어내면서 그 포트에 매달린 흐름이 끝나지 않게 된 것을, 그 여정을 검증 기준선에서 함께 빼는 바람에 테스트가 알리지 못했다.
 
 ---
 

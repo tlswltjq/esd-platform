@@ -310,7 +310,7 @@
   - 목표: 공급자 중립 흐름 하나. "보냄(결과 모름)" 상태·보내기 전 저장·고정 식별자·자동 재조회만 두고, 운영자 조사·종결·재개·지연 안내·공급자 시간 창·결제창·웹훅은 걷어낸다. 프로세스 안 구현이 결제(와 환불)를 즉시 확정한다.
   - [x] 로드맵의 M 다음 단계(N)로 올린다([결정 payment-core-next-stage](../../docs/decisions.md#payment-core-next-stage), [로드맵 0절](../../docs/roadmap.md#scope-freeze)).
   - [x] 범위: 환불은 프로세스 안에서 즉시 확정, 구현은 항상 승인·항상 환불됨, Order의 환불 실패 대비 절차·승인 진행 접수 API와 Settlement는 건드리지 않는다([결정 payment-thin-until-pg](../../docs/decisions.md#payment-thin-until-pg)·[결정 payment-thin-scope](../../docs/decisions.md#payment-thin-scope)).
-  - [ ] 환불 신청이 Payment 요청 수신에서 멈추는 것을 재현 테스트로 확인해 결함 대장에 올린다.
+  - [x] 환불 신청이 Payment 요청 수신에서 멈추는 것을 재현 테스트로 확인해 결함 대장에 올린다 — PR #305: [D-063](../../docs/defects.md#d-063), `RefundStallIntegrationTest`(`known-defect`). 환불 흐름을 다시 쓰는 항목에서 태그를 뗀다.
   - [ ] Payment 스펙(`specs/payment/`)을 얇은 책임으로 다시 쓴다 — 주문 한 건에 대해 돈을 받았는지·돌려줬는지를 확정해 기록하고 알린다.
   - [ ] 공급자 중립 결제 흐름 하나로 합친다 — 결제 수단 포트(청구·환불·조회, 결과 승인/거절/아직 모름), "보냄(결과 모름)" 상태, 자동 재조회. `PORTONE_TEST` 분기와 PortOne 이름 타입을 없앤다.
   - [ ] 공급자 중립 환불 흐름을 쓴다 — 요청 수신 → "보냄" 저장 → 포트 호출 → 확정 → `RefundPaymentConfirmed`. 프로세스 안 구현은 항상 환불됨.
