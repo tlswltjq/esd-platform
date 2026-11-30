@@ -305,6 +305,15 @@
   - [ ] 결제 실패·환불 여정과 야간 검증을 되살린다.
   - [ ] 남은 `Receipt` 셋을 뜻별 이름으로 바꾼다: PG 환불 취소 응답(`PgRefundCancellationReceipt`, 열 `receipt_*`), PG 지급 명세(`PgReceipt`, 표 `pg_receipt`, `/pg-receipts`), 웹훅 수신 기록(`PortOneWebhookReceipts`) ([결정 split-receipt-term](../../docs/decisions.md#split-receipt-term)).
 
+- [ ] **T58. Payment 코어를 PG와 무관하게 다시 구성한다** ([결정 payment-core-pending-outcome](../../docs/decisions.md#payment-core-pending-outcome), [결정 140](../../docs/decisions.md#defer-real-pg))
+  - 지금: 코어에 `PORTONE_TEST` 분기 29곳과 PortOne 이름 타입이 있고 결제 흐름이 공급자별로 둘이다. 환불 실행 포트에 구현이 없어 환불이 Payment 요청 수신에서 멈춘다.
+  - 목표: 공급자 중립 흐름 하나. "보냄(결과 모름)" 상태·보내기 전 저장·고정 식별자·자동 재조회만 두고, 운영자 조사·종결·재개·지연 안내·공급자 시간 창·결제창·웹훅은 걷어낸다. 프로세스 안 구현이 결제(와 환불)를 즉시 확정한다.
+  - [x] 로드맵의 M 다음 단계(N)로 올린다([결정 payment-core-next-stage](../../docs/decisions.md#payment-core-next-stage), [로드맵 0절](../../docs/roadmap.md#scope-freeze)).
+  - [ ] `[결정 필요]` 환불을 프로세스 안에서 즉시 확정할지, Order의 재시도·재심사·복구 절차를 어디까지 줄일지.
+  - [ ] `[결정 필요]` Settlement가 PG 조회 없이 매출을 기록하게 바꿀지, PG 비용·지급 명세·대사를 어떻게 할지.
+  - [ ] 환불 신청이 Payment 요청 수신에서 멈추는 것을 재현 테스트로 확인해 결함 대장에 올린다.
+  - 영향: 결제·환불 전 구간. Payment 운영 코드의 약 80%와 스펙·스키마가 걸린다. T41의 Payment 쪽 `Receipt` 이름 변경은 이 작업으로 없어진다.
+
 - [x] **T42. 층 1 smoke의 정산 소비자 재시작 장애가 흔적을 남기지 않는다** — PR #293 ([결정 settlement-consumption-off](../../docs/decisions.md#settlement-consumption-off)): 재시작 대상을 `settlement`에서 `license`로 바꿨다(실험 E13 시나리오 5가 원래 License 소비자 재시작이다). 실제 smoke에서 장애 회차의 적체 해소가 45.5초(정상 2.8초)로 흔적이 남는다.
 
 - [x] **T43. `e2e`의 옛 `e2eTest` 여정이 지금 없는 API를 부른다** — PR #275 ([결정 remove-pg-adapters](../../docs/decisions.md#remove-pg-adapters))
