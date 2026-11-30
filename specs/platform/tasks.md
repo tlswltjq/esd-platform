@@ -299,7 +299,7 @@
   - [ ] 층 2 시험 앱 프로세스 kill 단계(시나리오 5·6 층 2)와 격리 뒤 `quarantine/replay` 재투입 시간 측정 — 선행: `bench_messaging.py`에 시험 앱 종료·재기동 단계, 회차 절차에 관리자 인증 ops API 호출을 넣는다. 그때까지 층 2 kill은 층 1 kill 결과로 대신한다.
   - [ ] 별도 시나리오(결정 235 범위 밖): DLT 저장 성공 직후 원본 offset 커밋 실패로 생기는 DLT 중복.
 
-- [ ] **T41. PG를 되살린다** [외부 대기] ([결정 remove-pg-adapters](../../docs/decisions.md#remove-pg-adapters)·[결정 in-process-pg-approval](../../docs/decisions.md#in-process-pg-approval)·[결정 settlement-consumption-off](../../docs/decisions.md#settlement-consumption-off))
+- [ ] **T41. PG를 되살린다(PG 도입 단계, 시점 미정 — 다음 작업으로 고르지 않는다, [결정 payment-thin-scope](../../docs/decisions.md#payment-thin-scope))** [외부 대기] ([결정 remove-pg-adapters](../../docs/decisions.md#remove-pg-adapters)·[결정 in-process-pg-approval](../../docs/decisions.md#in-process-pg-approval)·[결정 settlement-consumption-off](../../docs/decisions.md#settlement-consumption-off))
   - [ ] payment의 `PgGateway` 등 PG 포트 구현을 다시 넣고 `ImmediateApprovalPgGateway`를 지운다.
   - [ ] settlement의 PG 포트 구현을 넣고 `SETTLEMENT_CONSUMPTION_ENABLED`를 켠다.
   - [ ] 결제 실패·환불 여정과 야간 검증을 되살린다.
@@ -309,9 +309,14 @@
   - 지금: 코어에 `PORTONE_TEST` 분기 29곳과 PortOne 이름 타입이 있고 결제 흐름이 공급자별로 둘이다. 환불 실행 포트에 구현이 없어 환불이 Payment 요청 수신에서 멈춘다.
   - 목표: 공급자 중립 흐름 하나. "보냄(결과 모름)" 상태·보내기 전 저장·고정 식별자·자동 재조회만 두고, 운영자 조사·종결·재개·지연 안내·공급자 시간 창·결제창·웹훅은 걷어낸다. 프로세스 안 구현이 결제(와 환불)를 즉시 확정한다.
   - [x] 로드맵의 M 다음 단계(N)로 올린다([결정 payment-core-next-stage](../../docs/decisions.md#payment-core-next-stage), [로드맵 0절](../../docs/roadmap.md#scope-freeze)).
-  - [ ] `[결정 필요]` 환불을 프로세스 안에서 즉시 확정할지, Order의 재시도·재심사·복구 절차를 어디까지 줄일지.
-  - [ ] `[결정 필요]` Settlement가 PG 조회 없이 매출을 기록하게 바꿀지, PG 비용·지급 명세·대사를 어떻게 할지.
+  - [x] 범위: 환불은 프로세스 안에서 즉시 확정, 구현은 항상 승인·항상 환불됨, Order의 환불 실패 대비 절차·승인 진행 접수 API와 Settlement는 건드리지 않는다([결정 payment-thin-until-pg](../../docs/decisions.md#payment-thin-until-pg)·[결정 payment-thin-scope](../../docs/decisions.md#payment-thin-scope)).
   - [ ] 환불 신청이 Payment 요청 수신에서 멈추는 것을 재현 테스트로 확인해 결함 대장에 올린다.
+  - [ ] Payment 스펙(`specs/payment/`)을 얇은 책임으로 다시 쓴다 — 주문 한 건에 대해 돈을 받았는지·돌려줬는지를 확정해 기록하고 알린다.
+  - [ ] 공급자 중립 결제 흐름 하나로 합친다 — 결제 수단 포트(청구·환불·조회, 결과 승인/거절/아직 모름), "보냄(결과 모름)" 상태, 자동 재조회. `PORTONE_TEST` 분기와 PortOne 이름 타입을 없앤다.
+  - [ ] 공급자 중립 환불 흐름을 쓴다 — 요청 수신 → "보냄" 저장 → 포트 호출 → 확정 → `RefundPaymentConfirmed`. 프로세스 안 구현은 항상 환불됨.
+  - [ ] PG 전용 코드를 걷어낸다 — 결제창·웹훅·승인 진행 접수 호출·보류·조사·종결·재개·지연 안내와 그 테스트·스키마.
+  - [ ] 환불 여정 E2E를 되살린다 — 환불 신청 → 환불 완료 → 보유권 회수 → 다운로드 거절.
+  - [ ] `AGENTS.md` 4절·`docs/services.md`의 Payment 책임 문구를 맞춘다.
   - 영향: 결제·환불 전 구간. Payment 운영 코드의 약 80%와 스펙·스키마가 걸린다. T41의 Payment 쪽 `Receipt` 이름 변경은 이 작업으로 없어진다.
 
 - [x] **T42. 층 1 smoke의 정산 소비자 재시작 장애가 흔적을 남기지 않는다** — PR #293 ([결정 settlement-consumption-off](../../docs/decisions.md#settlement-consumption-off)): 재시작 대상을 `settlement`에서 `license`로 바꿨다(실험 E13 시나리오 5가 원래 License 소비자 재시작이다). 실제 smoke에서 장애 회차의 적체 해소가 45.5초(정상 2.8초)로 흔적이 남는다.
