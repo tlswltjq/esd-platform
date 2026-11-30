@@ -65,12 +65,12 @@ Studio의 책임은 출시용 상세정보·빌드 관리, 심사 요청·재요
 | GET | /api/v1/studio/assets/{id}/{assetId} | 공개 썸네일 |
 | POST / GET | /api/v1/studio/projects/{id}/review-requests | 심사 요청·재요청(202)·페이지 이력 |
 | POST / GET | /api/v1/studio/projects/{id}/release-requests | 출시 요청·재요청(202)·페이지 이력 |
-| POST / GET | /api/v1/studio/projects/{id}/review-requests/{targetId}/withdrawals | 심사 철회 내구 접수(202)·페이지 영수증 이력 |
+| POST / GET | /api/v1/studio/projects/{id}/review-requests/{targetId}/withdrawals | 심사 철회 내구 접수(202)·페이지 명령 이력 |
 | GET | /api/v1/studio/projects/{id}/review-requests/{targetId}/withdrawals/{withdrawalId} | 심사 철회 최종 결과 조회 |
-| POST / GET | /api/v1/studio/projects/{id}/release-requests/{targetId}/withdrawals | 출시 철회 내구 접수(202)·페이지 영수증 이력 |
+| POST / GET | /api/v1/studio/projects/{id}/release-requests/{targetId}/withdrawals | 출시 철회 내구 접수(202)·페이지 명령 이력 |
 | GET | /api/v1/studio/projects/{id}/release-requests/{targetId}/withdrawals/{withdrawalId} | 출시 철회 최종 결과 조회 |
 
-프로젝트·빌드·심사/출시 이력의 GET 목록은 `page=0`·`size=20`이 기본이며 최대 100개, ID 내림차순이다. `data`는 기존 배열에서 `items/page/size/totalElements/totalPages`로 전환했다. 항목 정보와 소유권은 유지하며 잘못된 범위·정수 조회 구간 초과는 400이다. [계약·검증 기록](https://github.com/tlswltjq/esd-platform/blob/0cc225bf/docs/studio-list-pagination-plan.md)을 따른다. 철회 영수증은 기존 제한 조회·응답 계약을 유지한다.
+프로젝트·빌드·심사/출시 이력의 GET 목록은 `page=0`·`size=20`이 기본이며 최대 100개, ID 내림차순이다. `data`는 기존 배열에서 `items/page/size/totalElements/totalPages`로 전환했다. 항목 정보와 소유권은 유지하며 잘못된 범위·정수 조회 구간 초과는 400이다. [계약·검증 기록](https://github.com/tlswltjq/esd-platform/blob/0cc225bf/docs/studio-list-pagination-plan.md)을 따른다. 철회 명령 기록은 기존 제한 조회·응답 계약을 유지한다.
 
 상점 정보의 genres는 작업본에서 0~3개, 새 심사 제출에서는 선택 가능한 코드 1~3개다. 코드 기준 목록은 코드 수정·배포로 관리하고 향후 선택 중지한 알려진 코드의 기존 근거는 보존한다. 장르만 수정해도 새 버전 심사·출시를 거친다. [장르 계약](https://github.com/tlswltjq/esd-platform/blob/0cc225bf/docs/store-genre-filter-plan.md)을 따른다.
 
@@ -201,7 +201,7 @@ Kafka 반영은 catalogVersion으로 공개 사본을 교체하고 중복·역�
 MEMBER와 검증된 Auth JWT sub를 구매자로 사용한다. member_id·본문·임의 헤더로 구매자를 선택하지 않는다.
 Catalog의 코드별 내부 주문 근거를 DB 트랜잭션 밖에서 읽고 공개 접근·판매 가능 여부와 버전·정가를 확인한다. 기대 값 차이는 409이며 무료 상품도 409다.
 정가 listAmount·할인액 discountAmount=0·청구액 amount를 고정하고 구매자별 requestId 유일 제약으로 중복 생성을 막는다.
-같은 입력의 재요청은 Catalog 없이 기존 주문의 현재 상태를 반환한다. 신규 주문은 ON_SALE만 허용한다. 새 승인 접수는 관리자 BLOCKED를 확인하되 판매자 STOPPED·현재 가격으로 기존 주문을 바꾸지 않는다. 이미 확정한 승인 영수증은 유지한다. [판매 상태와 승인 경계](https://github.com/tlswltjq/esd-platform/blob/0cc225bf/docs/catalog-sales-policy-plan.md)를 따른다.
+같은 입력의 재요청은 Catalog 없이 기존 주문의 현재 상태를 반환한다. 신규 주문은 ON_SALE만 허용한다. 새 승인 접수는 관리자 BLOCKED를 확인하되 판매자 STOPPED·현재 가격으로 기존 주문을 바꾸지 않는다. 이미 확정한 승인 접수는 유지한다. [판매 상태와 승인 경계](https://github.com/tlswltjq/esd-platform/blob/0cc225bf/docs/catalog-sales-policy-plan.md)를 따른다.
 새 requestId의 같은 상품 구매는 기존 주문 상태와 무관하게 새 주문이다. 막는 것은 판매 금지뿐이며, 이미 가진 상품은 License 등록이 409 `PRODUCT_ALREADY_OWNED`로 막고 구매분은 보관함에 남는다([결정 89](decisions.md#purchase-blocked-only-by-sale-ban)).
 최종 FAILED만 새 주문을 허용한다. V11의 구매자·상품 ID/코드 유일 제약으로 동시 생성도 제한한다.
 
@@ -212,7 +212,7 @@ Catalog의 코드별 내부 주문 근거를 DB 트랜잭션 밖에서 읽고 �
 
 원구매는 purchase_order에 보존한다. 환불 접수/판정은 order_refund, 실제 지급 근거는 order_license_grant, 실행 이력은 order_refund_attempt에 저장한다. 원래 PAID와 환불 상태를 분리하고 V20까지 기존 마이그레이션·자료를 보존한다.
 환불 고객 상태는 PENDING_REVIEW/PROCESSING/COMPLETED/FAILED/REJECTED다. FAILED는 검증된 PG 실패와 실제 복구 완료 뒤에만 표시한다. REJECTED에는 고객에게 보이는 rejectionReason이 있고 승인 감사 메모·판정자는 공개하지 않는다.
-최초 내구 접수가 결제 확정 후 정확히 4시간 이내면 자동 허용하고, 이후에는 관리자 심사한다. 먼저 커밋된 판정이 확정되며 같은 명령·판정자·내용만 최초 판정 영수증으로 재전송 처리한다. 판정 변경·다른 명령은 409다.
+최초 내구 접수가 결제 확정 후 정확히 4시간 이내면 자동 허용하고, 이후에는 관리자 심사한다. 먼저 커밋된 판정이 확정되며 같은 명령·판정자·내용만 최초 판정 기록으로 재전송 처리한다. 판정 변경·다른 명령은 409다.
 승인은 실제 License 지급 확인과 함께 정지 요청을 발행하고, 실제 정지 확인 뒤에만 RefundExecutionRequested를 발행한다. 조회/판정은 no-store이며 관리자 200은 환불 완료를 의미하지 않는다. 현재 고객 재시도 HTTP는 없고 반려 후 재심사는 미결이다. [계약·검증](https://github.com/tlswltjq/esd-platform/blob/0cc225bf/docs/refund-session-handoff.md).
 구 견적·다중 항목·Redis·만료·취소·정산 계산을 사용하지 않는다.
 Order 독립 검증은 결과 픽스처를, [Payment 연계 검증](../tools/verification/README.md)은 실제 Payment 앱을 사용한다.
@@ -221,7 +221,7 @@ Order 독립 검증은 결과 픽스처를, [Payment 연계 검증](../tools/ver
 
 ## payment
 
-Order의 PRODUCT_SALE_RESTRICTED는 새 승인 접수 전 관리자 제한이다. Payment는 REQUESTED와 ORDER_SALE_RESTRICTED를 저장하고 PG 승인 POST 없이 원래 기한 내 재확인한다. 제한 해제·만료·기존 영수증의 처리는 [판매 상태 계약](https://github.com/tlswltjq/esd-platform/blob/0cc225bf/docs/catalog-sales-policy-plan.md)을 따른다.
+Order의 PRODUCT_SALE_RESTRICTED는 새 승인 접수 전 관리자 제한이다. Payment는 REQUESTED와 ORDER_SALE_RESTRICTED를 저장하고 PG 승인 POST 없이 원래 기한 내 재확인한다. 제한 해제·만료·기존 접수의 처리는 [판매 상태 계약](https://github.com/tlswltjq/esd-platform/blob/0cc225bf/docs/catalog-sales-policy-plan.md)을 따른다.
 
 확정된 주문의 결제 접수, 외부 PG 승인/조회, 미확정 건 재개·내 결제 조회와 허용된 환불의 PG 실행/결과 확인을 담당한다.
 [모델](domain/models/order-payment.md#payment) · [실행](../tools/verification/README.md) · [MVP 범위·검증](https://github.com/tlswltjq/esd-platform/blob/0cc225bf/docs/payment-mvp-plan.md)

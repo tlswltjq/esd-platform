@@ -59,7 +59,7 @@
 | `amount`·`currency` | 청구액 사본 | `chk_payment_approval_charge` |
 | `status` | 7개 값(상태 모델) | `chk_payment_approval_resolution`(끝 3개 / 진행 4개). 목표: 값 CHECK 이름 분리 |
 | `active_guard` | 진행 4개일 때 1 | `uk_payment_approval_active(payment_id, active_guard)` — 결제당 진행 시도 하나 |
-| `received_at`·`admitted_at`·`first_prepared_at`·`failed_at`·`resolved_at` | 같은 Payment 시계의 생애 시각(`admitted_at`은 Order 영수증 값) | `chk_payment_approval_window`(`first_prepared_at` ⇒ `admitted_at`) |
+| `received_at`·`admitted_at`·`first_prepared_at`·`failed_at`·`resolved_at` | 같은 Payment 시계의 생애 시각(`admitted_at`은 Order의 접수 값) | `chk_payment_approval_window`(`first_prepared_at` ⇒ `admitted_at`) |
 | `expires_at` | 지금 `orderOccurredAt + 30분` 재계산 | 목표: `purchase_payment.expires_at` 값 복사 또는 삭제(T12·PA-T5) |
 | (목표) `confirm_deadline` | adapter가 준 확정 송신 기한 | 목표 CHECK `confirm_deadline IS NULL OR first_prepared_at IS NOT NULL` (MC-P2) |
 | `post_stopped` | 송신 중단 | 목표: 상태로 흡수(`REVIEW_REQUIRED`·`FAILURE_CONFIRMED`·끝 상태 ⇔ 송신 금지)하고 칸 삭제 — PA-T8 |
@@ -150,7 +150,7 @@ PG 시각을 Payment 시각과 비교하는 지금의 CHECK(V17·V19 `chk_refund
 | 결제 재개 작업: 접수된 현재 시도의 PG `PAID`(잠금 안 재확인) | 무변화(대상 없음) | → `PAID` + 시도 `SUCCEEDED` + `OrderPaymentCompleted` | 같은 결과 무변화 / 다른 결과 거절(`CONFLICT`) | 무변화(결과 불변). 청구 감시가 찾음(#11) | 무변화(결과 불변). 청구 감시가 찾음(#11) | R3.1·R3.7, I11·I15 |
 | adapter의 결제 전체 최종 거절 | 무변화 | → `FAILED` + `OrderPaymentFailed` | 거절(`CONFLICT`) | 같은 결과 무변화 | 거절(`CONFLICT`) | R3.2(notes F2) |
 | 미확정·조회 장애·대조 실패 | 무변화 | 무변화(`next_attempt_at` 재예약, `last_error_code`) | 무변화 | 무변화 | 무변화 | R2.4, R3.3~3.5 |
-| 시도 실패 영수증 처리(R4.13) | 무변화 | 영수증 `PENDING`이고 만료 사실 없음 → 무변화(재결제) / 영수증 `EXPIRED` 또는 만료 사실 → `EXPIRED` | 무변화(대상 아님) | 무변화 | 무변화 | P3.12-2, R11.6 |
+| Order의 실패 응답 처리(R4.13) | 무변화 | 응답의 주문 상태 `PENDING`이고 만료 사실 없음 → 무변화(재결제) / 응답의 주문 상태 `EXPIRED` 또는 만료 사실 → `EXPIRED` | 무변화(대상 아님) | 무변화 | 무변화 | P3.12-2, R11.6 |
 | 접수 전 시도의 만료 닫힘·`ORDER_EXPIRED` 응답·R11.8 | 무변화 | → `EXPIRED`(이벤트 없음) | 무변화 | 무변화 | 무변화 | R4.10, R11.5·R11.8 |
 | 공급자 통지(R6) | 무변화(새 업무 없음) | 무변화(다음 조회 앞당김) | 무변화 | 무변화(청구 감시가 살아 있으면 감시 조회 앞당김) | 같음 | R6.4·R6.8 |
 | ADMIN 승인 보류 종결(근거 맞음) | 거절 404 | (a)·(c) → `FAILED` + `OrderPaymentReviewClosed` / (b) → `EXPIRED` | 거절 409 `CLOSURE_PAYMENT_RESOLVED` | 거절 409 `APPROVAL_NOT_HELD` | 거절 409 `APPROVAL_NOT_HELD` | R13.5, P3.13-4 |
@@ -164,10 +164,10 @@ PG 시각을 Payment 시각과 비교하는 지금의 CHECK(V17·V19 `chk_refund
 
 | 값 | 뜻 |
 |---|---|
-| `REQUESTED` | 인증 결과 내구 접수, Order 영수증 전. 확정 송신 없음 |
-| `ADMITTED` | Order 영수증 저장. `confirm_deadline` 전까지 확정 송신 가능 |
+| `REQUESTED` | 인증 결과 내구 접수, Order의 접수 전. 확정 송신 없음 |
+| `ADMITTED` | Order의 접수 저장. `confirm_deadline` 전까지 확정 송신 가능 |
 | `REVIEW_REQUIRED` | 송신 중단·운영자 조사(사유 `review_reason`). 접수 전/후로 갈리는 동작은 직교 칸 "접수됨"(`admitted_at` 유무)으로 아래 표에 나눠 적는다 — 소급 후보 RC-13(notes E-2) |
-| `FAILURE_CONFIRMED` | 접수된 시도의 PG `FAILED` 확인, Order 실패 영수증 대기 |
+| `FAILURE_CONFIRMED` | 접수된 시도의 PG `FAILED` 확인, Order의 실패 응답 대기 |
 | `SUCCEEDED` | 결제 `PAID` 커밋(끝) |
 | `FAILED` | 시도 실패 종료 또는 운영자 종결(끝). 종결 여부는 `approval_closure` 행이 정본 |
 | `EXPIRED` | 주문 만료로 닫힘(끝) |
@@ -177,13 +177,13 @@ PG 시각을 Payment 시각과 비교하는 지금의 CHECK(V17·V19 `chk_refund
 | # | 트리거 \ 상태 | (없음) | `REQ` | `ADM` | `RV-전` | `RV-후` | `FC` | `끝` | 근거 |
 |---|---|---|---|---|---|---|---|---|---|
 | 1 | `POST …/approvals` 새 `requestId` | 결제 `PENDING`·진행 시도 없음·공급자 시도 ID 미사용 → `REQ` / 아니면 거절 409·404 | 거절 409 `APPROVAL_IN_PROGRESS` | 같음 | 같음 | 같음 | 같음 | 무변화(새 행은 결제 조건을 따름) | R4.1 |
-| 2 | 같은 `requestId` 재요청 | — | 같은 내용 무변화(최초 영수증) / 다른 내용 거절 `CONFLICT` | 같음 | 같음 | 같음 | 같음 | 같음 | R4.2 |
-| 3 | 작업자: PG `READY` + Order 영수증 | 무변화 | → `ADM`(`admitted_at`, 첫 준비 때 `first_prepared_at`·`confirm_deadline`) | 무변화(같은 `admissionId` 최초 영수증) | 무변화(보류 중 접수 요청 안 함) | 무변화 | 무변화 | 무변화 | R4.3, P3.11-3 |
+| 2 | 같은 `requestId` 재요청 | — | 같은 내용 무변화(최초 기록) / 다른 내용 거절 `CONFLICT` | 같음 | 같음 | 같음 | 같음 | 같음 | R4.2 |
+| 3 | 작업자: PG `READY` + Order의 접수 | 무변화 | → `ADM`(`admitted_at`, 첫 준비 때 `first_prepared_at`·`confirm_deadline`) | 무변화(같은 `admissionId` 최초 접수) | 무변화(보류 중 접수 요청 안 함) | 무변화 | 무변화 | 무변화 | R4.3, P3.11-3 |
 | 4 | 작업자: 접수 응답 `ORDER_EXPIRED` | 무변화 | → `EXPIRED`(결제 `EXPIRED`) | 무변화(접수 요청 없음) | 무변화 | 무변화 | 무변화 | 무변화 | R4.10 |
 | 5 | 작업자: 접수 응답 `PRODUCT_SALE_RESTRICTED` | 무변화 | 무변화(접수 전 대기, 표현은 RC-2) | 무변화 | 무변화 | 무변화 | 무변화 | 무변화 | R4.18 |
 | 6 | 작업자: 접수·실패 통지 409(만료·판매 제한 밖) | 무변화 | → `RV-전`(`ORDER_ADMISSION_CONFLICT`) | 무변화(통지 없음) | 무변화(사유 유지) | 무변화(사유 유지) | → `RV-후`(`ORDER_ADMISSION_CONFLICT`) | 무변화 | R4.12 |
 | 7 | 작업자: Order 연계 장애(연결 실패·5xx) | 무변화 | 무변화(같은 `admissionId` 재요청) | 무변화 | 무변화 | 무변화 | 무변화(통지 재요청) | 무변화 | R4.17 |
-| 8 | 작업자: 확정 송신(`READY`, `confirm_deadline` 전, lease 유효) | 무변화 | 거절(송신 가드: 영수증 없음) | 무변화(송신 뒤 조회) | 거절(송신 금지) | 거절(송신 금지) | 거절(송신 금지) | 거절(송신 금지) | R4.3·R4.5 |
+| 8 | 작업자: 확정 송신(`READY`, `confirm_deadline` 전, lease 유효) | 무변화 | 거절(송신 가드: 접수 없음) | 무변화(송신 뒤 조회) | 거절(송신 금지) | 거절(송신 금지) | 거절(송신 금지) | 거절(송신 금지) | R4.3·R4.5 |
 | 9 | 작업자: 확정 송신 형식 거절 | 무변화 | 무변화(송신 없음) | → `RV-후`(`PG_REQUEST_REJECTED`) | 무변화 | 무변화 | 무변화 | 무변화 | R4.12 |
 | 10 | 작업자: PG `PAID` | 무변화 | → `RV-전`(`PAID_WITHOUT_ADMISSION`) | → `SUCCEEDED` + 결제 `PAID`(결제 표 #3) | 무변화 + 사유를 `PAID_WITHOUT_ADMISSION`으로 한 번 올림 | → `SUCCEEDED` + 결제 `PAID` | 거절(근거 충돌, 시도 무변화, 실패 통지 유지 — [결정 188](../../docs/decisions.md#closed-attempt-charge)) | `SUCCEEDED` 무변화 / `FAILED`·`EXPIRED`: 무변화(근거 충돌 기록). 결제가 열려 있으면 진행 시도가 #14로 보류되고, 끝났으면 청구 감시(R16) — [결정 188](../../docs/decisions.md#closed-attempt-charge) | R3.1·R3.11, 결정 144·153 |
 | 11 | 작업자: 검증된 PG `FAILED` | 무변화 | → `FAILED`(접수 전 실패, Order 통지 없음, 만료 사실 있으면 결제 `EXPIRED`) | → `FC` | → `FAILED`(접수 전 실패) | → `FC` | 같은 근거 무변화 / 다른 근거 거절 | 무변화 | R4.13, R5.1 |
@@ -191,7 +191,7 @@ PG 시각을 Payment 시각과 비교하는 지금의 CHECK(V17·V19 `chk_refund
 | 13 | 작업자: `confirm_deadline` 지남 + PG `PENDING`·`READY`(조회 장애 회차는 마지막 유효 관측 `latestPgState`) | 무변화 | 무변화(기한 없음) | → `RV-후`(`CONFIRM_WINDOW_EXPIRED`) | 무변화 | 무변화 | 무변화 | 무변화 | R4.6, 결정 124, D-049 |
 | 14 | 작업자: 근거 대조 실패 | 무변화 | → `RV-전`(`PG_INVALID_EVIDENCE`) | → `RV-후`(`PG_INVALID_EVIDENCE`) | 무변화(사유 유지, 오류 기록) | 같음 | 무변화(오류 기록) | 무변화 | R4.12, R12.10 |
 | 15 | 작업자: PG 조회 장애 | 무변화 | 무변화(오류 기록) | 무변화(오류 기록). 단 `confirm_deadline` 지남 + 마지막 유효 관측 `PENDING`·`READY`면 #13 | 무변화(오류 기록) | 같음 | 같음 | 무변화 | R12.7, R4.6·D-049·결정 200 |
-| 16 | 작업자: Order 실패 영수증 수신 | 무변화 | 무변화(통지 없음) | 무변화 | 무변화 | 무변화 | → `FAILED`(결제 표 #6) | 무변화 | R4.13 |
+| 16 | 작업자: Order의 실패 응답 수신 | 무변화 | 무변화(통지 없음) | 무변화 | 무변화 | 무변화 | → `FAILED`(결제 표 #6) | 무변화 | R4.13 |
 | 17 | 작업자: 만료 사실 + 접수 전 + PG 관측 이력 없음 | 무변화 | → `EXPIRED`(PG 호출 없음, 결제 `EXPIRED`) | 해당 없음 → 무변화(#19) | 무변화(보류 유지, ADMIN 종결 (b)) | 무변화 | 무변화 | 무변화 | R11.5, 결정 126 |
 | 18 | 작업자: 만료 사실 + 접수 전 + 이력 있음 → PG 한 번 조회 | 무변화 | `PAID` → `RV-전`(`PAID_WITHOUT_ADMISSION`) / `CANCELLED` → `RV-전`(`PG_CANCELLED`) / `PENDING` → `RV-전`(`PG_PENDING_AT_ORDER_EXPIRY`) / `READY`·`FAILED` → `EXPIRED`(잠금 안 `REQ` 재확인) / 장애 → 무변화 | 무변화 | 무변화(#20만 예외) | 무변화 | 무변화 | 무변화 | R11.5, D-044 |
 | 19 | 작업자: 만료 사실 + 접수됨 | 무변화 | 무변화 | → `RV-후`(`ORDER_EXPIRY_CONFLICT`), 조회 계속 | 무변화 | 무변화(사유 유지) | 무변화(통지 경로 계속) | 무변화 | R11.7 |
@@ -370,7 +370,7 @@ PG 시각을 Payment 시각과 비교하는 지금의 CHECK(V17·V19 `chk_refund
 | 관측 | Order | 시도 | 결제 | 고객 다음 행동 |
 |---|---|---|---|---|
 | 인증 결과 202 접수 | `PENDING` | `REQUESTED` | `PENDING` | 진행 조회 |
-| Order 영수증 저장 | `PAYMENT_PROCESSING` | `ADMITTED` | `PENDING` | 결과 확인, 새 결제창 없음 |
+| Order의 접수 저장 | `PAYMENT_PROCESSING` | `ADMITTED` | `PENDING` | 결과 확인, 새 결제창 없음 |
 | 개별 실패 + 기한 안 | `PENDING` | `FAILED` | `PENDING` | 같은 주문 새 인증 |
 | 만료 응답 또는 기한 뒤 실패 | `EXPIRED` | `EXPIRED`·`FAILED` | `EXPIRED` | 새 주문 |
 | PG 성공 확정 | 이벤트 반영 뒤 `PAID` | `SUCCEEDED` | `PAID` | 라이브러리 확인 |
@@ -421,7 +421,7 @@ PortOne adapter를 HTTP 대역에 붙여 돌리던 통합 테스트(`PaymentAppr
 |---|---|---|---|
 | PI1 | 결제당 진행 중 시도 하나 | DB `uk_payment_approval_active`(V29) | `PaymentApprovalIntegrationTest#ownershipRolesAndChangedOrConcurrentCommandsCannotExposeOrDuplicateTheApproval` |
 | PI2 | 결제당 최종 결과 하나, 결과 불변 | `Payment.confirm`, DB `uk_purchase_payment_result`·`chk_purchase_payment_state` | `PaymentTest#confirmedResultIsImmutableAndDuplicateCannotChangeEventOrTimestamp`, `PaymentIntegrationTest#concurrentResolversUseOneSupplierDecisionAndOneResultEvent` |
-| PI3 | 확정 송신은 영수증 뒤·`confirm_deadline` 전에만 (I15 일부) | `PaymentApproval.canPost`, DB `chk_payment_approval_window` | `PaymentApprovalTest#postNeedsAdmissionAndTheWindowStartsAtTheFirstPreparationOnly` |
+| PI3 | 확정 송신은 접수 뒤·`confirm_deadline` 전에만 (I15 일부) | `PaymentApproval.canPost`, DB `chk_payment_approval_window` | `PaymentApprovalTest#postNeedsAdmissionAndTheWindowStartsAtTheFirstPreparationOnly` |
 | PI4 | 결과 이벤트는 접수된 현재 시도의 것만 (I15) | 목표: 확정 트랜잭션의 결제 → 시도 잠금·재확인(지금 `AdmittedPortOnePgGateway`가 잠금 밖) | `PaymentApprovalIntegrationTest#aPaidSupplierSnapshotWithoutOrderAdmissionCannotPublishSuccess`(접수 전만). 실패 통지 뒤 경합: 없음 → T1 |
 | PI5 | 처음 보류 사유 유지, `PAID_WITHOUT_ADMISSION`만 올림 (I10) | `PaymentApproval.stopPosts`. 목표 DB: 없음(사유 이력 없음, 결정 144 D 기각) | `PaymentApprovalTest#aHeldApprovalKeepsItsFirstReasonWhenALaterStopArrives`·`#anObservedChargeWithoutAdmissionRaisesAHeldReason` |
 | PI6 | 결제 `PAID` ⇒ 접수된 열린 시도 없음 (I11) | `ResolvePayment.confirm` → `succeedAdmittedApproval` | `PaymentApprovalIntegrationTest#aHeldAdmittedApprovalClosesInThePaidPaymentCommitSoNoStaleHeldNoticeRemains` |

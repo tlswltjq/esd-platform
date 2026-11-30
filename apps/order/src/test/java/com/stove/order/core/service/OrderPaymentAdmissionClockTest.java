@@ -62,13 +62,13 @@ class OrderPaymentAdmissionClockTest {
         Order order=order();
         PaymentAdmissionInput admission=new PaymentAdmissionInput(id(),order.getOrderNo(),order.getRequestEventId(),id(),order.getBuyerSubject(),order.getAmount(),order.getCurrency());
         order.beginPaymentProcessing(admission,order.getCreatedAt());
-        OrderPaymentAdmission receipt=OrderPaymentAdmission.record(order,admission);
+        OrderPaymentAdmission recorded=OrderPaymentAdmission.record(order,admission);
         OrderRepository orders=mock(OrderRepository.class);
         OrderPaymentAdmissionRepository admissions=mock(OrderPaymentAdmissionRepository.class);
         RecordOrderExpiry expiry=mock(RecordOrderExpiry.class);
         when(orders.lockByOrderNo(order.getOrderNo())).thenReturn(Optional.of(order));
-        when(admissions.findByAdmissionId(admission.admissionId())).thenReturn(Optional.of(receipt));
-        when(admissions.findFirstByOrderNoOrderByIdDesc(order.getOrderNo())).thenReturn(Optional.of(receipt));
+        when(admissions.findByAdmissionId(admission.admissionId())).thenReturn(Optional.of(recorded));
+        when(admissions.findFirstByOrderNoOrderByIdDesc(order.getOrderNo())).thenReturn(Optional.of(recorded));
         RecordOrderPaymentAttemptFailure service=new RecordOrderPaymentAttemptFailure(orders,admissions,Clock.fixed(order.getExpiresAt(),ZoneOffset.UTC),expiry);
         PaymentAdmissionFailureInput failure=new PaymentAdmissionFailureInput(admission.admissionId(),order.getOrderNo(),admission.paymentId(),"tx-failed",order.getExpiresAt());
         assertThat(service.execute(failure).getClosedOrderStatus()).isEqualTo("EXPIRED");

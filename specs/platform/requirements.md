@@ -156,7 +156,7 @@
 
 #### P3.2 심사 요청·철회 (Studio → Review)
 
-1. WHEN Studio가 심사 요청(`POST /api/v1/studio/projects/{id}/review-requests`, `requestId`·`contentVersion`)을 접수하면 THEN Studio SHALL Project 잠금 안에서 불변 `ProjectSnapshot`을 고정하고 `studio_review_request`(`REQUESTED`)·명령 영수증·`ProjectReviewRequested` Outbox를 한 트랜잭션에 저장한다([Studio R3](../studio/requirements.md)).
+1. WHEN Studio가 심사 요청(`POST /api/v1/studio/projects/{id}/review-requests`, `requestId`·`contentVersion`)을 접수하면 THEN Studio SHALL Project 잠금 안에서 불변 `ProjectSnapshot`을 고정하고 `studio_review_request`(`REQUESTED`)·명령 기록·`ProjectReviewRequested` Outbox를 한 트랜잭션에 저장한다([Studio R3](../studio/requirements.md)).
 2. WHEN Review가 `ProjectReviewRequested`를 그룹 `review-project`에서 받으면 THEN Review SHALL `reviewRequestId`를 PK로 `project_review`(`REQUESTED`)를 만들고 받은 스냅샷 전체를 불변으로 보관한다. 같은 `reviewRequestId`·같은 스냅샷이 다른 `eventId`로 다시 오면 새 행·새 결과를 만들지 않는다([Review R1·R2](../review/requirements.md)).
 3. THE 프로젝트별 진행 중 심사 SHALL Studio와 Review 각각에서 1건이다(`uk_studio_active_review`, Review V11 활성 유일 키, 결정 76).
 4. WHEN Studio가 심사 철회를 접수하면 THEN Studio SHALL 명령(`PENDING`)과 `ProjectReviewWithdrawalRequested` Outbox를 한 트랜잭션에 저장하고 202로 응답하며, 활성 심사 자리는 최종 결과 전까지 유지한다(결정 54).
@@ -220,25 +220,25 @@
 
 1. WHEN MEMBER가 `POST /api/v1/orders`로 새 `requestId`의 주문을 만들면 THEN Order SHALL 공개본 근거(상품 ID·코드·제목·`contentVersion`)·정가·할인액·청구액(`amount = listAmount − discountAmount > 0`)·통화·`expiresAt`을 한 트랜잭션에 고정하고 이 값을 모두 실은 `OrderPlaced`를 Outbox에 쓴다(결정 32·89, I1). 판매 상태는 Catalog 내부 조회(`/internal/v1/order-products/{code}`)로 트랜잭션 밖에서 확인한다.
 2. THE 결제 기한 SHALL P1.4-3을 따른다. Payment는 자기 시계를 `OrderPlaced.occurredAt`·`expiresAt`과 비교해 만료를 판정하지 않고, Order 승인 접수의 `ORDER_EXPIRED` 거절과 `OrderExpired` 수신만 만료로 안다(원칙 ⑥, T12). WHEN 결제창 정보 요청이 오면 THEN Payment SHALL 그 주문의 `OrderExpired`를 받은 뒤에만 409 `ORDER_EXPIRED`로 거절하고, 그 전에는 결제창을 연다. 기한 직후 결제를 시작한 고객은 승인 접수에서 만료 안내를 받을 수 있고 돈은 나가지 않는다([결정 169](../../docs/decisions.md#checkout-open-until-expiry-fact)).
-3. WHEN Payment가 승인 진행 접수(`POST /internal/v1/orders/{orderNo}/payment-admissions`)를 요청하면 THEN Order SHALL 주문 행 잠금(`OrderRepository.lockByOrderNo`) 아래 자기 시계로 기한을 판정한다. 기한 전이고 `PENDING`이면 `PAYMENT_PROCESSING`으로 바꾸고 영수증(`admissionId`·`paymentId`·`admittedAt`)을 저장하며, 기한 뒤면 `EXPIRED`와 `OrderExpired`를 먼저 커밋하고 409 `ORDER_EXPIRED`로 거절한다(결정 32).
+3. WHEN Payment가 승인 진행 접수(`POST /internal/v1/orders/{orderNo}/payment-admissions`)를 요청하면 THEN Order SHALL 주문 행 잠금(`OrderRepository.lockByOrderNo`) 아래 자기 시계로 기한을 판정한다. 기한 전이고 `PENDING`이면 `PAYMENT_PROCESSING`으로 바꾸고 접수(`admissionId`·`paymentId`·`admittedAt`)을 저장하며, 기한 뒤면 `EXPIRED`와 `OrderExpired`를 먼저 커밋하고 409 `ORDER_EXPIRED`로 거절한다(결정 32).
 4. WHILE 주문이 `PAYMENT_PROCESSING`이면 Order SHALL 시간 경과만으로 `EXPIRED`·`FAILED`로 바꾸지 않는다(결정 32).
 5. WHEN Order가 기한이 지난 `PENDING` 주문을 관찰하면(만료 스캔 `CloseExpiredOrders` 또는 승인 접수) THEN Order SHALL `EXPIRED`로 한 번 바꾸고 `OrderExpired`(원 `requestEventId`·구매자·청구액·통화·`expiresAt`)를 같은 트랜잭션에 쓴다. 스캔은 `expires_at <= now`로 고른다.
 
 #### P3.11 결제 접수와 시도 (Order → Payment ↔ Order)
 
 1. WHEN Payment가 `OrderPlaced`를 처음 받으면 THEN Payment SHALL 주문당 하나의 `purchase_payment`(`PENDING`, 고정 `paymentId`)와 Inbox를 저장하고 PG를 호출하지 않는다. IF 그 주문의 `OrderExpired`가 먼저 와 있으면 THEN 결제를 `EXPIRED`로 만들고 시도를 받지 않는다.
-2. 시스템(Payment) SHALL 돈을 움직일 수 있는 PG 요청(승인 확정 송신)을 그 시도의 승인 진행 영수증을 저장한 뒤에만 보낸다. 결제 공급자 종류와 무관하며 모의 PG에도 같다(원칙 ⑦, I15, T13).
-3. WHEN 접수 전 시도(`REQUESTED`)의 PG 조회가 READY이고 송신 중단이 아니면 THEN Payment SHALL Order에 승인 진행 접수를 요청한다. 영수증을 받으면 시도를 `ADMITTED`로 바꾸고, `ORDER_EXPIRED`면 시도·결제를 `EXPIRED`로 닫고 이벤트를 내지 않으며, 판매 제한(`PRODUCT_SALE_RESTRICTED`)이면 접수 전으로 두고 다음 회차에 다시 요청하고, 그 밖의 409면 보류(`ORDER_ADMISSION_CONFLICT`)로 올린다.
+2. 시스템(Payment) SHALL 돈을 움직일 수 있는 PG 요청(승인 확정 송신)을 그 시도의 승인 진행 접수를 저장한 뒤에만 보낸다. 결제 공급자 종류와 무관하며 모의 PG에도 같다(원칙 ⑦, I15, T13).
+3. WHEN 접수 전 시도(`REQUESTED`)의 PG 조회가 READY이고 송신 중단이 아니면 THEN Payment SHALL Order에 승인 진행 접수를 요청한다. 접수되면 시도를 `ADMITTED`로 바꾸고, `ORDER_EXPIRED`면 시도·결제를 `EXPIRED`로 닫고 이벤트를 내지 않으며, 판매 제한(`PRODUCT_SALE_RESTRICTED`)이면 접수 전으로 두고 다음 회차에 다시 요청하고, 그 밖의 409면 보류(`ORDER_ADMISSION_CONFLICT`)로 올린다.
 4. IF 승인 접수·시도 실패 통지 HTTP가 연결 실패·타임아웃·5xx로 끝나면 THEN Payment SHALL 시도 상태를 바꾸지 않고 다음 회차에 같은 `admissionId`로 다시 요청하며, 이 오류를 PG 장애와 다른 분류(Order 연계 장애)로 기록한다(MC-P6).
 5. WHEN 접수된 시도가 PG READY이면 THEN Payment SHALL P1.4-5의 확정 송신 기한 안이고 lease가 살아 있을 때만 같은 멱등 키·처음 저장한 본문으로 확정을 보낸다(결정 124). 결제 공급자 통지(웹훅)는 다음 조회를 앞당기는 힌트일 뿐 상태를 확정하지 않는다.
 
 #### P3.12 결과 확정 (Payment)
 
 1. WHEN 접수된 시도의 PG 조회가 PAID이고 금액·통화가 결제와 같으면 THEN Payment SHALL 결제 → 시도 순서로 잠근 뒤 그 시도가 여전히 그 결제의 접수된 현재 시도인지 다시 확인하고, 한 트랜잭션에서 결제 `PAID`·시도 `SUCCEEDED`·`OrderPaymentCompleted`(그 시도의 `admissionId` 포함) Outbox를 쓴다(I11·I15, D-051, T1).
-2. WHEN 접수된 시도의 PG 조회가 검증된 시도 실패(FAILED)이면 THEN Payment SHALL 시도를 `FAILURE_CONFIRMED`로 바꾸고 Order에 시도 실패 통지(`POST …/payment-admissions/{admissionId}/failure`)를 보낸다. Order는 그 영수증이 최신이고 결과가 없을 때만 기한 전이면 `PENDING`(같은 주문 재결제), 기한 뒤면 `EXPIRED`+`OrderExpired`로 바꾸고 영수증을 실패 종료로 닫는다. Payment는 실패 영수증을 받은 뒤 시도를 `FAILED`로 닫는다.
+2. WHEN 접수된 시도의 PG 조회가 검증된 시도 실패(FAILED)이면 THEN Payment SHALL 시도를 `FAILURE_CONFIRMED`로 바꾸고 Order에 시도 실패 통지(`POST …/payment-admissions/{admissionId}/failure`)를 보낸다. Order는 그 접수가 최신이고 결과가 없을 때만 기한 전이면 `PENDING`(같은 주문 재결제), 기한 뒤면 `EXPIRED`+`OrderExpired`로 바꾸고 접수를 실패 종료로 닫는다. Payment는 실패로 닫힌 접수를 받은 뒤 시도를 `FAILED`로 닫는다.
 3. IF PG 결과가 미확정(응답 유실·PG PENDING·조회 장애·결과 트랜잭션 실패)이면 THEN Payment SHALL 상태를 유지하고 다음 조회를 예약하며, 시간 경과나 재시도 횟수만으로 실패를 만들지 않는다.
 4. 시스템(Payment) SHALL 결제당 최종 결과를 한 번만 정한다. 같은 결과의 재확정은 무변화, 다른 결과는 `CONFLICT`다(I8).
-5. IF 승인 진행 영수증이 없는 시도(접수 전 시도, 실패·종결·만료로 닫힌 시도)에서 PG 결제가 관측되면 THEN Payment SHALL 결과 이벤트를 내지 않고 접수 전 진행 중 시도는 보류(`PAID_WITHOUT_ADMISSION`)로 올리고, 닫힌 시도는 다시 열지 않고 근거 충돌로 거절하며(진행 시도의 근거 대조 실패 보류·결제 종료 뒤 늦은 청구 감시로 드러남, [결정 188](../../docs/decisions.md#closed-attempt-charge)), 다른 시도의 성공으로 돌리지 않는다(결정 114·126, I15). 이미 끝난(종결·만료·실패) 결제에 뒤늦게 생긴 청구는 P3.13-8·9로 찾는다.
+5. IF 승인 진행 접수가 없는 시도(접수 전 시도, 실패·종결·만료로 닫힌 시도)에서 PG 결제가 관측되면 THEN Payment SHALL 결과 이벤트를 내지 않고 접수 전 진행 중 시도는 보류(`PAID_WITHOUT_ADMISSION`)로 올리고, 닫힌 시도는 다시 열지 않고 근거 충돌로 거절하며(진행 시도의 근거 대조 실패 보류·결제 종료 뒤 늦은 청구 감시로 드러남, [결정 188](../../docs/decisions.md#closed-attempt-charge)), 다른 시도의 성공으로 돌리지 않는다(결정 114·126, I15). 이미 끝난(종결·만료·실패) 결제에 뒤늦게 생긴 청구는 P3.13-8·9로 찾는다.
 
 #### P3.13 승인 보류와 종결 (Payment → Order)
 
@@ -254,9 +254,9 @@
 
 #### P3.14 결과 반영 (Order)
 
-1. WHEN `OrderPaymentCompleted`가 처음 오면 THEN Order SHALL 주문 행 잠금 아래 연결값(`orderNo`·`requestEventId`·`buyerSubject`·`amount`·`currency`)과 `admissionId`·`paymentId`가 이 주문의 열린 최신 승인 진행 영수증(주문 `PAYMENT_PROCESSING`)과 같을 때만 `PAID`로 바꾸고, 같은 트랜잭션에 Inbox(`order-payment-result`)·결과 식별·반영한 영수증 ID(`purchase_order.payment_admission_id`)·`OrderPaid` Outbox를 쓴다(I1·I3·I12, T1).
-2. IF 성공 결과의 주문 연결값은 맞지만 열린 최신 영수증의 성공으로 반영할 수 없으면(주문 `PENDING`·`EXPIRED`·`FAILED`, 영수증 실패 종료, 다른 `admissionId`, 이미 다른 결과로 `PAID`) THEN Order SHALL `PAID`로 반영하지 않고 `OrderPaid`를 만들지 않으며, 같은 트랜잭션에 Inbox·거절 기록과 `OrderPaymentResultRejected`(거절한 결과의 `eventId`·`paymentId`·`admissionId`·거절 사유) Outbox를 쓴다. 이 결과를 409로 DLT에 보내지 않는다. 주문 연결값 자체가 다르면 계약 위반으로 영구 실패다([결정 153](../../docs/decisions.md#late-success-rejection)).
-3. WHEN `OrderPaymentFailed`(결제 공급자가 그 결제를 최종 거절함)·`OrderPaymentReviewClosed`가 처음 오고 1과 같은 연결이 맞으면(`admissionId`가 null이면 영수증 없는 `PENDING` 주문) THEN Order SHALL 주문을 `FAILED`로 바꾸고 사유를 기록한다. IF 주문이 이미 `EXPIRED`이면(영수증 없는 결제의 거절·종결) THEN Order SHALL `EXPIRED`를 유지하고 결과만 불변 기록으로 남긴다([결정 115](../../docs/decisions.md)·[결정 185](../../docs/decisions.md#expired-order-declined)). `OrderPaymentFailed`는 운영자 종결을 싣지 않는다(원칙 ①).
+1. WHEN `OrderPaymentCompleted`가 처음 오면 THEN Order SHALL 주문 행 잠금 아래 연결값(`orderNo`·`requestEventId`·`buyerSubject`·`amount`·`currency`)과 `admissionId`·`paymentId`가 이 주문의 열린 최신 승인 진행 접수(주문 `PAYMENT_PROCESSING`)과 같을 때만 `PAID`로 바꾸고, 같은 트랜잭션에 Inbox(`order-payment-result`)·결과 식별·반영한 접수 ID(`purchase_order.payment_admission_id`)·`OrderPaid` Outbox를 쓴다(I1·I3·I12, T1).
+2. IF 성공 결과의 주문 연결값은 맞지만 열린 최신 접수의 성공으로 반영할 수 없으면(주문 `PENDING`·`EXPIRED`·`FAILED`, 접수 실패 종료, 다른 `admissionId`, 이미 다른 결과로 `PAID`) THEN Order SHALL `PAID`로 반영하지 않고 `OrderPaid`를 만들지 않으며, 같은 트랜잭션에 Inbox·거절 기록과 `OrderPaymentResultRejected`(거절한 결과의 `eventId`·`paymentId`·`admissionId`·거절 사유) Outbox를 쓴다. 이 결과를 409로 DLT에 보내지 않는다. 주문 연결값 자체가 다르면 계약 위반으로 영구 실패다([결정 153](../../docs/decisions.md#late-success-rejection)).
+3. WHEN `OrderPaymentFailed`(결제 공급자가 그 결제를 최종 거절함)·`OrderPaymentReviewClosed`가 처음 오고 1과 같은 연결이 맞으면(`admissionId`가 null이면 접수 없는 `PENDING` 주문) THEN Order SHALL 주문을 `FAILED`로 바꾸고 사유를 기록한다. IF 주문이 이미 `EXPIRED`이면(접수 없는 결제의 거절·종결) THEN Order SHALL `EXPIRED`를 유지하고 결과만 불변 기록으로 남긴다([결정 115](../../docs/decisions.md)·[결정 185](../../docs/decisions.md#expired-order-declined)). `OrderPaymentFailed`는 운영자 종결을 싣지 않는다(원칙 ①).
 4. WHEN 결과가 정해진 주문에 결과가 다시 오면 THEN Order SHALL 저장한 결과와 같으면 무변화로 끝낸다. 다른 결과가 성공이면 2를 따르고, 그 밖의 다른 결과이거나 그 결과 `eventId`를 다른 주문이 이미 썼으면 영구 실패로 거절한다(I8).
 5. 시스템(Order) SHALL `OrderPaid`를 최초 `PAID` 트랜잭션에서 한 번만 만들고, 재시도·`DEAD` 재큐잉·재발행은 저장된 `eventId`·키·본문을 그대로 쓴다(결정 129).
 
@@ -370,8 +370,8 @@
 2. THE 구매 근거(`product_license`) SHALL `OrderPaid`로만 생기고 주문당 1행이며, 보유권 `ACTIVE`는 고객·상품당 1개, 구매 근거당 열린 보유권(`ACTIVE`·`SUSPENDED`)은 1개다(I3).
 3. IF `order_refund.status`=`COMPLETED`이면 THEN 같은 `refund_id`의 `refund_execution.refund_confirmed_at` SHALL 있다. IF Order 환불이 늦은 취소 완료 상태이면 THEN Payment의 늦은 취소 확인 기록 SHALL 있다(결정 157). IF `product_license.status`=`REFUNDED`이면 THEN 그 주문의 환불 SHALL `COMPLETED`다. IF `settlement_refund` 행이 있으면 THEN 같은 `refund_id`의 `refund_confirmed_at` SHALL 있다(I4).
 4. THE 소비자 SHALL `processed_event`를 업무 변경과 같은 트랜잭션에 쓰고, 업무 기록도 사건 식별자 유일 키로 한 번만 생긴다(I8).
-5. THE `PAID` 주문 SHALL 그 주문의 열린 최신 승인 진행 영수증과 같은 `admissionId`의 성공 결과로만 생긴다. 결제 식별자(`paymentId`)만으로 연결을 판정하지 않는다 — 주문당 `paymentId`가 하나로 고정되어 시도를 구분하지 못한다(`payment/db/V11__purchase_payment.sql:29` `uk_purchase_payment_order`). 연결되지 않은 성공은 Order가 반영하지 않고 거절 사실(`OrderPaymentResultRejected`)로 드러내며 Payment가 보류로 올린다([결정 153](../../docs/decisions.md#late-success-rejection), I12, P3.14-2, P3.13-7, T1).
-6. THE Payment SHALL 승인 진행 영수증이 없는 시도의 PG 결제로 결과 이벤트를 내지 않는다(I15, P3.11-2·P3.12-5).
+5. THE `PAID` 주문 SHALL 그 주문의 열린 최신 승인 진행 접수와 같은 `admissionId`의 성공 결과로만 생긴다. 결제 식별자(`paymentId`)만으로 연결을 판정하지 않는다 — 주문당 `paymentId`가 하나로 고정되어 시도를 구분하지 못한다(`payment/db/V11__purchase_payment.sql:29` `uk_purchase_payment_order`). 연결되지 않은 성공은 Order가 반영하지 않고 거절 사실(`OrderPaymentResultRejected`)로 드러내며 Payment가 보류로 올린다([결정 153](../../docs/decisions.md#late-success-rejection), I12, P3.14-2, P3.13-7, T1).
+6. THE Payment SHALL 승인 진행 접수가 없는 시도의 PG 결제로 결과 이벤트를 내지 않는다(I15, P3.11-2·P3.12-5).
 7. THE PG 청구(`PAID` 관측)가 있는 결제 SHALL `PAID` 주문의 결과, 승인 보류, 주문에 연결되지 않은 청구 기록 중 하나에 연결된다. 발견은 웹훅에 기대지 않고 공급자 보장 기한까지의 주기 조회가 지킨다(I20, P3.13-8·9, [결정 154](../../docs/decisions.md#unlinked-charge-discovery)).
 
 #### P4.3 정방향 반영 (U3·U4·U5 → I14)

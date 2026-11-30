@@ -1,8 +1,8 @@
 package com.stove.payment.core.service;
 
-import com.stove.payment.core.domain.OrderAdmissionFailureReceipt;
+import com.stove.payment.core.domain.FailedOrderAdmission;
 import com.stove.payment.core.domain.OrderAdmissionFailure;
-import com.stove.payment.core.domain.OrderAdmissionReceipt;
+import com.stove.payment.core.domain.OrderAdmission;
 import com.stove.common.web.error.BusinessException;
 import com.stove.payment.core.domain.ApprovalObservation;
 import com.stove.payment.core.domain.ApprovalPostRejected;
@@ -131,8 +131,8 @@ public class ResolvePaymentApproval {
                 if (observed.state()==ApprovalObservation.State.CANCELLED) holdForCancellation(id,token);
                 return;
             }
-            Optional<OrderAdmissionReceipt> receipt=orders.admit(current.admissionRequest());
-            if (receipt.isEmpty()) {
+            Optional<OrderAdmission> admission=orders.admit(current.admissionRequest());
+            if (admission.isEmpty()) {
                 locked(id,(payment,approval)->{
                     if (approval.owns(token,now())) { approval.expire(now()); payment.expireUnpaid(); }
                     return null;
@@ -141,7 +141,7 @@ public class ResolvePaymentApproval {
             }
             current=locked(id,(payment,approval)->{
                 if (!approval.owns(token,now())) return null;
-                approval.admit(receipt.get()); approval.prepare(now()); return approval;
+                approval.admit(admission.get()); approval.prepare(now()); return approval;
             });
             if (current==null) return;
         }
@@ -245,11 +245,11 @@ public class ResolvePaymentApproval {
     }
     private void completeFailure(String id,String token,PaymentApproval failed) {
         OrderAdmissionFailure request=new OrderAdmissionFailure(failed.admissionRequest(),failed.getSupplierAttemptId(),failed.getFailedAt());
-        OrderAdmissionFailureReceipt receipt=orders.fail(request);
+        FailedOrderAdmission failedAdmission=orders.fail(request);
         locked(id,(payment,approval)->{
             if (approval.owns(token,now())) {
-                approval.fail(receipt,now());
-                if ("EXPIRED".equals(receipt.orderStatus()) || orderExpired(approval.getOrderNo())) payment.expireUnpaid();
+                approval.fail(failedAdmission,now());
+                if ("EXPIRED".equals(failedAdmission.orderStatus()) || orderExpired(approval.getOrderNo())) payment.expireUnpaid();
             }
             return null;
         });

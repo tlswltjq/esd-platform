@@ -26,16 +26,16 @@ public class RecordOrderPaymentAttemptFailure {
     public OrderPaymentAdmission execute(PaymentAdmissionFailureInput input) {
         if (input==null) throw new BusinessException(ErrorCode.INVALID_REQUEST);
         Order order=orders.lockByOrderNo(input.orderNo()).orElseThrow(()->new BusinessException(ErrorCode.NOT_FOUND));
-        OrderPaymentAdmission receipt=admissions.findByAdmissionId(input.admissionId()).orElseThrow(()->new BusinessException(ErrorCode.NOT_FOUND));
-        receipt.requireFailure(input);
-        if (receipt.getClosedAt()!=null) return receipt;
+        OrderPaymentAdmission admission=admissions.findByAdmissionId(input.admissionId()).orElseThrow(()->new BusinessException(ErrorCode.NOT_FOUND));
+        admission.requireFailure(input);
+        if (admission.getClosedAt()!=null) return admission;
         OrderPaymentAdmission latest=admissions.findFirstByOrderNoOrderByIdDesc(input.orderNo()).orElseThrow();
         Instant at=clock.instant().truncatedTo(ChronoUnit.MICROS);
         if (!latest.getAdmissionId().equals(input.admissionId()) || input.failedAt().isAfter(at))
             throw new BusinessException(ErrorCode.CONFLICT,"Only the current verified failure may release processing");
         order.releaseFailedPaymentProcessing(input.paymentId(),at);
-        receipt.closeFailure(input,order);
+        admission.closeFailure(input,order);
         if(order.getStatus()==OrderStatus.EXPIRED)expiry.execute(order);
-        return receipt;
+        return admission;
     }
 }

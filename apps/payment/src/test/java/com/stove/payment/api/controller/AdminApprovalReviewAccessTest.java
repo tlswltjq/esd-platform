@@ -63,7 +63,7 @@ class AdminApprovalReviewAccessTest {
         verify(read).search(new ApprovalReviewQuery(0, 20, null));
     }
 
-    @Test void recordingTakesTheOperatorFromJwtAndReturnsAnAuditReceipt() throws Exception {
+    @Test void recordingTakesTheOperatorFromJwtAndReturnsAnAuditRecord() throws Exception {
         Instant since = Instant.parse("2026-10-29T01:00:00Z");
         when(record.execute(any(ApprovalInvestigationRequest.class))).thenReturn(new ApprovalInvestigationView(COMMAND, APPROVAL, "usr_operator", "확인 내용", since.plusSeconds(10), since));
         mvc.perform(post(ROOT + "/" + APPROVAL + "/investigations").header(HttpHeaders.AUTHORIZATION, "Bearer ADMIN").contentType(MediaType.APPLICATION_JSON)

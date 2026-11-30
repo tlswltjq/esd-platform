@@ -62,7 +62,7 @@ public class RefundReviewRound {
         RefundReviewRound round = new RefundReviewRound();
         round.reviewId = refund.getRefundId(); round.refundId = refund.getRefundId(); round.reviewNo = 1;
         round.buyerSubject = buyer; round.receivedAt = refund.getReceivedAt();
-        RefundReviewReceipt first = refund.reviewReceipt();
+        RefundReviewRecord first = refund.reviewRecord();
         if (first != null) round.decide(new RefundReviewRequest(first.requestId(), first.refundId(), first.operatorSubject(), first.decision(), first.reason()), first.decidedAt());
         return round;
     }
@@ -91,9 +91,9 @@ public class RefundReviewRound {
                 || !customerReason.equals(request.reason())) throw conflict();
     }
 
-    public RefundReconsiderationReceipt applicationReceipt() {
+    public RefundReconsiderationRecord applicationRecord() {
         if (applicationRequestId == null) throw new IllegalStateException("The initial review is not a reconsideration application");
-        return new RefundReconsiderationReceipt(applicationRequestId, refundId, reviewId, previousReviewId, reviewNo, receivedAt);
+        return new RefundReconsiderationRecord(applicationRequestId, refundId, reviewId, previousReviewId, reviewNo, receivedAt);
     }
 
     public boolean decide(RefundReviewRequest request, Instant at) {
@@ -109,11 +109,11 @@ public class RefundReviewRound {
         decisionReason = request.reason(); decidedAt = at; return true;
     }
 
-    public RefundReviewReceipt receipt() {
-        return decisionRequestId == null ? null : new RefundReviewReceipt(decisionRequestId, refundId, operatorSubject, decision, decisionReason, decidedAt);
+    public RefundReviewRecord decisionRecord() {
+        return decisionRequestId == null ? null : new RefundReviewRecord(decisionRequestId, refundId, operatorSubject, decision, decisionReason, decidedAt);
     }
     public RefundReviewRoundView view() {
-        return new RefundReviewRoundView(reviewId, refundId, reviewNo, applicationRequestId, previousReviewId, customerReason, receivedAt, receipt(), origin(), correctionRequestId, approvalStop==null ? null : approvalStop.view(refundId,reviewId));
+        return new RefundReviewRoundView(reviewId, refundId, reviewNo, applicationRequestId, previousReviewId, customerReason, receivedAt, decisionRecord(), origin(), correctionRequestId, approvalStop==null ? null : approvalStop.view(refundId,reviewId));
     }
     private static BusinessException conflict() { return new BusinessException(ErrorCode.CONFLICT, "현재 반려 회차·재심사 요청·판정 근거가 다릅니다."); }
 }

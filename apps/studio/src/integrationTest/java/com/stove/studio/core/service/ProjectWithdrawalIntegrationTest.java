@@ -100,14 +100,14 @@ class ProjectWithdrawalIntegrationTest extends StudioIntegrationTestBase {
         SubmissionCommand original = new SubmissionCommand("first", project.getContentVersion());
         ProjectReviewRequest first = review.execute(project.getId(), project.getOwnerSubject(), original);
         WithdrawalCommand cancel = new WithdrawalCommand("cancel", null);
-        ProjectRequestCommand receipt = withdraw.review(project.getId(), first.getId(), project.getOwnerSubject(), cancel);
-        assertThat(receipt.getState()).isEqualTo("PENDING");
-        assertThat(withdraw.receipts(project.getId(), first.getId(), project.getOwnerSubject(),
-                ProjectRequestKind.WITHDRAW_REVIEW, 0, 20)).extracting(ProjectRequestCommand::getId).containsExactly(receipt.getId());
-        assertThat(withdraw.review(project.getId(), first.getId(), project.getOwnerSubject(), cancel).getId()).isEqualTo(receipt.getId());
+        ProjectRequestCommand accepted = withdraw.review(project.getId(), first.getId(), project.getOwnerSubject(), cancel);
+        assertThat(accepted.getState()).isEqualTo("PENDING");
+        assertThat(withdraw.commands(project.getId(), first.getId(), project.getOwnerSubject(),
+                ProjectRequestKind.WITHDRAW_REVIEW, 0, 20)).extracting(ProjectRequestCommand::getId).containsExactly(accepted.getId());
+        assertThat(withdraw.review(project.getId(), first.getId(), project.getOwnerSubject(), cancel).getId()).isEqualTo(accepted.getId());
         assertThatThrownBy(() -> review.execute(project.getId(), project.getOwnerSubject(),
                 new SubmissionCommand("again", project.getContentVersion()))).isInstanceOf(BusinessException.class);
-        ProjectWithdrawalResult fact = fact(receipt, project, "WITHDRAWN", project.getOwnerSubject(), first.getRequestEventId());
+        ProjectWithdrawalResult fact = fact(accepted, project, "WITHDRAWN", project.getOwnerSubject(), first.getRequestEventId());
         recordReview(fact);
         ProjectReviewRequest next = review.execute(project.getId(), project.getOwnerSubject(),
                 new SubmissionCommand("again", project.getContentVersion()));

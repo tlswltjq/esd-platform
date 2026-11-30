@@ -62,8 +62,8 @@ public class AdminRefundDelayController {
             description = "현재 장기 미확정인 시도에 확인 내용을 추가합니다. ADMIN sub는 JWT에서, 저장 시각은 서버에서 기록합니다. 같은 requestId·시도·운영자·내용은 확정 결과 뒤에도 최초 영수증을 반환하고 다른 내용은 409입니다. 200은 기록 저장이며 PG 호출·일정 재개·실패/복구/완료·새 실행을 수행하지 않습니다. 기존 기록은 수정·삭제하지 않습니다.")
     public ResponseEntity<ApiResponse<RefundInvestigationResponse>> record(@CurrentSubject String operator,
             @PathVariable String attemptId, @RequestBody RefundInvestigationBody body) {
-        RefundInvestigationResponse receipt = RefundInvestigationResponse.from(record.execute(body.toInput(attemptId, operator)));
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).location(URI.create("/api/v1/admin/refund-delays/" + receipt.attemptId() + "/investigations"))
-                .body(ApiResponse.ok(receipt));
+        RefundInvestigationResponse recorded = RefundInvestigationResponse.from(record.execute(body.toInput(attemptId, operator)));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).location(URI.create("/api/v1/admin/refund-delays/" + recorded.attemptId() + "/investigations"))
+                .body(ApiResponse.ok(recorded));
     }
 }

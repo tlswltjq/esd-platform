@@ -13,7 +13,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.stove.payment.core.domain.ApprovalObservation;
 import com.stove.payment.core.domain.ApprovalReviewRequeryInterval;
 import com.stove.payment.core.domain.ApprovalToken;
-import com.stove.payment.core.domain.OrderAdmissionReceipt;
+import com.stove.payment.core.domain.OrderAdmission;
 import com.stove.payment.core.domain.PgResult;
 import com.stove.payment.core.domain.ApprovalReviewReason;
 import com.stove.payment.core.domain.PaymentApprovalStatus;
@@ -143,7 +143,7 @@ class ApprovalReviewIntegrationTest extends PaymentDatabaseIntegrationTestBase {
             Instant at = Payment.now();
             PaymentApproval approval = PaymentApproval.receive(payment, new PaymentApprovalInput(id(), payment.getOrderNo(), id(), new ApprovalToken("secret")), "ciphertext", at);
             if (List.of(PaymentApprovalStatus.ADMITTED, PaymentApprovalStatus.FAILURE_CONFIRMED, PaymentApprovalStatus.SUCCEEDED).contains(status))
-                approval.admit(new OrderAdmissionReceipt(approval.getApprovalId(), payment.getOrderNo(), payment.getPaymentId(), at.plusSeconds(1), approval.getExpiresAt()));
+                approval.admit(new OrderAdmission(approval.getApprovalId(), payment.getOrderNo(), payment.getPaymentId(), at.plusSeconds(1), approval.getExpiresAt()));
             if (status == PaymentApprovalStatus.FAILURE_CONFIRMED) {
                 approval.prepare(at.plusSeconds(2)); approval.recordFailure(at.plusSeconds(3));
             }

@@ -7,7 +7,7 @@ import com.stove.payment.core.domain.PaymentRepository;
 import com.stove.payment.core.domain.RefundCancellationHold;
 import com.stove.payment.core.domain.RefundCancellationHoldRepository;
 import com.stove.payment.core.domain.RefundCancellationResumeRequest;
-import com.stove.payment.core.domain.RefundCancellationResumeReceipt;
+import com.stove.payment.core.domain.RefundCancellationResumeRecord;
 import com.stove.payment.core.domain.RefundExecution;
 import com.stove.payment.core.domain.RefundExecutionRepository;
 import java.time.Clock;
@@ -27,7 +27,7 @@ public class RequestRefundCancellationResume {
     private final RefundCancellationHoldRepository holds;
     private final Clock clock;
 
-    public RefundCancellationResumeReceipt execute(RefundCancellationResumeRequest request) {
+    public RefundCancellationResumeRecord execute(RefundCancellationResumeRequest request) {
         if (request == null) throw new BusinessException(ErrorCode.INVALID_REQUEST);
         String paymentId = executions.findPaymentIdByAttemptId(request.attemptId())
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
@@ -37,7 +37,7 @@ public class RequestRefundCancellationResume {
         payment.requireRefundRequest(execution.request());
         if (!"PORTONE_TEST".equals(payment.getProvider())) throw new BusinessException(ErrorCode.CONFLICT);
         RefundCancellationHold known = holds.findByResumeRequestId(request.requestId()).orElse(null);
-        if (known != null) { known.requireSameResume(request); return known.receipt(); }
+        if (known != null) { known.requireSameResume(request); return known.resumeRecord(); }
         RefundCancellationHold hold = holds.findByHoldId(request.holdId())
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         if (!hold.getAttemptId().equals(request.attemptId()) || hold.getResumeRequestId() != null)
@@ -52,7 +52,7 @@ public class RequestRefundCancellationResume {
                 throw new BusinessException(ErrorCode.CONFLICT, "다른 중단에서 이미 접수한 재개 명령입니다.");
             throw collision;
         }
-        return hold.receipt();
+        return hold.resumeRecord();
     }
 
     private boolean isResumeRequestCollision(DataIntegrityViolationException collision) {

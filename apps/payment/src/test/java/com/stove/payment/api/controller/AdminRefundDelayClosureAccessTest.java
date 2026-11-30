@@ -18,7 +18,7 @@ import com.stove.payment.config.SecurityConfig;
 import com.stove.payment.core.domain.PaymentErrorCode;
 import com.stove.payment.core.domain.RefundAttribution;
 import com.stove.payment.core.domain.RefundClosure;
-import com.stove.payment.core.domain.RefundClosureReceipt;
+import com.stove.payment.core.domain.RefundClosureRecord;
 import com.stove.payment.core.domain.RefundClosureRequest;
 import com.stove.payment.core.domain.RefundClosureView;
 import com.stove.payment.core.domain.RefundExecutionStatus;
@@ -58,9 +58,9 @@ class AdminRefundDelayClosureAccessTest {
         });
     }
 
-    @Test void theOperatorComesFromTheJwtAndTheReceiptCarriesTheJudgment() throws Exception {
+    @Test void theOperatorComesFromTheJwtAndTheRecordCarriesTheJudgment() throws Exception {
         Instant at = Instant.parse("2026-11-08T01:00:00Z");
-        when(close.execute(any(RefundClosureRequest.class))).thenReturn(new RefundClosureReceipt(
+        when(close.execute(any(RefundClosureRequest.class))).thenReturn(new RefundClosureRecord(
                 new RefundClosureView(COMMAND, ATTEMPT, "usr_operator", RefundAttribution.EXTERNAL_CANCELLATION, "콘솔 취소 확인",
                         RefundClosure.Outcome.COMPLETED, at.minusSeconds(60), at, at),
                 "44444444-4444-4444-4444-444444444444", "55555555-5555-5555-5555-555555555555", "payment-1", RefundExecutionStatus.PENDING,

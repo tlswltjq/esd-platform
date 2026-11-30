@@ -67,11 +67,11 @@ public class RefundApprovalStop {
         if (!canReopen() || at.isBefore(receivedAt) || (restoredAt!=null && at.isBefore(restoredAt))) throw conflict();
         nextReviewId=next; reopenedAt=at;
     }
-    public RefundApprovalStopReceipt receipt(String refund, String review) {
-        return new RefundApprovalStopReceipt(requestId,refund,review,operatorSubject,reason,receivedAt);
+    public RefundApprovalStopRecord stopRecord(String refund, String review) {
+        return new RefundApprovalStopRecord(requestId,refund,review,operatorSubject,reason,receivedAt);
     }
     public RefundApprovalStopView view(String refund, String review) {
-        return new RefundApprovalStopView(receipt(refund,review),restorationRequestedAt,restoredAt,reopenedAt,nextReviewId);
+        return new RefundApprovalStopView(stopRecord(refund,review),restorationRequestedAt,restoredAt,reopenedAt,nextReviewId);
     }
     private static BusinessException conflict() { return new BusinessException(ErrorCode.CONFLICT,"이미 저장된 승인 중단과 다릅니다."); }
 }

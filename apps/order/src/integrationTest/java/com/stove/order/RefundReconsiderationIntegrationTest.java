@@ -108,13 +108,13 @@ class RefundReconsiderationIntegrationTest extends OrderIntegrationTestBase {
         assertThat(response.data().path("previousReviewId").asText()).isEqualTo(fixture.refund().getRefundId());
         assertThat(response.data().path("reviewNo").asLong()).isEqualTo(2);
         Refund stored = refunds.findByOrderNo(fixture.order().getOrderNo()).orElseThrow();
-        assertThat(stored.getStatus().name()).isEqualTo("PENDING_REVIEW"); assertThat(stored.reviewReceipt()).isEqualTo(fixture.refund().reviewReceipt());
+        assertThat(stored.getStatus().name()).isEqualTo("PENDING_REVIEW"); assertThat(stored.reviewRecord()).isEqualTo(fixture.refund().reviewRecord());
         assertThat(stored.getReceivedAt()).isEqualTo(BASE); assertThat(stored.isAutomaticRefundEligible()).isFalse();
         assertThat(orders.findById(fixture.order().getId()).orElseThrow().getStatus()).isEqualTo(OrderStatus.PAID);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM outbox_event", Integer.class)).isZero();
     }
 
-    @Test void sevenDayBoundaryIsAcceptedAndTheSameRequestStillReturnsItsReceiptAfterExpiry() {
+    @Test void sevenDayBoundaryIsAcceptedAndTheSameRequestStillReturnsItsRecordAfterExpiry() {
         Fixture fixture = rejected(); String command = id(); when(clock.instant()).thenReturn(BASE.plusSeconds(7 * 86400));
         Response first = reconsider(fixture, command, fixture.refund().getRefundId(), "이전 조치 후에도 문제가 남았습니다");
         assertThat(first.status()).isEqualTo(202);
@@ -212,13 +212,13 @@ class RefundReconsiderationIntegrationTest extends OrderIntegrationTestBase {
         }
         JsonNode history = http("GET", path(fixture) + "/reviews?size=100", null, "usr_buyer", "MEMBER").data();
         assertThat(history.path("totalElements").asInt()).isEqualTo(18);
-        Refund stored = current(fixture); assertThat(stored.reviewReceipt()).isEqualTo(fixture.refund().reviewReceipt());
+        Refund stored = current(fixture); assertThat(stored.reviewRecord()).isEqualTo(fixture.refund().reviewRecord());
         assertThat(stored.getReceivedAt()).isEqualTo(BASE); assertThat(stored.isAutomaticRefundEligible()).isFalse();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM outbox_event", Integer.class)).isZero();
     }
 
-    @Test void oldApplicationsAndDecisionsRemainReceiptsAndCannotAffectTheNextPendingRound() {
-        Fixture fixture = rejected(); String initialId = fixture.refund().reviewReceipt().requestId();
+    @Test void oldApplicationsAndDecisionsRemainRecordsAndCannotAffectTheNextPendingRound() {
+        Fixture fixture = rejected(); String initialId = fixture.refund().reviewRecord().requestId();
         when(clock.instant()).thenReturn(BASE.plusSeconds(1)); String application = id();
         Response first = reconsider(fixture, application, fixture.refund().getRefundId(), "추가 설명"); String second = first.data().path("reviewId").asText();
         when(clock.instant()).thenReturn(BASE.plusSeconds(2)); String decision = id(); Response rejected = verdict(fixture, second, decision, "REJECTED", "회차 반려", "admin");
@@ -254,7 +254,7 @@ class RefundReconsiderationIntegrationTest extends OrderIntegrationTestBase {
                 () -> verdict(fixture, review, id(), "REJECTED", "반려", "admin-two"));
         assertThat(replies.stream().map(Response::status)).containsExactlyInAnyOrder(200, 409);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM outbox_event", Integer.class)).isEqualTo(current(fixture).getStatus().name().equals("REJECTED") ? 0 : 1);
-        assertThat(current(fixture).reviewReceipt()).isEqualTo(fixture.refund().reviewReceipt());
+        assertThat(current(fixture).reviewRecord()).isEqualTo(fixture.refund().reviewRecord());
     }
 
     @Test void applicationAndCurrentPointerRollbackAfterActualInsertAndTheSameCommandCanRecover() {
@@ -269,7 +269,7 @@ class RefundReconsiderationIntegrationTest extends OrderIntegrationTestBase {
         assertThat(reconsider(fixture, command, fixture.refund().getRefundId(), "추가 사유").status()).isEqualTo(202);
     }
 
-    @Test void initialManualRefundAndItsFirstReviewRollbackTogetherBeforeAnyReceiptIsReturned() {
+    @Test void initialManualRefundAndItsFirstReviewRollbackTogetherBeforeAnyRecordIsReturned() {
         Order paid = paid(); Map<String, List<Map<String, Object>>> before = snapshot();
         new TransactionTemplate(transactions).executeWithoutResult(tx -> doAnswer(call -> {
             RefundReviewRound round = call.getArgument(0, RefundReviewRound.class); entityManager.persist(round); entityManager.flush();
@@ -312,7 +312,7 @@ class RefundReconsiderationIntegrationTest extends OrderIntegrationTestBase {
                 fixture.order().getOrderNo(), fixture.order().getPaymentId(), "usr_buyer", 10000, "KRW", "PG_RESPONSE", "pg-purchase", List.of("pg-cancel")));
         assertThat(customer(fixture).data().path("status").asText()).isEqualTo("COMPLETED");
         assertThat(verdict(fixture, review, command, "APPROVED", "승인", "admin").data()).isEqualTo(accepted.data());
-        assertThat(current(fixture).reviewReceipt()).isEqualTo(fixture.refund().reviewReceipt()); assertThat(attempts.count()).isEqualTo(1);
+        assertThat(current(fixture).reviewRecord()).isEqualTo(fixture.refund().reviewRecord()); assertThat(attempts.count()).isEqualTo(1);
         // 정지 요청·실행 요청 + 환불 완료 사실(PurchaseRefunded, 결정 96)
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM outbox_event", Integer.class)).isEqualTo(3);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM outbox_event WHERE event_type='PurchaseRefunded'", Integer.class)).isEqualTo(1);
@@ -348,7 +348,7 @@ class RefundReconsiderationIntegrationTest extends OrderIntegrationTestBase {
         assertThat(customer(fixture).data().path("reconsiderationAvailable").asBoolean()).isFalse();
         assertThat(http("POST", path(fixture) + "/retries", Map.of("previousAttemptId", attempt.getAttemptId()), "usr_buyer", "MEMBER").status()).isEqualTo(202);
         assertThat(current(fixture).getCurrentReviewId()).isEqualTo(review); assertThat(current(fixture).getReceivedAt()).isEqualTo(BASE);
-        assertThat(current(fixture).isAutomaticRefundEligible()).isFalse(); assertThat(current(fixture).reviewReceipt()).isEqualTo(fixture.refund().reviewReceipt());
+        assertThat(current(fixture).isAutomaticRefundEligible()).isFalse(); assertThat(current(fixture).reviewRecord()).isEqualTo(fixture.refund().reviewRecord());
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM outbox_event", Integer.class)).isEqualTo(4);
     }
 

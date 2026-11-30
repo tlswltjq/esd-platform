@@ -55,12 +55,12 @@ public class OrderPaymentAdmission {
                 || !order.getBuyerSubject().equals(input.buyerSubject()) || order.getAmount() != input.amount()
                 || !order.getCurrency().equals(input.currency()) || !order.getUpdatedAt().isBefore(order.getExpiresAt()))
             throw new IllegalArgumentException("확정된 주문의 승인 진행 근거가 필요합니다.");
-        OrderPaymentAdmission receipt = new OrderPaymentAdmission();
-        receipt.admissionId = input.admissionId(); receipt.orderNo = input.orderNo();
-        receipt.requestEventId = input.requestEventId(); receipt.paymentId = input.paymentId();
-        receipt.buyerSubject = input.buyerSubject(); receipt.amount = input.amount(); receipt.currency = input.currency();
-        receipt.admittedAt = order.getUpdatedAt(); receipt.expiresAt = order.getExpiresAt();
-        return receipt;
+        OrderPaymentAdmission admission = new OrderPaymentAdmission();
+        admission.admissionId = input.admissionId(); admission.orderNo = input.orderNo();
+        admission.requestEventId = input.requestEventId(); admission.paymentId = input.paymentId();
+        admission.buyerSubject = input.buyerSubject(); admission.amount = input.amount(); admission.currency = input.currency();
+        admission.admittedAt = order.getUpdatedAt(); admission.expiresAt = order.getExpiresAt();
+        return admission;
     }
 
     public void requireSameInput(PaymentAdmissionInput input) {

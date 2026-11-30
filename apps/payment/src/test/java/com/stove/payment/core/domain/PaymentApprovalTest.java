@@ -30,7 +30,7 @@ class PaymentApprovalTest {
         assertThat(approval.getAdmittedAt()).isNull();
         assertThat(approval.getFirstPreparedAt()).isNull();
         assertThat(approval.isPostStopped()).isFalse();
-        approval.admit(receipt(approval));
+        approval.admit(admission(approval));
         assertThat(approval.getLastErrorCode()).isNull();
         assertThatThrownBy(approval::recordSaleRestriction).isInstanceOf(IllegalStateException.class);
     }
@@ -38,8 +38,8 @@ class PaymentApprovalTest {
     private final Instant at = Payment.now();
     private final PaymentApprovalInput input = new PaymentApprovalInput(id(), payment.getOrderNo(), "tx-owned", new ApprovalToken("secret-token"));
     private PaymentApproval approval() { return PaymentApproval.receive(payment, input, "encrypted-body", at); }
-    private OrderAdmissionReceipt receipt(PaymentApproval approval) {
-        return new OrderAdmissionReceipt(approval.getApprovalId(), payment.getOrderNo(), payment.getPaymentId(),
+    private OrderAdmission admission(PaymentApproval approval) {
+        return new OrderAdmission(approval.getApprovalId(), payment.getOrderNo(), payment.getPaymentId(),
                 at.plusSeconds(1), approval.getExpiresAt());
     }
 
@@ -54,7 +54,7 @@ class PaymentApprovalTest {
     @Test void postNeedsAdmissionAndTheWindowStartsAtTheFirstPreparationOnly() {
         PaymentApproval approval = approval(); approval.claim(id(), at, Duration.ofHours(4));
         assertThat(approval.canPost(at)).isFalse();
-        approval.admit(receipt(approval));
+        approval.admit(admission(approval));
         Instant prepared = at.plusSeconds(120); approval.prepare(prepared);
         approval.prepare(prepared.plusSeconds(30));
         assertThat(approval.getFirstPreparedAt()).isEqualTo(prepared);
@@ -62,7 +62,7 @@ class PaymentApprovalTest {
         assertThat(approval.canPost(prepared.plus(Duration.ofHours(3)))).isFalse();
         assertThat(approval.getProtectedPayload()).isEqualTo("encrypted-body");
     }
-    @Test void preparationWithoutAnOrderReceiptIsRejected() {
+    @Test void preparationWithoutAnOrderAdmissionIsRejected() {
         assertThatThrownBy(() -> approval().prepare(at)).isInstanceOf(IllegalStateException.class);
     }
     @Test void expiryWithoutAdmissionPurgesTheTokenButDoesNotInventAFinancialFailure() {
@@ -72,7 +72,7 @@ class PaymentApprovalTest {
         assertThat(approval.getNextAt()).isNull();
     }
     @Test void anAdmittedApprovalCannotExpireJustBecauseThirtyMinutesPassed() {
-        PaymentApproval approval = approval(); approval.admit(receipt(approval));
+        PaymentApproval approval = approval(); approval.admit(admission(approval));
         assertThatThrownBy(() -> approval.expire(approval.getExpiresAt())).isInstanceOf(IllegalStateException.class);
     }
     @Test void fixedCommandIdentityIncludesTheTokenButNeverPrintsIt() {
@@ -90,7 +90,7 @@ class PaymentApprovalTest {
     }
     @Test void aHardStopKeepsLookupActiveAndPreventsFurtherPosts() {
         PaymentApproval approval = approval(); String lease = id(); approval.claim(lease, at, Duration.ofMinutes(5));
-        approval.admit(receipt(approval)); approval.prepare(at.plusSeconds(2)); approval.stopPosts("PG_REQUEST_REJECTED");
+        approval.admit(admission(approval)); approval.prepare(at.plusSeconds(2)); approval.stopPosts("PG_REQUEST_REJECTED");
         assertThat(approval.canPost(at.plusSeconds(3))).isFalse();
         assertThat(approval.getStatus()).isEqualTo(PaymentApprovalStatus.REVIEW_REQUIRED);
         assertThat(approval.finish(lease, at.plusSeconds(3), at.plusSeconds(8))).isTrue();
@@ -102,7 +102,7 @@ class PaymentApprovalTest {
         ApprovalObservation pending = new ApprovalObservation(ApprovalObservation.State.PENDING, null, null);
         ApprovalObservation ready = new ApprovalObservation(ApprovalObservation.State.READY, null, null);
         assertThat(approval().holdAfterConfirmWindow(pending, at.plusSeconds(20000))).isFalse();
-        PaymentApproval approval = approval(); approval.admit(receipt(approval));
+        PaymentApproval approval = approval(); approval.admit(admission(approval));
         Instant prepared = at.plusSeconds(2); approval.prepare(prepared);
         Instant window = prepared.plus(PaymentApproval.CONFIRM_WINDOW);
         assertThat(approval.holdAfterConfirmWindow(pending, window.minusNanos(1000))).isFalse();
@@ -116,19 +116,19 @@ class PaymentApprovalTest {
         assertThat(approval.getProtectedPayload()).isEqualTo("encrypted-body");
         assertThat(approval.holdAfterConfirmWindow(ready, window.plusSeconds(60))).isFalse();
         assertThat(approval.getReviewStartedAt()).isEqualTo(window);
-        PaymentApproval rejected = approval(); rejected.admit(receipt(rejected)); rejected.prepare(prepared);
+        PaymentApproval rejected = approval(); rejected.admit(admission(rejected)); rejected.prepare(prepared);
         rejected.stopPosts("PG_REQUEST_REJECTED", prepared);
         assertThat(rejected.holdAfterConfirmWindow(ready, window)).isFalse();
         assertThat(rejected.getLastErrorCode()).isEqualTo("PG_REQUEST_REJECTED");
     }
     /** D-049: a failed lookup past the window holds from the last valid PENDING/READY observation, and never without one. */
     @Test void aFailedLookupPastTheConfirmWindowHoldsFromTheLastValidObservationOnly() {
-        PaymentApproval unobserved = approval(); unobserved.admit(receipt(unobserved));
+        PaymentApproval unobserved = approval(); unobserved.admit(admission(unobserved));
         Instant prepared = at.plusSeconds(2); unobserved.prepare(prepared);
         Instant window = prepared.plus(PaymentApproval.CONFIRM_WINDOW);
         assertThat(unobserved.holdAfterConfirmWindowWithoutLookup(window.plusSeconds(60))).isFalse();
         assertThat(unobserved.getStatus()).isEqualTo(PaymentApprovalStatus.ADMITTED);
-        PaymentApproval approval = approval(); approval.admit(receipt(approval)); approval.prepare(prepared);
+        PaymentApproval approval = approval(); approval.admit(admission(approval)); approval.prepare(prepared);
         approval.recordObservation(new ApprovalObservation(ApprovalObservation.State.PENDING, null, null), prepared);
         approval.recordInspectionFailure("UNAVAILABLE", window.minusSeconds(5));
         assertThat(approval.holdAfterConfirmWindowWithoutLookup(window.minusNanos(1000))).isFalse();
@@ -137,7 +137,7 @@ class PaymentApprovalTest {
         assertThat(approval.getLastErrorCode()).isEqualTo("CONFIRM_WINDOW_EXPIRED"); assertThat(approval.getReviewStartedAt()).isEqualTo(window);
         assertThat(approval.getLatestPgState()).isEqualTo(ApprovalObservation.State.PENDING);
         assertThat(approval.holdAfterConfirmWindowWithoutLookup(window.plusSeconds(60))).isFalse();
-        PaymentApproval failed = approval(); failed.admit(receipt(failed)); failed.prepare(prepared);
+        PaymentApproval failed = approval(); failed.admit(admission(failed)); failed.prepare(prepared);
         failed.recordObservation(new ApprovalObservation(ApprovalObservation.State.FAILED, null, prepared), prepared);
         assertThat(failed.holdAfterConfirmWindowWithoutLookup(window)).isFalse();
     }
@@ -151,7 +151,7 @@ class PaymentApprovalTest {
     }
     /** Decision 144: a later stop of an already held approval keeps the reason and start it was first held with. */
     @Test void aHeldApprovalKeepsItsFirstReasonWhenALaterStopArrives() {
-        PaymentApproval approval = approval(); approval.admit(receipt(approval));
+        PaymentApproval approval = approval(); approval.admit(admission(approval));
         Instant prepared = at.plusSeconds(2); approval.prepare(prepared);
         Instant window = prepared.plus(PaymentApproval.CONFIRM_WINDOW);
         ApprovalObservation pending = new ApprovalObservation(ApprovalObservation.State.PENDING, null, null);

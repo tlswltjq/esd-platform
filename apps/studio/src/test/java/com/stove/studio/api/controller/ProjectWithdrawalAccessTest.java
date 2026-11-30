@@ -49,7 +49,7 @@ class ProjectWithdrawalAccessTest {
     @Test
     void optionalReasonUsesJwtSubjectAndReturnsAnUncachedAcceptance() throws Exception {
         WithdrawalCommand input = new WithdrawalCommand("withdraw-1", null);
-        when(withdraw.review(1L, 10L, "owner", input)).thenReturn(receipt());
+        when(withdraw.review(1L, 10L, "owner", input)).thenReturn(command());
         mvc.perform(post("/api/v1/studio/projects/1/review-requests/10/withdrawals")
                         .header("Authorization", "Bearer CREATOR").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"requestId\":\"withdraw-1\",\"ownerSubject\":\"spoofed\"}"))
@@ -61,11 +61,11 @@ class ProjectWithdrawalAccessTest {
 
     @Test
     void receiptLookupKeepsItsExplicitTargetAndRole() throws Exception {
-        when(withdraw.receipt(1L, 10L, 20L, "owner", ProjectRequestKind.WITHDRAW_REVIEW)).thenReturn(receipt());
+        when(withdraw.command(1L, 10L, 20L, "owner", ProjectRequestKind.WITHDRAW_REVIEW)).thenReturn(command());
         mvc.perform(get("/api/v1/studio/projects/1/review-requests/10/withdrawals/20")
                         .header("Authorization", "Bearer CREATOR"))
                 .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"));
-        verify(withdraw).receipt(1L, 10L, 20L, "owner", ProjectRequestKind.WITHDRAW_REVIEW);
+        verify(withdraw).command(1L, 10L, 20L, "owner", ProjectRequestKind.WITHDRAW_REVIEW);
     }
 
     @Test
@@ -84,7 +84,7 @@ class ProjectWithdrawalAccessTest {
         verifyNoInteractions(withdraw);
     }
 
-    private ProjectRequestCommand receipt() {
+    private ProjectRequestCommand command() {
         Project project = Project.create("GAME", "Game", "owner");
         ReflectionTestUtils.setField(project, "id", 1L);
         ProjectRequestCommand command = ProjectRequestCommand.withdrawal(project, ProjectRequestKind.WITHDRAW_REVIEW,

@@ -27,11 +27,11 @@
   - 영향: **보유권** — Catalog가 정지 작업을 종결해도 Studio 활성 출시 자리가 풀리지 않아 그 Project의 다음 출시(업데이트)가 모두 409, 기존 보유자가 새 빌드를 받지 못한다.
   - 재현: `REQUESTED` 출시 요청에 `ProjectReleaseClosed` 견본을 보내 `CLOSED`·자리 해제·새 `requestId` 출시 202를 단언(지금 건너뜀).
 
-- [ ] **ST-T1. 철회 결과 이벤트 분리를 받는 쪽 — 영수증 칸이 두 뜻을 겸한다** ([결정 176](../../docs/decisions.md#withdrawal-result-events), 플랫폼 [T21](../platform/tasks.md))
+- [ ] **ST-T1. 철회 결과 이벤트 분리를 받는 쪽 — 명령 기록 칸이 두 뜻을 겸한다** ([결정 176](../../docs/decisions.md#withdrawal-result-events), 플랫폼 [T21](../platform/tasks.md))
   - 어디서: `ProjectResultListener.java:33-38`, `studio:api/listener/ProjectWithdrawalResultMapper.java:25-33`, `studio:core/domain/project/ProjectRequestCommand.java:37-39·93-124`(`final_status`가 `WITHDRAWN`과 대상 판정을, `final_actor`·`final_feedback`이 철회자/판정자·철회 사유/반려 사유를 겸함, `:113`이 `finalizedAt` 같음으로 재전달 판정).
-  - 목표: R6.2·R7.6, design 철회 명령 표. 리스너가 `ProjectReviewWithdrawn`·`…WithdrawalDenied`·`ProjectReleaseWithdrawn`·`…WithdrawalDenied`와 이행 중 옛 `…Resolved`를 같은 내부 입력으로 바꾼다. 명령 칸은 `denied_target_status`로, `final_actor`·`final_feedback`은 지운다. 재전달 판정은 `withdrawalId`·상태·`targetStatus`로. 영수증 응답에서 `finalStatus`·`finalActor`·`finalFeedback`을 빼고 `deniedTargetStatus`를 넣는다. P2.7-4 순서(Studio가 옛·새 타입을 모두 받는 판이 먼저).
+  - 목표: R6.2·R7.6, design 철회 명령 표. 리스너가 `ProjectReviewWithdrawn`·`…WithdrawalDenied`·`ProjectReleaseWithdrawn`·`…WithdrawalDenied`와 이행 중 옛 `…Resolved`를 같은 내부 입력으로 바꾼다. 명령 칸은 `denied_target_status`로, `final_actor`·`final_feedback`은 지운다. 재전달 판정은 `withdrawalId`·상태·`targetStatus`로. 명령 기록 응답에서 `finalStatus`·`finalActor`·`finalFeedback`을 빼고 `deniedTargetStatus`를 넣는다. P2.7-4 순서(Studio가 옛·새 타입을 모두 받는 판이 먼저).
   - 영향: 돈 없음. 창작자 화면이 `finalActor`를 철회자로 읽으면 판정 뒤 철회의 경우 심사자 이름을 철회자로 보인다.
-  - 재현: 판정 뒤 철회 → 영수증 `finalActor`가 심사자임을 단언(지금 통과) → 목표 계약 테스트로 바꾸면 Red.
+  - 재현: 판정 뒤 철회 → 명령 기록 `finalActor`가 심사자임을 단언(지금 통과) → 목표 계약 테스트로 바꾸면 Red.
 
 - [ ] **ST-T4. 심사 요청의 `actor` 한 칸이 판정자와 철회자를 겸한다**
   - 어디서: `ProjectReviewRequest.java:49`, `:80-83`(`WITHDRAWN`이면 `actor`=철회자, 그 밖은 판정자).

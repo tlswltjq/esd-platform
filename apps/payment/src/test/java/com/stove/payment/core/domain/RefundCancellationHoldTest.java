@@ -44,7 +44,7 @@ class RefundCancellationHoldTest {
         assertThat(execution.getFirstCancellationPreparedAt()).isEqualTo(BASE);
         assertThat(execution.getCancellationRequestBody()).isEqualTo("frozen-body");
         assertThat(execution.request()).isEqualTo(original);
-        assertThat(hold.receipt()).isEqualTo(new RefundCancellationResumeReceipt(resume.requestId(), execution.getAttemptId(), hold.getHoldId(), BASE.plusSeconds(10)));
+        assertThat(hold.resumeRecord()).isEqualTo(new RefundCancellationResumeRecord(resume.requestId(), execution.getAttemptId(), hold.getHoldId(), BASE.plusSeconds(10)));
         execution.getCancellationSchedule().finish(fixture.claim(), BASE.plusSeconds(11));
         assertThat(execution.getCancellationSchedule().getNextAt()).isEqualTo(BASE.plusSeconds(10));
     }
@@ -70,12 +70,12 @@ class RefundCancellationHoldTest {
         assertThat(execution.canResumeCancellation(fixture.hold().getHoldId(), BASE.plusSeconds(20))).isFalse();
     }
 
-    @Test void oneOperatorCommandHasAnImmutableReceiptAndChangedOrNewCommandsCannotRewriteIt() {
+    @Test void oneOperatorCommandHasAnImmutableRecordAndChangedOrNewCommandsCannotRewriteIt() {
         Fixture fixture = fixture(); RefundCancellationHold hold = fixture.hold(); RefundCancellationResumeRequest command = command(hold);
         assertThat(hold.recordResume(command, BASE.plusSeconds(10))).isTrue();
-        RefundCancellationResumeReceipt first = hold.receipt();
+        RefundCancellationResumeRecord first = hold.resumeRecord();
         assertThat(hold.recordResume(command, BASE.plusSeconds(20))).isFalse();
-        assertThat(hold.receipt()).isEqualTo(first);
+        assertThat(hold.resumeRecord()).isEqualTo(first);
         assertThatThrownBy(() -> hold.recordResume(new RefundCancellationResumeRequest(command.requestId(), command.attemptId(), command.holdId(),
                 command.operatorSubject(), "changed review"), BASE.plusSeconds(20))).isInstanceOf(BusinessException.class);
         assertThatThrownBy(() -> hold.recordResume(command(hold), BASE.plusSeconds(20))).isInstanceOf(BusinessException.class);
@@ -112,7 +112,7 @@ class RefundCancellationHoldTest {
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
-    @Test void anInvalidRequestHoldKeepsItsOwnReasonAndCanUseTheExistingResumeReceipt() {
+    @Test void anInvalidRequestHoldKeepsItsOwnReasonAndCanUseTheExistingResumeRecord() {
         Fixture fixture = fixture();
         RefundCancellationHold invalid = RefundCancellationHold.invalidRequest(fixture.execution().getAttemptId(), fixture.claim(), BASE.plusSeconds(1), true);
         fixture.execution().holdCancellation(invalid.getHoldId(), fixture.claim());
@@ -121,14 +121,14 @@ class RefundCancellationHoldTest {
         fixture.execution().resumeCancellation(invalid.getHoldId(), BASE.plusSeconds(10));
         assertThat(invalid.getReason()).isEqualTo("PG_REQUEST_INVALID");
         assertThat(invalid.getReason()).isNotEqualTo(fixture.hold().getReason());
-        assertThat(invalid.receipt().requestId()).isEqualTo(request.requestId());
+        assertThat(invalid.resumeRecord().requestId()).isEqualTo(request.requestId());
         assertThat(fixture.execution().getActiveCancellationHoldId()).isNull();
         assertThat(fixture.execution().getCancellationRequestBody()).isEqualTo("frozen-body");
         assertThat(fixture.execution().getFirstCancellationPreparedAt()).isEqualTo(BASE);
     }
 
     /** Decision 133: a formal rejection keeps its status and type and uses the same resume path as the other holds. */
-    @Test void aFormalRejectionHoldKeepsItsStatusAndTypeAndCanUseTheExistingResumeReceipt() {
+    @Test void aFormalRejectionHoldKeepsItsStatusAndTypeAndCanUseTheExistingResumeRecord() {
         Fixture fixture = fixture();
         RefundCancellationHold rejected = RefundCancellationHold.rejected(fixture.execution().getAttemptId(), fixture.claim(), BASE.plusSeconds(1), true,
                 new PgCancellationRejection(409, "PAYMENT_NOT_PAID"));

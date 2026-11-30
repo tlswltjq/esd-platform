@@ -212,7 +212,7 @@ class G4OperationsFlowTest {
         ticket(state, actor(state, "buyerEmail"), "2", "zip2");
         E2eClient.Response admitted = G4PaymentFixture.admit(state.path("sellerOrder").asText(), state.path("sellerAdmission"));
         assertThat(admitted.status()).isEqualTo(200);
-        state.set("sellerReceipt", admitted.data());
+        state.set("sellerAdmitted", admitted.data());
         change(state, "listing", false, "preference", "LISTED", creator);
         assertThat(matches(code(state)).path("saleStatus").asText()).isEqualTo("STOPPED");
         assertThat(createOrder(state, fresh, 409).errorCode()).isEqualTo("PRODUCT_NOT_ON_SALE");
@@ -223,7 +223,7 @@ class G4OperationsFlowTest {
         assertThat(denied.errorCode()).isEqualTo("PRODUCT_SALE_RESTRICTED");
         E2eClient.Response replay = G4PaymentFixture.admit(state.path("sellerOrder").asText(), state.path("sellerAdmission"));
         assertThat(replay.status()).isEqualTo(200);
-        assertThat(replay.data()).isEqualTo(state.path("sellerReceipt"));
+        assertThat(replay.data()).isEqualTo(state.path("sellerAdmitted"));
         JsonNode sale = change(state, "sales", false, "saleStatus", "ON_SALE", creator);
         assertThat(sale.path("saleStatus").asText()).isEqualTo("BLOCKED");
         change(state, "listing", true, "hidden", true, admin);
@@ -383,10 +383,10 @@ class G4OperationsFlowTest {
 
     private static void withdraw(long project, String kind, long request, Account creator) {
         String path = ReviewJourney.path(project) + "/" + kind + "-requests/" + request + "/withdrawals";
-        E2eClient.Response receipt = Stove.gateway.post(path, Map.of("requestId", UUID.randomUUID().toString(), "reason", "G4 verification"), creator.headers());
-        assertThat(receipt.status()).isEqualTo(202);
+        E2eClient.Response accepted = Stove.gateway.post(path, Map.of("requestId", UUID.randomUUID().toString(), "reason", "G4 verification"), creator.headers());
+        assertThat(accepted.status()).isEqualTo(202);
         Awaitility.await().atMost(Duration.ofSeconds(30)).untilAsserted(() ->
-                assertThat(Stove.gateway.get(path + "/" + receipt.data().path("id").asLong(), creator.headers()).data().path("state").asText()).isEqualTo("WITHDRAWN"));
+                assertThat(Stove.gateway.get(path + "/" + accepted.data().path("id").asLong(), creator.headers()).data().path("state").asText()).isEqualTo("WITHDRAWN"));
     }
 
     private static void queued(long request) throws Exception {

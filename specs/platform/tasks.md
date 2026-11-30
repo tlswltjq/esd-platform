@@ -47,11 +47,11 @@
 
 모듈 둘 이상에 걸친 차이만 둔다. 돈·보유권 영향이 큰 순서다. 형식: 무엇이 · 어디서(`파일:줄`) · 목표 · 영향 · 재현 테스트 아이디어. 경로 줄임은 [requirements.md](requirements.md)와 같다(`<모듈>:` = `apps/<모듈>/src/main/java/com/stove/<모듈>/`). 줄 번호는 2026-11-09 `docs/spec-foundation` 기준이다.
 
-- [ ] **T1. U1 — Order가 결과를 승인 진행 영수증(`admissionId`)과 대조하지 않는다** ([결정 153](../../docs/decisions.md#late-success-rejection))
-  - 어디서: `order:core/domain/Order.java:152-172`(`PAYMENT_PROCESSING`일 때만 `paymentId` 대조 `:163-164`, `PENDING`이면 그대로 `PAID`), `order:core/service/ApplyPaymentResult.java:50-57`(`PAID`면 `OrderPaid` Outbox), `common/contract/.../payload/OrderPaymentCompletedEvent.java:11-12`(`admissionId` 칸 없음), `payment/db/V11__purchase_payment.sql:29`(`uk_purchase_payment_order` — 주문당 `paymentId` 고정), Order V10(`purchase_order`에 반영 영수증 열 없음). Payment 쪽: `payment:adapter/pg/AdmittedPortOnePgGateway.java:21-28`가 시도를 잠금 밖에서만 확인, `payment:core/service/ResolvePayment.java:103,112-119`의 확정 트랜잭션은 결제만 잠그고 시도가 여전히 접수된 현재 시도인지 다시 보지 않는다.
-  - 목표: P3.12-1·P3.14-1·P4.2-5, I12·I15. `OrderPaymentCompleted.admissionId`(필수), `OrderPaymentFailed`·`OrderPaymentReviewClosed.admissionId`(접수된 시도일 때만). Order는 열린 최신 영수증과 `admissionId`·`paymentId`가 같을 때만 `PAID`, `purchase_order.payment_admission_id` FK + `CHECK (status<>'PAID' OR payment_admission_id IS NOT NULL)`. Payment는 결제 → 시도 잠금 뒤 시도 재확인하고, 실패 통지·종결·만료로 닫힌 시도의 성공은 결과로 내지 않고 `PAID_WITHOUT_ADMISSION` 보류(A1). 연결값은 맞지만 반영할 수 없는 성공은 Order가 거절 기록 + `OrderPaymentResultRejected`(P3.14-2, 409 → DLT 아님), Payment가 받아 보류 흐름에 올림(P3.13-7, A2) — 결정 153. Payment는 주문에 연결되지 않은 청구 기록(`UnlinkedCharge`, 출처 `ORDER_REJECTED`, 결정 154)에 담는다(MC-P13). 옛 `PAID` 행(모의 PG·옛 경로)의 이행 방침을 같은 PR에 적는다.
-  - 영향: **돈·보유권** — 접수 실패로 `PENDING`에 돌아온 주문에 이전 시도의 늦은 성공이 오면 `PAID` → `OrderPaid` → 구매 근거·정산 매출. 같은 고객이 새 시도로 이중 청구될 수 있다. 영수증 B가 열려 있을 때 시도 A의 결과도 구분하지 못한다.
-  - 재현: Order 통합 — (1) 접수 → `/failure`로 `PENDING` → 같은 `paymentId`의 `OrderPaymentCompleted` 주입 → `PAID`면 Red (2) `createdAt` 31분 전 `PENDING` 주문(스캔 정지)에 결과 주입 → Red (3) 영수증 B 열림 + 결과 `admissionId`=A → 거절, (4) `EXPIRED` 주문에 성공 주입 → DLT가 아니라 `OrderPaymentResultRejected` Outbox, Payment 보류 목록에 보임. Payment 경합 — `charge` 직후 시도 A를 실패 종료로 바꾸고 PG를 PAID로 둔 뒤 확정 → 결과가 나오면 Red. 계약 테스트: 스키마에 `admissionId`.
+- [ ] **T1. U1 — Order가 결과를 승인 진행 접수(`admissionId`)과 대조하지 않는다** ([결정 153](../../docs/decisions.md#late-success-rejection))
+  - 어디서: `order:core/domain/Order.java:152-172`(`PAYMENT_PROCESSING`일 때만 `paymentId` 대조 `:163-164`, `PENDING`이면 그대로 `PAID`), `order:core/service/ApplyPaymentResult.java:50-57`(`PAID`면 `OrderPaid` Outbox), `common/contract/.../payload/OrderPaymentCompletedEvent.java:11-12`(`admissionId` 칸 없음), `payment/db/V11__purchase_payment.sql:29`(`uk_purchase_payment_order` — 주문당 `paymentId` 고정), Order V10(`purchase_order`에 반영 접수 열 없음). Payment 쪽: `payment:adapter/pg/AdmittedPortOnePgGateway.java:21-28`가 시도를 잠금 밖에서만 확인, `payment:core/service/ResolvePayment.java:103,112-119`의 확정 트랜잭션은 결제만 잠그고 시도가 여전히 접수된 현재 시도인지 다시 보지 않는다.
+  - 목표: P3.12-1·P3.14-1·P4.2-5, I12·I15. `OrderPaymentCompleted.admissionId`(필수), `OrderPaymentFailed`·`OrderPaymentReviewClosed.admissionId`(접수된 시도일 때만). Order는 열린 최신 접수와 `admissionId`·`paymentId`가 같을 때만 `PAID`, `purchase_order.payment_admission_id` FK + `CHECK (status<>'PAID' OR payment_admission_id IS NOT NULL)`. Payment는 결제 → 시도 잠금 뒤 시도 재확인하고, 실패 통지·종결·만료로 닫힌 시도의 성공은 결과로 내지 않고 `PAID_WITHOUT_ADMISSION` 보류(A1). 연결값은 맞지만 반영할 수 없는 성공은 Order가 거절 기록 + `OrderPaymentResultRejected`(P3.14-2, 409 → DLT 아님), Payment가 받아 보류 흐름에 올림(P3.13-7, A2) — 결정 153. Payment는 주문에 연결되지 않은 청구 기록(`UnlinkedCharge`, 출처 `ORDER_REJECTED`, 결정 154)에 담는다(MC-P13). 옛 `PAID` 행(모의 PG·옛 경로)의 이행 방침을 같은 PR에 적는다.
+  - 영향: **돈·보유권** — 접수 실패로 `PENDING`에 돌아온 주문에 이전 시도의 늦은 성공이 오면 `PAID` → `OrderPaid` → 구매 근거·정산 매출. 같은 고객이 새 시도로 이중 청구될 수 있다. 접수 B가 열려 있을 때 시도 A의 결과도 구분하지 못한다.
+  - 재현: Order 통합 — (1) 접수 → `/failure`로 `PENDING` → 같은 `paymentId`의 `OrderPaymentCompleted` 주입 → `PAID`면 Red (2) `createdAt` 31분 전 `PENDING` 주문(스캔 정지)에 결과 주입 → Red (3) 접수 B 열림 + 결과 `admissionId`=A → 거절, (4) `EXPIRED` 주문에 성공 주입 → DLT가 아니라 `OrderPaymentResultRejected` Outbox, Payment 보류 목록에 보임. Payment 경합 — `charge` 직후 시도 A를 실패 종료로 바꾸고 PG를 PAID로 둔 뒤 확정 → 결과가 나오면 Red. 계약 테스트: 스키마에 `admissionId`.
 
 - [ ] **T2. 같은 키의 앞 이벤트가 Outbox `DEAD`·소비 DLT로 빠진 뒤 뒤 이벤트가 먼저 흐르고, 재투입이 순서를 뒤집는다** ([결정 155](../../docs/decisions.md#key-stop-on-dead)) — 순서 역전 자체는 발행 쪽 PR #203, 소비 쪽 PR #209로 고쳤다. 아래 "어디서"·"재현"은 수정 전 기록이다. 남은 것은 미완료 하위 항목 둘과 T10
   - 어디서: `common/messaging/.../outbox/OutboxEvent.java:204-212`(`holdUntil(null)`은 아무것도 안 함), `OutboxRelay.java:109-113`, `OutboxEventRepository.java:20-28`(`lockPendingBatch`가 `DEAD` 키를 거르지 않음), `common/messaging-kafka/.../ops/DltOpsService.java:65-`(재투입이 같은 키의 이후 처리 여부를 보지 않음, `docs/architecture.md` R2).
@@ -177,7 +177,7 @@
 - [ ] **T21. 철회 결과 이벤트 하나가 "철회됨"과 "철회 거절"을 겸한다** (분리안 SP-7·SP-8, [결정 176](../../docs/decisions.md#withdrawal-result-events))
   - 어디서: `review:core/domain/ReviewWithdrawal.java:63-68`, `catalog:core/domain/ReleaseWithdrawal.java:63-67`, payload `ProjectWithdrawalResult.java`(`String status`), Studio `studio:api/listener/ProjectResultListener.java:33-49`.
   - 목표: P3.2-5·P3.4-5. `ProjectReviewWithdrawn`/`ProjectReviewWithdrawalDenied`, `ProjectReleaseWithdrawn`/`ProjectReleaseWithdrawalDenied`(Denied는 `targetStatus` enum만, 대상 판정의 `actor`·`feedback`은 싣지 않음). Studio 리스너가 변환. P2.7-4 순서로 이행(결정 176).
-  - 영향: 돈 없음. 창작자 영수증의 `finalActor`·`finalFeedback`이 뜻이 바뀌는 칸이라 화면·알림이 잘못 읽는다.
+  - 영향: 돈 없음. 창작자 명령 기록의 `finalActor`·`finalFeedback`이 뜻이 바뀌는 칸이라 화면·알림이 잘못 읽는다.
   - 재현: 판정 뒤 철회 → 결과 이벤트의 `actor`가 심사자, `feedback`이 반려 사유임을 단언(지금 통과) → 목표 계약 테스트로 바꾸면 Red.
 
 - [ ] **T22. `CatalogProductPublished`가 최초 공개·공개본 교체·판매 상태·노출 변경을 모두 뜻한다** (분리안 SP-4, 소급 RC-6) — [결정 171](../../docs/decisions.md#catalog-copy-events-by-fact)
@@ -303,6 +303,7 @@
   - [ ] payment의 `PgGateway` 등 PG 포트 구현을 다시 넣고 `ImmediateApprovalPgGateway`를 지운다.
   - [ ] settlement의 PG 포트 구현을 넣고 `SETTLEMENT_CONSUMPTION_ENABLED`를 켠다.
   - [ ] 결제 실패·환불 여정과 야간 검증을 되살린다.
+  - [ ] 남은 `Receipt` 셋을 뜻별 이름으로 바꾼다: PG 환불 취소 응답(`PgRefundCancellationReceipt`, 열 `receipt_*`), PG 지급 명세(`PgReceipt`, 표 `pg_receipt`, `/pg-receipts`), 웹훅 수신 기록(`PortOneWebhookReceipts`) ([결정 split-receipt-term](../../docs/decisions.md#split-receipt-term)).
 
 - [x] **T42. 층 1 smoke의 정산 소비자 재시작 장애가 흔적을 남기지 않는다** — PR #293 ([결정 settlement-consumption-off](../../docs/decisions.md#settlement-consumption-off)): 재시작 대상을 `settlement`에서 `license`로 바꿨다(실험 E13 시나리오 5가 원래 License 소비자 재시작이다). 실제 smoke에서 장애 회차의 적체 해소가 45.5초(정상 2.8초)로 흔적이 남는다.
 
@@ -346,6 +347,11 @@
   - 조회 방법은 [실행 안내](../../docs/getting-started.md#logs).
 - [x] **T46. "봉투"라는 용어를 걷어낸다** — PR #274 ([결정 remove-envelope-term](../../docs/decisions.md#remove-envelope-term))
   - 응답은 "공통 응답 형식", 이벤트 식별 값은 "헤더", 수신 단위는 "이벤트 메시지"(`EventMessage`, 옛 이름 `EventEnvelope`)로 쓴다. 지난 기록 문서(`docs/decisions.md`의 이전 결정, `docs/evidence.md`·`docs/evidence.d/`, `docs/experiments.md`)는 고치지 않았다.
+- [x] **T57. "영수증"(Receipt)을 뜻별 이름으로 가른다** ([결정 split-receipt-term](../../docs/decisions.md#split-receipt-term)) — PR #302
+  - 범위: 승인 진행 접수(Order `order_payment_admission`)와 명령 기록(Studio·Order·Payment) 둘의 스펙 용어와 코드 이름.
+  - [x] 승인 진행 접수 — 스펙 "승인 진행 접수", Payment `OrderAdmission`·`FailedOrderAdmission`([결정 admission-term](../../docs/decisions.md#admission-term)).
+  - [x] 명령 기록 — 스펙 "명령 기록", Order·Payment 타입 `*Record`, Studio `command()`([결정 command-record-term](../../docs/decisions.md#command-record-term)).
+  - PG 관련 셋(환불 취소 응답·지급 명세·웹훅 수신 기록)은 T41에서 바꾼다.
 - [x] **T47. Studio `UploadExceptionHandler`가 413을 `INVALID_REQUEST` 코드로 답한다** — PR #291 ([결정 studio-upload-413-code](../../docs/decisions.md#studio-upload-413-code)): multipart 상한 초과의 `error.code`를 `PAYLOAD_TOO_LARGE`로 바꿨다.
 - [x] **T53. Studio의 업무 상한(빌드 1GiB·썸네일 5MiB) 초과는 400 `INVALID_REQUEST`로 답한다** — PR #291 ([결정 studio-business-limit-413](../../docs/decisions.md#studio-business-limit-413)): `UploadFiles.stage`의 상한 초과를 413 `PAYLOAD_TOO_LARGE`로 바꿨다. 빈 파일과 픽셀 상한은 400 그대로다.
 

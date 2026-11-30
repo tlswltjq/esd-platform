@@ -15,7 +15,7 @@
 - [x] 고객 환불 접수/조회 API(4시간 자격 보존·중복 단일 접수), ADMIN 목록/상세/판정(먼저 커밋 확정 A), 고객 명시적 재시도 HTTP — 2026-10-28
 - [x] 실제 PortOne TEST 자동 전액 환불 1건(지급→접수→실제 정지→PG 전액 취소→COMPLETED·신규 Download 403) — 2026-10-28
 - [x] 반려 뒤 고객 재심사(7일·사유 필수·횟수 무제한·회차 이력), 잘못된 승인 중단·새 심사 복귀(V22), 장기 미확정 지연 안내·준비 이벤트 보관(V23) — 2026-10-29
-- [x] 결제 생명주기: `PAYMENT_PROCESSING`/`EXPIRED`, `createdAt+30분` 고정 기한(저장하지 않고 `Order.getExpiresAt()`가 매번 계산), 승인 진행 확정 내부 API·불변 영수증·같은 주문 잠금·만료 거절 커밋, 실패 종료 영수증(V25)·자동 만료 스캔(V26) — 2026-10-29
+- [x] 결제 생명주기: `PAYMENT_PROCESSING`/`EXPIRED`, `createdAt+30분` 고정 기한(저장하지 않고 `Order.getExpiresAt()`가 매번 계산), 승인 진행 확정 내부 API·불변 접수·같은 주문 잠금·만료 거절 커밋, 실패로 닫은 접수(V25)·자동 만료 스캔(V26) — 2026-10-29
 - [x] `OrderExpired` 발행: 자동 스캔·기한 후 접수 거절·실패 종료의 원자 발행과 Payment 전달, 역순·중복 처리 — 2026-10-29
 - [x] 환불 금액 상세(amountDetails) A안: 주문·승인 PG 실결제/할인·확인 취소/포인트·미확인 목록, Order V27 — 2026-10-30
 - [x] 실제 ADMIN 수동 심사 PG 환불 1건(할인 거래, 취소 총액·보고 포인트 상세·결제수단 반환액 NULL) — 2026-10-30
@@ -36,9 +36,9 @@
 
 형식: 무엇이 · 어디서 · 목표 · 영향 · 재현 테스트. 돈·보유권 영향 순. `MC-O*`는 플랫폼 스펙 정리 때 넘긴 이월 항목 번호(초안 폴더 `module-carryover.md`), `OR-T*`는 이 초안에서 새로 찾은 것.
 
-- [ ] **T1(Order 몫) — 결과를 열린 최신 영수증(`admissionId`)과 대조하지 않는다**([결정 153](../../docs/decisions.md#late-success-rejection))
+- [ ] **T1(Order 몫) — 결과를 열린 최신 접수(`admissionId`)과 대조하지 않는다**([결정 153](../../docs/decisions.md#late-success-rejection))
   - 어디서: `order:core/domain/Order.java:152-172`(`PENDING`이면 대조 없이 `PAID`, `:163-164`는 `PAYMENT_PROCESSING`일 때 `paymentId`만), `order:core/domain/PaymentResult.java:191-209`(`admissionId` 칸 없음), `order:api/listener/PaymentResultMapper.java`, `order/db/V10`(`payment_admission_id` 열 없음).
-  - 목표: R4.1·R4.9·R4.10, 주문 표 O7~O10, OI6. 열린 최신 영수증과 `admissionId`·`paymentId`가 같을 때만 `PAID`, `payment_admission_id` FK + CHECK(옛 행 없음, [결정 187](../../docs/decisions.md#flyway-baseline)), `admissionId` 없는 본문은 거절 사실(호환 분기 없음, [결정 186](../../docs/decisions.md#admission-id-no-compat)).
+  - 목표: R4.1·R4.9·R4.10, 주문 표 O7~O10, OI6. 열린 최신 접수와 `admissionId`·`paymentId`가 같을 때만 `PAID`, `payment_admission_id` FK + CHECK(옛 행 없음, [결정 187](../../docs/decisions.md#flyway-baseline)), `admissionId` 없는 본문은 거절 사실(호환 분기 없음, [결정 186](../../docs/decisions.md#admission-id-no-compat)).
   - 영향: **돈·보유권** — 시도 실패로 `PENDING`에 돌아온 주문에 이전 시도의 늦은 성공이 오면 `PAID` → `OrderPaid` → 구매 근거·매출, 새 시도와 이중 청구.
   - 재현: 플랫폼 T1 재현 (1)~(4)를 `OrderPaymentLifecycleIntegrationTest`에.
 - [ ] **OR-T3. 반영할 수 없는 성공이 409 → DLT로 묻힌다(거절 기록·`OrderPaymentResultRejected` 없음)**(결정 153 A2, T1)
@@ -96,9 +96,9 @@
   - 목표: R8.7, 받은 값 그대로.
   - 영향: **보유권** — 보장 기한이 3시간이 아니면 정상 준비 사실을 거절(추정).
   - 재현: 2시간 경계 준비 사실을 받아들이는지.
-- [ ] **MC-O1. 상태 열 CHECK가 없고, 영수증 열림/닫힘이 nullable 조합이다**
+- [ ] **MC-O1. 상태 열 CHECK가 없고, 접수 열림/닫힘이 nullable 조합이다**
   - 어디서: `order/db/V10`·`V12`·`V14`(`status IN` CHECK 없음), `order/db/V25__payment_admission_failure.sql:1-9`.
-  - 목표: R3.1·R6.3·R11.1, 영수증 `status`(`OPEN`·`ATTEMPT_FAILED`·`RESULT_APPLIED`)와 주문당 `OPEN` 하나(OI3·OI5), 이행 채움은 design "이행".
+  - 목표: R3.1·R6.3·R11.1, 접수 `status`(`OPEN`·`ATTEMPT_FAILED`·`RESULT_APPLIED`)와 주문당 `OPEN` 하나(OI3·OI5), 이행 채움은 design "이행".
   - 영향: 잘못된 상태 값을 DB가 막지 않고 I12 판정이 null 조합에 기댄다.
   - 재현: 이행 테스트 — 허용 밖 상태 INSERT 실패, 옛 행 변환, 같은 주문에 `OPEN` 두 행 INSERT 실패.
 - [ ] **MC-O2 / T19(Order 몫) / OR-T13. 시도가 취소 귀속을 가진다(`reconciliationRequired`, `source` 분기, `RefundExecutionSucceeded` 소비)**([결정 164](../../docs/decisions.md#attribution-in-payment))

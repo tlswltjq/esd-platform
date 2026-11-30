@@ -39,7 +39,7 @@ class HttpOrderPaymentAdmissionsTest {
         return "{\"success\":true,\"data\":{\"admissionId\":\""+request.admissionId()+"\",\"orderNo\":\""+request.purchase().orderNo()
                 +"\",\"paymentId\":\""+request.purchase().paymentId()+"\",\"admittedAt\":\""+at+"\",\"expiresAt\":\""+request.expiresAt()+"\"}}";
     }
-    @Test void sendsTheOriginalPurchaseAndAcceptsOnlyAMatchingReceipt() {
+    @Test void sendsTheOriginalPurchaseAndAcceptsOnlyAMatchingAdmission() {
         server.expect(requestTo(root())).andExpect(method(HttpMethod.POST)).andExpect(header("X-Payment-Service-Key","test-key"))
                 .andExpect(content().json("{\"admissionId\":\""+request.admissionId()+"\",\"requestEventId\":\""+request.requestEventId()+"\",\"paymentId\":\""+request.purchase().paymentId()
                         +"\",\"buyerSubject\":\"usr_buyer\",\"amount\":9000,\"currency\":\"KRW\"}"))
@@ -51,11 +51,11 @@ class HttpOrderPaymentAdmissionsTest {
                 .body("{\"success\":false,\"error\":{\"code\":\"ORDER_EXPIRED\"}}"));
         assertThat(client.admit(request)).isEmpty(); server.verify();
     }
-    @Test void anotherPurchasesReceiptCannotAuthorizeThisApproval() {
+    @Test void anotherPurchasesAdmissionCannotAuthorizeThisApproval() {
         server.expect(requestTo(root())).andRespond(withSuccess(response().replace(request.purchase().paymentId(),id()),MediaType.APPLICATION_JSON));
         assertThatThrownBy(()->client.admit(request)).isInstanceOf(IllegalArgumentException.class); server.verify();
     }
-    @Test void failureUsesTheSameAdmissionAndValidatesTheClosureReceipt() {
+    @Test void failureUsesTheSameAdmissionAndValidatesTheFailedAdmission() {
         OrderAdmissionFailure failure=new OrderAdmissionFailure(request,"tx-test",at.plusSeconds(1));
         String path=root()+"/"+request.admissionId()+"/failure";
         server.expect(requestTo(path)).andExpect(method(HttpMethod.POST)).andRespond(withSuccess(response().replace("\"admittedAt\":\""+at+"\"", "\"closedAt\":\""+at.plusSeconds(2)+"\"")

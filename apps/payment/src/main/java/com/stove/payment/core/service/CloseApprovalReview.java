@@ -4,7 +4,7 @@ import com.stove.common.messaging.outbox.OutboxRecorder;
 import com.stove.common.web.error.BusinessException;
 import com.stove.common.web.error.ErrorCode;
 import com.stove.payment.core.domain.ApprovalClosure;
-import com.stove.payment.core.domain.ApprovalClosureReceipt;
+import com.stove.payment.core.domain.ApprovalClosureRecord;
 import com.stove.payment.core.domain.ApprovalClosureRepository;
 import com.stove.payment.core.domain.ApprovalClosureRequest;
 import com.stove.payment.core.domain.ApprovalObservation;
@@ -57,7 +57,7 @@ public class CloseApprovalReview {
         transaction.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
     }
 
-    public ApprovalClosureReceipt execute(ApprovalClosureRequest request) {
+    public ApprovalClosureRecord execute(ApprovalClosureRequest request) {
         if (request == null) throw new BusinessException(ErrorCode.INVALID_REQUEST);
         if (TransactionSynchronizationManager.isActualTransactionActive()) throw new IllegalStateException("Approval closure inspects the PG without a transaction");
         ApprovalClosure known = closures.findByRequestId(request.requestId()).orElse(null);
@@ -99,7 +99,7 @@ public class CloseApprovalReview {
                     PaymentResultOutbox.record(outbox, payment);
                 }
                 closures.saveAndFlush(closure);
-                return Outcome.closed(receipt(closure, approval, payment));
+                return Outcome.closed(recordOf(closure, approval, payment));
             });
         } catch (DataIntegrityViolationException collision) {
             release(request, token, claim);
@@ -113,7 +113,7 @@ public class CloseApprovalReview {
             throw failure;
         }
         if (outcome.refusal() != null) throw new BusinessException(outcome.refusal());
-        return outcome.receipt();
+        return outcome.record();
     }
 
     /** PAID and PENDING never close a hold; neither does a purchase that already has a final result. */
@@ -154,15 +154,15 @@ public class CloseApprovalReview {
         }
     }
 
-    private ApprovalClosureReceipt replay(ApprovalClosure known, ApprovalClosureRequest request) {
+    private ApprovalClosureRecord replay(ApprovalClosure known, ApprovalClosureRequest request) {
         known.requireSame(request);
         PaymentApproval approval = approvals.findByApprovalId(known.getApprovalId()).orElseThrow();
         Payment payment = payments.findByPaymentId(approval.getPaymentId()).orElseThrow();
-        return receipt(known, approval, payment);
+        return recordOf(known, approval, payment);
     }
 
-    private static ApprovalClosureReceipt receipt(ApprovalClosure closure, PaymentApproval approval, Payment payment) {
-        return new ApprovalClosureReceipt(closure.view(), approval.getOrderNo(), approval.getPaymentId(), approval.getStatus(), payment.getStatus());
+    private static ApprovalClosureRecord recordOf(ApprovalClosure closure, PaymentApproval approval, Payment payment) {
+        return new ApprovalClosureRecord(closure.view(), approval.getOrderNo(), approval.getPaymentId(), approval.getStatus(), payment.getStatus());
     }
 
     private boolean orderExpired(String orderNo) {
@@ -188,8 +188,8 @@ public class CloseApprovalReview {
         Instant resumeAt(Instant at) { return scheduled == null || scheduled.isBefore(at) ? at : scheduled; }
     }
 
-    private record Outcome(ApprovalClosureReceipt receipt, PaymentErrorCode refusal) {
-        static Outcome closed(ApprovalClosureReceipt receipt) { return new Outcome(receipt, null); }
+    private record Outcome(ApprovalClosureRecord record, PaymentErrorCode refusal) {
+        static Outcome closed(ApprovalClosureRecord record) { return new Outcome(record, null); }
         static Outcome refused(PaymentErrorCode refusal) { return new Outcome(null, refusal); }
     }
 }

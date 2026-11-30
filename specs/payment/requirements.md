@@ -17,7 +17,7 @@ Payment가 하지 않는 것: 가격·결제 기한 판정(Order 정본, P1.4-3)
 - **paymentId**: Payment가 `OrderPlaced` 접수 때 발급하는 주문당 하나의 고정 식별자. PG 결제 식별자와 확정 멱등 키로 쓴다. 공급자 거래 ID와 다르다.
 - **requestEventId**: 원래 `OrderPlaced`의 `eventId`. 구매자가 Order에 보낸 `requestId`와 다르다.
 - **승인 시도(approval)**: 고객이 결제창에서 인증한 결과 한 건. `approvalId`가 시도 식별자이고, Order 승인 진행 접수의 `admissionId`와 같다. 결제당 진행 중 시도는 하나다.
-- **승인 진행 영수증**: Order가 승인 진행 접수(`POST /internal/v1/orders/{orderNo}/payment-admissions`)에 돌려준 영수증(`admissionId`·`paymentId`·`admittedAt`). 영수증이 있는 시도를 "접수된 시도"라 한다(P3.10-3).
+- **승인 진행 접수**: Order가 승인 진행 요청(`POST /internal/v1/orders/{orderNo}/payment-admissions`)을 받아들여 돌려준 값(`admissionId`·`paymentId`·`admittedAt`). 접수가 있는 시도를 "접수된 시도"라 한다(P3.10-3).
 - **확정 송신**: 돈을 움직일 수 있는 PG 요청(승인 확정). 접수된 시도만 보낸다(P3.11-2, I15).
 - **확정 송신 기한(`confirmDeadline`)**: 같은 멱등 키·본문으로 확정을 다시 보내도 공급자가 한 번만 처리한다고 보장하는 마지막 시각. 결제 공급자 adapter가 시도의 첫 송신 준비 때 계산해 core에 주고, core는 그 값을 시도에 기록해 그 값으로만 판정한다(P1.4-5, [결정 140](../../docs/decisions.md#defer-real-pg)). 값의 근거는 design "adapter 메모"에만 있다.
 - **환불 재송신 기한(`cancellationResendDeadline`)**: 환불 취소에 대한 같은 의미의 기한. adapter가 주고 실행에 기록한다. `confirmationDelayAt`은 이 값이다(P1.4-4).
@@ -75,7 +75,7 @@ Payment가 하지 않는 것: 가격·결제 기한 판정(Order 정본, P1.4-3)
 8. WHEN 동시 처리가 같은 최종 결과를 내면 THEN Payment SHALL 먼저 커밋한 결과·결과 이벤트를 유지하고 추가 Outbox를 만들지 않는다.
 9. THE 끝 상태 SHALL 공급자 거래·결정 시각(값으로만 저장, R7.18)과 결과 이벤트 ID·시각을 함께 갖고, 확정 때 재시도 예약·오류 분류를 정리한다.
 10. THE 결과 이벤트 `amount` SHALL 고객 청구액이며 PG 비용 공제 뒤 금액으로 대신 쓰지 않는다.
-11. IF 승인 진행 영수증이 없는 시도(접수 전 시도, 실패 통지·종결·만료로 닫힌 시도)에서 PG 결제가 관측되면 THEN Payment SHALL 결과 이벤트를 내지 않고 다른 시도의 성공으로 돌리지 않는다. 접수 전 진행 중 시도는 `PAID_WITHOUT_ADMISSION` 보류로 올리고(R12), 닫힌 시도(`FAILURE_CONFIRMED`·`FAILED`·`EXPIRED`)는 다시 열지 않고 근거 충돌로 거절한다 — 같은 결제의 진행 시도는 조회 근거 대조 실패로 `PG_INVALID_EVIDENCE` 보류가 되고(결제 공급자는 이미 결제된 결제의 두 번째 확정을 거절한다), 결제가 끝나면 R16·R17의 늦은 청구 감시가 찾는다([결정 188](../../docs/decisions.md#closed-attempt-charge)). 끝난 결제는 R16·R17을 따른다(P3.12-5, I15, 결정 153 A1).
+11. IF 승인 진행 접수가 없는 시도(접수 전 시도, 실패 통지·종결·만료로 닫힌 시도)에서 PG 결제가 관측되면 THEN Payment SHALL 결과 이벤트를 내지 않고 다른 시도의 성공으로 돌리지 않는다. 접수 전 진행 중 시도는 `PAID_WITHOUT_ADMISSION` 보류로 올리고(R12), 닫힌 시도(`FAILURE_CONFIRMED`·`FAILED`·`EXPIRED`)는 다시 열지 않고 근거 충돌로 거절한다 — 같은 결제의 진행 시도는 조회 근거 대조 실패로 `PG_INVALID_EVIDENCE` 보류가 되고(결제 공급자는 이미 결제된 결제의 두 번째 확정을 거절한다), 결제가 끝나면 R16·R17의 늦은 청구 감시가 찾는다([결정 188](../../docs/decisions.md#closed-attempt-charge)). 끝난 결제는 R16·R17을 따른다(P3.12-5, I15, 결정 153 A1).
 12. THE `OrderPaymentCompleted` SHALL `admissionId`를 필수 칸으로 싣고, `admissionId`가 없는 옛 모양과 구별되도록 새 `schemaVersion`으로 낸다. 배포 순서는 P2.7-5를 따른다(T1, (1회차 지적 A3, 판정 전)).
 
 ### R4. 승인 시도와 결제창 정보
@@ -83,8 +83,8 @@ Payment가 하지 않는 것: 가격·결제 기한 판정(Order 정본, P1.4-3)
 
 #### 수용 기준
 1. WHEN 구매자가 `POST /api/v1/payments/{orderNo}/approvals`로 `requestId`·공급자 시도 ID(`supplierAttemptId`)·인증 토큰을 보내면 THEN Payment SHALL 본인·결제 `PENDING`·진행 중 시도 없음을 확인해 `REQUESTED` 시도로 내구 접수하고 202를 돌려주며, 처리 중 PG·Order를 호출하지 않는다.
-2. WHEN 접수 응답이 유실돼 같은 `requestId`·같은 내용이 다시 오면 THEN Payment SHALL 최초 영수증에 수렴하고, 다른 내용이면 `CONFLICT`다.
-3. THE Payment SHALL Order의 승인 진행 영수증을 저장한 뒤에만 확정 송신을 하며, 송신 응답 요약만으로 결과를 만들지 않고 다시 조회한다(P3.11-2·P3.11-5).
+2. WHEN 접수 응답이 유실돼 같은 `requestId`·같은 내용이 다시 오면 THEN Payment SHALL 최초 기록에 수렴하고, 다른 내용이면 `CONFLICT`다.
+3. THE Payment SHALL Order의 승인 진행 접수를 저장한 뒤에만 확정 송신을 하며, 송신 응답 요약만으로 결과를 만들지 않고 다시 조회한다(P3.11-2·P3.11-5).
 4. THE 확정 송신 본문과 토큰 SHALL 암호화해 보관하고 원문을 로그·응답·Order·Kafka에 전달하지 않는다. 재송신은 복호화한 원래 바이트·같은 멱등 키만 쓴다.
 5. WHEN 확정 송신 응답이 유실되면 THEN Payment SHALL 그 시도에 기록한 `confirmDeadline` 전까지 같은 시도 ID·멱등 키·본문으로 재송신하며 조회를 병행하고, 재시작·lease 재획득으로 준비 시각·기한을 다시 정하지 않는다(결정 33·124, (1회차 지적 B7, 판정 전)).
 6. WHEN `confirmDeadline`에 이르면 THEN Payment SHALL 확정 송신을 멈추고 조회만 이어가며, 시간만으로 실패·새 키·새 결제를 만들지 않는다. 그 뒤 접수된 시도의 조회가 PG `PENDING`·`READY`이면 조회 직후 `CONFIRM_WINDOW_EXPIRED`로 보류한다. 조회 자체가 장애로 실패한 회차에는 마지막 유효 관측(R12.7)이 `PENDING`·`READY`일 때 같은 사유로 보류하고, 유효 관측이 없으면 바꾸지 않는다([D-049](../../docs/defects.md#d-049)). 늦은 `PAID`·`FAILED`는 원래 주문으로 끝낸다([결정 124](../../docs/decisions.md#confirm-window-expired-hold), P3.13-5).
@@ -94,7 +94,7 @@ Payment가 하지 않는 것: 가격·결제 기한 판정(Order 정본, P1.4-3)
 10. WHEN Order가 승인 진행 접수에 `ORDER_EXPIRED`를 응답하면 THEN Payment SHALL 확정을 보내지 않고 시도·결제를 `EXPIRED`로 닫으며 이벤트를 내지 않는다(P3.11-3).
 11. WHEN 공급자 거래가 이미 `PAID`이면 THEN Payment SHALL 확정을 다시 보내지 않고 조회 근거로 R3.1을 따른다.
 12. IF 확정 송신이 공급자의 형식 갖춘 거절을 받거나, 응답이 시도·결제와 대조되지 않거나, Order 승인 진행 접수·실패 통지가 409(만료·판매 제한 밖)를 돌려주면 THEN Payment SHALL 금융 실패·새 결제를 만들지 않고 송신을 멈춘 뒤 보류(`PG_REQUEST_REJECTED`·`PG_INVALID_EVIDENCE`·`ORDER_ADMISSION_CONFLICT`)로 올린다(결정 114, P3.11-3).
-13. WHEN 접수된 시도의 검증된 개별 실패(PG `FAILED`)가 확인되면 THEN Payment SHALL 시도를 `FAILURE_CONFIRMED`로 바꾸고 Order에 시도 실패 통지(`POST …/payment-admissions/{admissionId}/failure`)를 보내며, 실패 영수증을 받은 뒤 시도를 `FAILED`로 닫는다. 결제는 영수증이 `PENDING`이면 `PENDING`(같은 주문 재결제), `EXPIRED`이면 `EXPIRED`다(P3.12-2).
+13. WHEN 접수된 시도의 검증된 개별 실패(PG `FAILED`)가 확인되면 THEN Payment SHALL 시도를 `FAILURE_CONFIRMED`로 바꾸고 Order에 시도 실패 통지(`POST …/payment-admissions/{admissionId}/failure`)를 보내며, Order가 그 접수를 실패로 닫았다는 응답(실패 응답)을 받은 뒤 시도를 `FAILED`로 닫는다. 결제는 실패 응답의 주문 상태가 `PENDING`이면 `PENDING`(같은 주문 재결제), `EXPIRED`이면 `EXPIRED`다(P3.12-2).
 14. WHEN 구매자가 `GET /api/v1/payments/{orderNo}/approvals/{requestId}`를 요청하면 THEN Payment SHALL 상태·접수·기한·종결 시각을 `no-store`로 돌려주고 토큰·거래 원문·암호문을 넣지 않으며 타인은 404다. `REVIEW_REQUIRED`·`FAILURE_CONFIRMED` 시도는 새 인증을 열지 않는다.
 15. THE Order 승인 진행 접수·실패 통지 호출 SHALL Payment 서비스 키(`X-Payment-Service-Key`)로만 하고 Gateway·공개 명세에 노출하지 않는다(P1.2-3).
 16. THE 결제창 응답 SHALL 요청에서 금액·`paymentId`·통지 주소를 받지 않고, 통지 주소는 설정한 HTTPS 주소만 쓴다.
@@ -148,7 +148,7 @@ Payment가 하지 않는 것: 가격·결제 기한 판정(Order 정본, P1.4-3)
 13. WHEN 조회로 먼저 금융 확인(귀속 미확정, `CONFIRMED_UNATTRIBUTED`)이 기록된 뒤 같은 취소 ID·금액의 직접 성공 응답이 확인되면 THEN Payment SHALL 최초 금융 확인을 유지하고 실행을 `SUCCEEDED`(우리 요청에 귀속)로 바꾼다. 이 귀속은 Payment 기록에만 남고 이벤트로 내지 않는다. 다른 취소 ID의 성공 주장은 거절한다([결정 164](../../docs/decisions.md#attribution-in-payment), P3.21-3).
 14. WHEN 후속 실행 요청(`previousAttemptId`)이 오면 THEN Payment SHALL 같은 `PAID` 결제·같은 `refundId`·검증된 `FAILED` 선행 실행(PG 확정 실패 또는 운영자 종결 실패)·새 정지 완료 ID를 확인하고 선행 실행 하나당 후행 실행 하나만 접수한다. 판정은 식별자와 `refund_execution` 행 잠금으로만 하고 Order 요청 시각과 Payment 실패 확정 시각을 비교하지 않는다(P3.19-2·P3.23-6, U2 PAY-1).
 15. WHILE 실행이 `HELD`이면 THE Payment SHALL Kafka 재전달·재송신 작업·내부 호출 어디서도 송신하지 않으며, 조회 회복이나 설정 수정만으로 보류를 풀지 않는다.
-16. WHEN ADMIN이 보류를 재개하면 THEN Payment SHALL 현재 보류 ID·금융 미확정·`cancellationResendDeadline` 전·새 접수 응답/완료/부분 취소 없음·실패 종결 진행 중 아님을 확인한 뒤 다음 송신 대상으로만 등록하고 재송신 단계를 초기화하지 않는다. 같은 `requestId`·내용은 최초 영수증, 실패 종결 진행 중이면 409 `REFUND_CLOSURE_BUSY`다(P3.20-3, I19).
+16. WHEN ADMIN이 보류를 재개하면 THEN Payment SHALL 현재 보류 ID·금융 미확정·`cancellationResendDeadline` 전·새 접수 응답/완료/부분 취소 없음·실패 종결 진행 중 아님을 확인한 뒤 다음 송신 대상으로만 등록하고 재송신 단계를 초기화하지 않는다. 같은 `requestId`·내용은 최초 기록, 실패 종결 진행 중이면 409 `REFUND_CLOSURE_BUSY`다(P3.20-3, I19).
 17. WHEN 첫 송신을 준비하면 THEN Payment SHALL `firstCancellationPreparedAt`과 adapter가 준 `cancellationResendDeadline`을 한 번만 기록하고, 그 값을 `confirmationDelayAt`으로 실은 `RefundExecutionPrepared`를 같은 트랜잭션에 쓴다(P3.19-3, P1.4-4).
 18. THE PG가 찍은 시각(`requestedAt`·`cancelledAt`) SHALL 값으로만 저장한다. Payment는 이 값을 자기 관측 시각과 비교해 근거를 무효로 보지 않고, DB 제약도 이 비교를 하지 않는다. 같은 PG가 찍은 시각끼리의 순서 검사는 허용한다([결정 163](../../docs/decisions.md#external-clock-principle), P4.5-3, T3·MC-P10).
 19. WHILE 실행이 금융 미확정이고 `cancellationResendDeadline`을 넘었으면 THE Payment SHALL 경보 `RefundConfirmationsDelayed`와 ADMIN 지연 목록에 올리고, 시간 경과만으로 실패·복구하지 않는다(P3.20-4).
@@ -196,7 +196,7 @@ Payment가 하지 않는 것: 가격·결제 기한 판정(Order 정본, P1.4-3)
 3. WHEN 만료 뒤 늦은 `OrderPlaced`가 오면 THEN Payment SHALL 원래 구매 조건과 대조해 승인·조회 예약 없는 `EXPIRED` 결제를 만들고 만료를 다시 열지 않는다(P3.11-1).
 4. WHEN 진행 중 시도가 없는 `PENDING` 결제에 만료 사실이 오면 THEN Payment SHALL 결제를 `EXPIRED`로 닫고 조회 예약을 비우며, 과거 실패 이력·구매 스냅샷은 보존하고 금융 실패·환불 이벤트를 만들지 않는다.
 5. WHEN 접수 전 진행 중 시도가 있는 결제에 만료 사실이 오면 THEN 승인 작업자 SHALL PG 관측 이력이 없으면 PG 호출 없이 시도·결제를 `EXPIRED`로 닫는다. 이력이 있으면 트랜잭션 밖에서 PG를 한 번 조회해 `PAID` → `PAID_WITHOUT_ADMISSION`, 전액 `CANCELLED` → `PG_CANCELLED`, `PENDING` → `PG_PENDING_AT_ORDER_EXPIRY`로 보류하고, `READY`·`FAILED`면 잠금 안에서 `REQUESTED`를 다시 확인한 뒤 닫는다. 조회 장애는 닫지 않고 다음 회차로 미룬다(P3.13-6, [결정 126](../../docs/decisions.md#pre-admission-pending-expiry)).
-6. WHEN 기한 안 실패 영수증이 `PENDING`이었더라도 이후 만료 사실을 받으면 THEN Payment SHALL 결제를 `EXPIRED`로 닫되 최초 실패 영수증·실패 시도는 바꾸지 않는다.
+6. WHEN 기한 안 실패 응답의 주문 상태가 `PENDING`이었더라도 이후 만료 사실을 받으면 THEN Payment SHALL 결제를 `EXPIRED`로 닫되 최초 실패 응답·실패 시도는 바꾸지 않는다.
 7. IF 접수된 시도에 만료 사실이 오면 THEN Payment SHALL 확정 송신을 멈추고 `ORDER_EXPIRY_CONFLICT`로 보류한다. IF 이미 `PAID`로 확정된 결제에 만료 사실이 오면 THEN Payment SHALL 결과를 덮어쓰지 않고 만료 사실을 저장하며, 이 조합을 게이지로 세어 경보한다(플랫폼 흐름 2 S8 "상대 상태가 이미 바뀜", MC-P7).
 8. WHEN 처음부터 `PG_INVALID_EVIDENCE`로 보류된 접수 전 시도가 접수·송신 준비·실패 기록 없이 원구매와 대조된 `READY`를 관측하고 만료 사실이 있으면 THEN Payment SHALL 같은 잠금·현재 lease 안에서 시도·결제를 `EXPIRED`로 닫는다. 조회 장애·금액 불일치·접수 이력이 있으면 닫지 않는다(결정 114·144).
 9. WHILE 생성·만료가 동시에 일어나는 동안 THE Payment SHALL 주문별 잠금으로 직렬화하고, 같은 만료의 중복 수신은 최초 만료 ID·시각을 바꾸지 않는다.

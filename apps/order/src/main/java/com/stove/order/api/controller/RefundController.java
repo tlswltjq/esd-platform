@@ -43,9 +43,9 @@ public class RefundController {
     @ApiResponses({@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "202", description = "재심사 최초 접수 또는 동일 접수 영수증")})
     public ResponseEntity<ApiResponse<RefundReconsiderationResponse>> reconsider(@CurrentSubject String buyer, @PathVariable String orderNo,
             @RequestBody RefundReconsiderationBody body) {
-        RefundReconsiderationResponse receipt = RefundReconsiderationResponse.from(reconsideration.execute(body.toInput(orderNo, buyer)));
+        RefundReconsiderationResponse record = RefundReconsiderationResponse.from(reconsideration.execute(body.toInput(orderNo, buyer)));
         return ResponseEntity.accepted().cacheControl(CacheControl.noStore())
-                .location(URI.create("/api/v1/orders/" + orderNo + "/refund")).body(ApiResponse.ok(receipt));
+                .location(URI.create("/api/v1/orders/" + orderNo + "/refund")).body(ApiResponse.ok(record));
     }
 
     @GetMapping("/reviews")

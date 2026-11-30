@@ -3011,6 +3011,45 @@
 - 구분: 추천과 다른 선택
 - 결과: [PR #300](https://github.com/tlswltjq/esd-platform/pull/300) — 로드맵 0절, 판단 색인 행
 
+<a id="split-receipt-term"></a>
+## "영수증"(Receipt)을 뜻별 이름으로 가른다 — 지금은 승인 진행 접수·명령 기록, PG 관련 셋은 PG 복구 때
+- 문제: `Receipt`/영수증이 서로 다른 다섯 가지를 가리킨다(Java 파일 150개 747회, 스펙 12개 파일). 1 Order가 결제 승인 진행을 받아 준 기록 — 스펙은 "승인 진행 영수증", Order 코드는 `OrderPaymentAdmission`, Payment 코드는 `OrderAdmissionReceipt`이고 상태(`OPEN`·`ATTEMPT_FAILED`·`RESULT_APPLIED`)가 바뀐다. 2 같은 명령이 다시 와도 처음 결과를 돌려주려고 남기는 기록 — Studio `ProjectRequestCommand`의 `receipt()`, Order `RefundRetryReceipt` 등 넷, Payment `ApprovalClosureReceipt` 등 셋. 3 PG가 돌려준 환불 취소 응답(`PgRefundCancellationReceipt`, 열 `receipt_*`). 4 PG 지급 명세(`PgReceipt`, 표 `pg_receipt`, `/api/v1/settlements/pg-receipts`). 5 웹훅 수신 기록(`PortOneWebhookReceipts`). 어느 것도 구매자에게 주는 결제 증빙이라는 통상의 영수증이 아니다. [결정 remove-envelope-term](#remove-envelope-term)의 "봉투"와 같은 구조다.
+- 선택지: A 스펙의 "영수증"만 뜻별 용어로 바꾸고 코드는 둔다 / B 다섯 뜻 모두 코드·DB·API 경로까지 한 번에 바꾼다 / C 코드까지 바꾸되 지금은 1·2, 3·4·5는 PG 복구(플랫폼 T41) 때 (추천: C — 이름과 구조를 맞추려면 코드까지 가야 하고, 3·4·5는 결제 실패·환불 여정이 기준선에서 빠지고 Settlement 소비가 꺼져 있어 표·공개 경로 이름을 바꿔도 여정으로 확인할 수 없다. PG를 되살릴 때 그 코드가 다시 손을 타므로 그때 함께 바꾼다)
+- 내 의견: "Receipt부터 시작해" → "C"
+- 선택: C — 추천 수용.
+  - 1·2는 표 이름이 이미 `order_payment_admission`·`studio_request_command`라 DB 변경이 없다.
+  - 3·4·5의 `Receipt`는 플랫폼 T41까지 남는다. T41에 이름 변경을 적는다.
+  - 지난 기록(이전 결정, `docs/evidence.md`·`docs/evidence.d/`, `docs/experiments.md`)의 옛 용어는 고치지 않는다.
+- 구분: 추천 수용
+- 결과: [PR #302](https://github.com/tlswltjq/esd-platform/pull/302), 근거 색인 행
+
+<a id="admission-term"></a>
+## Order가 결제 승인 진행을 받아 준 기록을 "승인 진행 접수"로 부른다 — Payment 타입은 `OrderAdmission`·`FailedOrderAdmission`
+- 문제: [결정 split-receipt-term](#split-receipt-term)의 1번 뜻. 같은 행(`order_payment_admission`)을 스펙은 "승인 진행 영수증", Order 코드는 `OrderPaymentAdmission`, Payment 코드는 `OrderAdmissionReceipt`라 불렀다. 상태가 `OPEN`에서 `ATTEMPT_FAILED`·`RESULT_APPLIED`로 바뀌는데 영수증은 바뀌지 않는 증빙을 뜻한다. 스펙은 묻는 행위를 이미 "승인 진행 접수"라 불러, 행위와 결과물의 말이 갈려 있었다.
+- 선택지: A 승인 진행 접수(열린 최신 접수), Payment 타입 `OrderAdmission`·`FailedOrderAdmission` / B 승인 진행 허가, 타입은 A와 같음 / C 승인 진행 기록, 타입 `OrderAdmissionRecord`·`OrderAdmissionFailureRecord` (추천: A — 코드·표·열이 이미 `Admission`이고 스펙이 그 행위를 "접수"라 불러 있는 말 하나로 모인다. B는 `Admission`의 번역이 둘로 갈리고, C의 "기록"은 흔한 말이라 이 행을 가리키는지 드러나지 않는다)
+- 내 의견: "A"
+- 선택: A — 추천 수용. 아래 세부는 구현하며 정했다(AI 해석).
+  - Order의 클래스·표·열과 Payment–Order 사이 HTTP 본문 필드는 그대로다. Order에서는 `OrderPaymentAdmission`을 담는 변수 `receipt`만 `admission`으로 바꿨다.
+  - Payment의 `OrderAdmissionReceipt`는 `OrderAdmission`, `OrderAdmissionFailureReceipt`는 `FailedOrderAdmission`이다. 예외 메시지의 "receipt"도 "admission"으로 바꿨다.
+  - Order가 접수를 실패로 닫았다고 Payment에 돌려준 응답은 스펙에서 "실패 응답"이라 부른다(Payment R4.13). "접수 영수증"은 "접수 응답"이다.
+  - 행위와 그 기록을 같은 말로 부르므로, 요구사항 문장에서 행을 가리킬 때 헷갈리면 "승인 진행 접수"로 풀어 쓴다.
+- 구분: 추천 수용
+- 결과: [PR #302](https://github.com/tlswltjq/esd-platform/pull/302), 근거 색인 행
+
+<a id="command-record-term"></a>
+## 같은 명령의 재전송에 처음 결과로 답하려고 남기는 것을 "명령 기록"으로 부른다 — 타입은 `*Record`
+- 문제: [결정 split-receipt-term](#split-receipt-term)의 2번 뜻. 운영자·창작자의 명령을 받았다는 사실을 저장해 두고 같은 `requestId`가 다시 오면 그것을 그대로 돌려주는데, 이것을 Order `RefundRetryReceipt`·`RefundApprovalStopReceipt`·`RefundReconsiderationReceipt`·`RefundReviewReceipt`, Payment `ApprovalClosureReceipt`·`RefundClosureReceipt`·`RefundCancellationResumeReceipt`, Studio `ProjectRequestCommand`의 `receipt()`라 불렀다. 스펙 표현은 "명령 영수증"·"최초 영수증"·"판정 영수증"·"창작자 영수증"으로 갈렸고, Studio 스펙은 "명령 = 지시의 내구 영수증"이라 정의해 명령과 영수증이 같은 것을 가리켰다.
+- 선택지: A 명령 기록, 타입 `*Record` / B 명령 결과, 타입 `*Result` / C 접수 확인, 타입 `*Acknowledgment` (추천: A — 실체가 저장해 둔 기록이고, 받은 시각만 담든 판정·종결 내용까지 담든 "기록"은 둘 다 맞다. Payment API에 이미 `ApprovalClosureRecordResponse`가 있다. B의 `Result`는 이 코드에서 업무 결과(`PaymentResult`·`ProjectReviewResult`)에 쓰여 `RefundRetryResult`가 환불의 성패로 읽히고, C는 처리 내용을 담는 타입에 맞지 않는다)
+- 내 의견: "A"
+- 선택: A — 추천 수용. 아래 세부는 구현하며 정했다(AI 해석).
+  - Order·Payment의 일곱 타입은 `*Receipt`를 `*Record`로 바꿨다. 그 타입을 돌려주는 메서드는 `Refund.reviewRecord()`, `RefundReviewRound.decisionRecord()`·`applicationRecord()`, `RefundApprovalStop.stopRecord(...)`, `RefundCancellationHold.resumeRecord()`다.
+  - 운영자 응답 `AdminRefundApprovalStopResponse`의 JSON 필드 `receipt`는 `record`다.
+  - Studio는 표·클래스(`studio_request_command`·`ProjectRequestCommand`)가 이미 "명령"이라 스펙에서 "명령" 또는 "명령 기록"으로 부른다. `RequestProjectWithdrawal.receipt()`·`receipts()`는 `command()`·`commands()`로, 컨트롤러 메서드(OpenAPI operationId)는 `reviewWithdrawalCommand(s)`·`releaseWithdrawalCommand(s)`로 바꿨다. 경로와 응답 본문은 그대로다.
+  - 영어 "receipt"가 "받음·받은 시각"을 뜻하는 곳(환불 신청을 받은 시각의 `lateReceipt`·`requireReceiptTime`, 이벤트 수신을 말하는 테스트 이름)은 바꾸지 않았다. 명령 기록을 가리키는 테스트 이름만 `Record`로 바꿨다.
+  - Payment의 PG 환불 취소 응답(`PgRefundCancellationReceipt`·`cancellationReceipt`·열 `receipt_*`)과 웹훅 수신 기록, Settlement의 `PgReceipt`는 결정 split-receipt-term대로 플랫폼 T41에서 바꾼다.
+- 구분: 추천 수용
+- 결과: [PR #302](https://github.com/tlswltjq/esd-platform/pull/302), 근거 색인 행
+
 ---
 
 ## 검증하며 드러난 것

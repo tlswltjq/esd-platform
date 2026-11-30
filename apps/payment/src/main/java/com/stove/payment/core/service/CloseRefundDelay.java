@@ -10,7 +10,7 @@ import com.stove.payment.core.domain.PgRefundCancellationReceipt;
 import com.stove.payment.core.domain.PgRefundConfirmation;
 import com.stove.payment.core.domain.PgRefundLookupRequest;
 import com.stove.payment.core.domain.RefundClosure;
-import com.stove.payment.core.domain.RefundClosureReceipt;
+import com.stove.payment.core.domain.RefundClosureRecord;
 import com.stove.payment.core.domain.RefundClosureRepository;
 import com.stove.payment.core.domain.RefundClosureRequest;
 import com.stove.payment.core.domain.RefundExecution;
@@ -59,7 +59,7 @@ public class CloseRefundDelay {
         transaction.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
     }
 
-    public RefundClosureReceipt execute(RefundClosureRequest request) {
+    public RefundClosureRecord execute(RefundClosureRequest request) {
         if (request == null) throw new BusinessException(ErrorCode.INVALID_REQUEST);
         if (TransactionSynchronizationManager.isActualTransactionActive()) throw new IllegalStateException("Refund closure inspects the PG without a transaction");
         RefundClosure known = closures.findByRequestId(request.requestId()).orElse(null);
@@ -104,7 +104,7 @@ public class CloseRefundDelay {
                 execution.requireSameRequest(claim.request());
                 // The same command may have committed while this one inspected the PG (an unattributed closure takes no lease).
                 RefundClosure prior = closures.findByRequestId(request.requestId()).orElse(null);
-                if (prior != null) { execution.getLookupSchedule().releaseClosure(token); prior.requireSame(request); return receipt(prior, execution); }
+                if (prior != null) { execution.getLookupSchedule().releaseClosure(token); prior.requireSame(request); return recordOf(prior, execution); }
                 if (!execution.closableAt(at) || closures.findByAttemptId(execution.getAttemptId()).isPresent())
                     throw new BusinessException(PaymentErrorCode.REFUND_NOT_CLOSABLE);
                 // The existing completion path: the first lookup confirmation, or a no-op when the same evidence is already stored.
@@ -115,7 +115,7 @@ public class CloseRefundDelay {
                         completed ? RefundClosure.Outcome.COMPLETED : RefundClosure.Outcome.RECORDED, observedAt, at);
                 closures.saveAndFlush(closure);
                 executions.flush();
-                return receipt(closure, execution);
+                return recordOf(closure, execution);
             });
         } catch (DataIntegrityViolationException collision) {
             release(request, token);
@@ -148,15 +148,15 @@ public class CloseRefundDelay {
         }
     }
 
-    private RefundClosureReceipt replay(RefundClosure known, RefundClosureRequest request) {
+    private RefundClosureRecord replay(RefundClosure known, RefundClosureRequest request) {
         known.requireSame(request);
-        return receipt(known, executions.findByAttemptId(known.getAttemptId()).orElseThrow());
+        return recordOf(known, executions.findByAttemptId(known.getAttemptId()).orElseThrow());
     }
 
-    private static RefundClosureReceipt receipt(RefundClosure closure, RefundExecution execution) {
+    private static RefundClosureRecord recordOf(RefundClosure closure, RefundExecution execution) {
         // Status and confirmation come from the closure record, not the current execution: a late PG success may move the
         // execution to SUCCEEDED, and a replay must still return the first result (R14.1). Identity fields never change.
-        return new RefundClosureReceipt(closure.view(), execution.getRefundId(), execution.getOrderNo(), execution.getPaymentId(),
+        return new RefundClosureRecord(closure.view(), execution.getRefundId(), execution.getOrderNo(), execution.getPaymentId(),
                 closure.getExecutionStatus(), closure.getRefundConfirmedAt(), closure.getRefundConfirmationSource());
     }
 

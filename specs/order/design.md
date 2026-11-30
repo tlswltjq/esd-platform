@@ -33,7 +33,7 @@
 | `expires_at` | 결제 기한(생성 시각 + `stove.order.payment-window`) | 목표 NOT NULL, `CHECK (expires_at > created_at)`, 색인 `ix_purchase_order_expiry(status, expires_at)` (T12, OR-T1) |
 | `request_event_id` | 최초 `OrderPlaced.eventId` | `uk_purchase_order_event` |
 | `payment_id` | Payment 결제 식별자(불투명). 접수 때 연결, 시도 실패로 되돌리면 null, 결과 반영 때 결과 값 | — |
-| `payment_admission_id` | 결과를 반영한 영수증 ID | 목표 FK → `order_payment_admission(admission_id)`, `chk_purchase_order_paid_admission`(`status<>'PAID' OR payment_admission_id IS NOT NULL`, 옛 행이 없어 별도 열 없음 — [결정 187](../../docs/decisions.md#flyway-baseline), T1) |
+| `payment_admission_id` | 결과를 반영한 접수 ID | 목표 FK → `order_payment_admission(admission_id)`, `chk_purchase_order_paid_admission`(`status<>'PAID' OR payment_admission_id IS NOT NULL`, 옛 행이 없어 별도 열 없음 — [결정 187](../../docs/decisions.md#flyway-baseline), T1) |
 | `payment_result_event_id`·`result_occurred_at` | 반영한 결과 이벤트 ID·Payment 사실 시각(값으로만) | `uk_purchase_order_result` |
 | `payment_result_kind` | 결과 종류 | 목표 `CHECK (payment_result_kind IN ('COMPLETED','DECLINED','REVIEW_CLOSED'))`, `CHECK ((status IN ('PAID','FAILED')) = (payment_result_kind IS NOT NULL))`, `status='PAID' ⇔ kind='COMPLETED'` (OR-T2) |
 | `paid_at` | 처음 `PAID`로 바꾼 Order 시계 시각 | 목표 `chk_purchase_order_paid_at CHECK (status<>'PAID' OR paid_at IS NOT NULL)` (MC-O4) |
@@ -41,12 +41,12 @@
 | `failure_reason_code`·`failure_reason` | 실패 사유(표시용 값). 결과 종류 판정에 쓰지 않음 | — |
 | `created_at`·`updated_at` | Order 시계 | NOT NULL |
 
-### `order_payment_admission` — 승인 진행 영수증
+### `order_payment_admission` — 승인 진행 접수
 
 | 열 | 뜻 | 제약 |
 |---|---|---|
 | `admission_id`·`order_no`·`request_event_id`·`payment_id`·`buyer_subject`·`amount`·`currency`·`admitted_at`·`expires_at` | 접수 값(불변) | `uk_order_payment_admission`, `fk_order_payment_admission_order`, `chk_order_payment_admission`(`admitted_at < expires_at`, V24:23) |
-| `status` | 영수증 상태 | 목표 `CHECK (status IN ('OPEN','ATTEMPT_FAILED','RESULT_APPLIED'))`, 주문당 `OPEN` 하나(생성 열 `open_order_no = CASE WHEN status='OPEN' THEN order_no END` + 유일 제약) (MC-O1) |
+| `status` | 접수 상태 | 목표 `CHECK (status IN ('OPEN','ATTEMPT_FAILED','RESULT_APPLIED'))`, 주문당 `OPEN` 하나(생성 열 `open_order_no = CASE WHEN status='OPEN' THEN order_no END` + 유일 제약) (MC-O1) |
 | `failed_supplier_attempt_id`·`failed_at` | 실패 통지 근거(Payment·결제 공급자 값, 비교하지 않음) | 목표 `CHECK ((status='ATTEMPT_FAILED') = (failed_supplier_attempt_id IS NOT NULL AND failed_at IS NOT NULL))` |
 | `closed_at`·`closed_order_status` | 닫은 Order 시각·그때 주문이 된 상태(값) | 목표 `ATTEMPT_FAILED`면 `closed_order_status IN ('PENDING','EXPIRED')`, `RESULT_APPLIED`면 `IN ('PAID','FAILED')`, `OPEN`이면 둘 다 NULL. 지금 `chk_admission_failure_close`(V25:6)는 null 조합으로 열림/닫힘을 만든다 |
 
@@ -101,7 +101,7 @@
 |---|---|---|
 | `review_id`·`refund_id`·`review_no`·`previous_review_id`·`application_request_id`·`correction_request_id` | 회차 식별·출처 | `uk_refund_review_id`·`_no`·`_previous`·`_application`·`uk_review_correction_request` |
 | `decision` | 회차 판정 상태 | 목표 NOT NULL `CHECK (decision IN ('PENDING','APPROVED','REJECTED'))`(지금 null = 미판정) (OR-T10) |
-| `decision_request_id`·판정자·사유·`decided_at` | 판정 영수증 | `uk_refund_review_decision`, `chk_refund_review_decision` |
+| `decision_request_id`·판정자·사유·`decided_at` | 판정 기록 | `uk_refund_review_decision`, `chk_refund_review_decision` |
 | `stop_stage` | 승인 중단 단계 | 목표 `CHECK (stop_stage IS NULL OR stop_stage IN ('RECEIVED','SUSPENSION_OBSERVED','REOPENED'))`, 단계마다 필요한 `stop_*` 열 NOT NULL CHECK. 지금은 `chk_review_stop_*`(V22:32-51)의 null 조합 (OR-T10) |
 | `stop_*` 열(V22) | 중단 명령·정지 관찰·복구 요청·복구 완료·다음 회차 | V22 유일 제약 7개 |
 
@@ -120,7 +120,7 @@
 | `purchase_order.expires_at` | `created_at + INTERVAL 30 MINUTE`(V10 이후 기한 규칙 그대로) | T12 |
 | `purchase_order.paid_at` | `status='PAID'` 행은 `updated_at`(`Order.apply`가 `PAID` 때 쓴 Order 시각. `PAID` 뒤 `purchase_order`를 바꾸는 코드 경로 없음 — 이행 PR에서 다시 확인). 그 밖은 NULL | 결정 173, MC-O4 |
 | `purchase_order.payment_result_kind` | `PAID` → `COMPLETED`, `FAILED`이고 `failure_reason_code='REVIEW_CLOSED'` → `REVIEW_CLOSED`, 그 밖 `FAILED` → `DECLINED` | 결정 174 |
-| `purchase_order.payment_admission_id` | `PAID`·`FAILED` 행: 같은 주문의 가장 최근 영수증이 `closed_at IS NULL`이고 `payment_id`가 같으면 그 `admission_id`. 영수증 없는 옛 결과 행은 없다(기준선 압축, [결정 187](../../docs/decisions.md#flyway-baseline)) | T1 |
+| `purchase_order.payment_admission_id` | `PAID`·`FAILED` 행: 같은 주문의 가장 최근 접수가 `closed_at IS NULL`이고 `payment_id`가 같으면 그 `admission_id`. 접수 없는 옛 결과 행은 없다(기준선 압축, [결정 187](../../docs/decisions.md#flyway-baseline)) | T1 |
 | `order_payment_admission.status` | `closed_at IS NOT NULL` → `ATTEMPT_FAILED`; 주문 `PAYMENT_PROCESSING`인 최신 열린 행 → `OPEN`; 주문 `PAID`·`FAILED`인 최신 열린 행 → `RESULT_APPLIED`(`closed_at`=주문 `updated_at`, `closed_order_status`=주문 상태). 그 밖의 조합은 이행 전 확인 쿼리로 0행을 확인하고, 있으면 이행을 멈추고 조사 | MC-O1 |
 | `order_refund.status` CHECK | 채움 없음(`LATE_CANCELLATION_COMPLETED`는 새 값) | MC-O1·O3 |
 | `order_refund.purchase_refunded_at` | `COMPLETED` 행: 그 환불의 `PurchaseRefunded` Outbox 행 `created_at`(V30 채움 행 포함), 없으면 금융 확인 이벤트의 Inbox `processed_event` 처리 시각, 없으면 `received_at`(실제보다 늦지 않음 — V32와 같은 원칙) | OR-T11 |
@@ -134,47 +134,47 @@
 
 ## 상태 모델
 
-표 기호: `→ X` 허용·다음 상태 X / `=` 무변화(멱등, 같은 영수증·같은 지문 재전달 포함) / `409` HTTP 거절(상태 불변) / `404` 없음 / `✕` 영구 실패(트랜잭션 롤백, 재시도 없이 실패 보관·경보, [P2.6-3](../platform/requirements.md)) / `M-OR-n` [결정 필요]. 모든 쓰기는 주문 행 잠금(`OrderRepository.lockByOrderNo`) 아래에서 판정한다. 이벤트 트리거는 Inbox 최초 전달이고, 이미 처리한 `eventId`는 Inbox가 거른다(표의 `=`와 같음). 시각 비교는 Order 시계끼리만 한다(원칙 ⑥).
+표 기호: `→ X` 허용·다음 상태 X / `=` 무변화(멱등, 같은 명령 기록·같은 지문 재전달 포함) / `409` HTTP 거절(상태 불변) / `404` 없음 / `✕` 영구 실패(트랜잭션 롤백, 재시도 없이 실패 보관·경보, [P2.6-3](../platform/requirements.md)) / `M-OR-n` [결정 필요]. 모든 쓰기는 주문 행 잠금(`OrderRepository.lockByOrderNo`) 아래에서 판정한다. 이벤트 트리거는 Inbox 최초 전달이고, 이미 처리한 `eventId`는 Inbox가 거른다(표의 `=`와 같음). 시각 비교는 Order 시계끼리만 한다(원칙 ⑥).
 
 ### 주문 `Order.status`(`purchase_order`)
 
 | 값 | 뜻 |
 |---|---|
-| `PENDING` | 생성됨. 열린 영수증 없음(처음이거나 시도 실패로 되돌아옴) |
-| `PAYMENT_PROCESSING` | 기한 안에 연 `OPEN` 영수증 하나가 있음, 결과 대기 |
+| `PENDING` | 생성됨. 열린 접수 없음(처음이거나 시도 실패로 되돌아옴) |
+| `PAYMENT_PROCESSING` | 기한 안에 연 `OPEN` 접수 하나가 있음, 결과 대기 |
 | `PAID` | `COMPLETED` 결과 반영(끝) |
 | `FAILED` | `DECLINED`·`REVIEW_CLOSED` 결과 반영(끝) |
-| `EXPIRED` | 열린 영수증 없이 기한 도달(끝) |
+| `EXPIRED` | 열린 접수 없이 기한 도달(끝) |
 
-트리거: O1 `POST /api/v1/orders`(다른 `requestId`) · O2 같은 `requestId` · O3 승인 접수(새 `admissionId`) · O4 승인 접수(같은 `admissionId`·같은 입력) · O5 시도 실패 통지 · O6 만료 스캔 · O7 `OrderPaymentCompleted`(`admissionId`·`paymentId` = 열린 최신 영수증) · O8 그 밖의 `OrderPaymentCompleted`(연결값 일치) · O9 `OrderPaymentFailed` · O10 `OrderPaymentReviewClosed` · O11 이미 기록한 결과(반영·거절·종결)와 같은 재전달 · O12 연결값 불일치 결과·다른 주문이 쓴 결과 `eventId` · O13 환불 명령(접수·재시도 등, 주문은 읽기만) · O14 구매 근거 생성 사실(`PurchaseRecordStored`/`LicenseGranted`).
+트리거: O1 `POST /api/v1/orders`(다른 `requestId`) · O2 같은 `requestId` · O3 승인 접수(새 `admissionId`) · O4 승인 접수(같은 `admissionId`·같은 입력) · O5 시도 실패 통지 · O6 만료 스캔 · O7 `OrderPaymentCompleted`(`admissionId`·`paymentId` = 열린 최신 접수) · O8 그 밖의 `OrderPaymentCompleted`(연결값 일치) · O9 `OrderPaymentFailed` · O10 `OrderPaymentReviewClosed` · O11 이미 기록한 결과(반영·거절·종결)와 같은 재전달 · O12 연결값 불일치 결과·다른 주문이 쓴 결과 `eventId` · O13 환불 명령(접수·재시도 등, 주문은 읽기만) · O14 구매 근거 생성 사실(`PurchaseRecordStored`/`LicenseGranted`).
 
 | 상태 \ 트리거 | O1 | O2 | O3 | O4 | O5 | O6 | O7 | O8 | O9 | O10 | O11 | O12 | O13 | O14 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | (없음) | → `PENDING` + `OrderPlaced` ① | O1로 처리 | 404 | 404 | 404 | = | ✕ | ✕ | ✕ | ✕ | ✕ | ✕ | 404 | ✕ |
-| `PENDING` | = (별도 주문) | = (기존 반환, 다른 입력 409) | → `PAYMENT_PROCESSING` ② / → `EXPIRED` ③ | = (최초 영수증) ④ | = (닫힌 같은 통지) / 409 | → `EXPIRED` + `OrderExpired` ⑤ / = | 해당 없음(열린 영수증 없음 → O8) | = + 거절 `NO_OPEN_ADMISSION` ⑥ | → `FAILED`(`DECLINED`) ⑦ / ✕ | → `FAILED`(`REVIEW_CLOSED`) ⑦ / ✕ | = | ✕ | 409 | ✕ |
-| `PAYMENT_PROCESSING` | = | = | 409 | = (최초 영수증) | → `PENDING` / → `EXPIRED` + `OrderExpired` ⑧ / 409 | = (R3.6) | → `PAID` + `OrderPaid` ⑨ | = + 거절 `ADMISSION_MISMATCH` ⑥ | → `FAILED`(`DECLINED`) ⑩ / ✕ | → `FAILED`(`REVIEW_CLOSED`) ⑩ / ✕ | = | ✕ | 409 | ✕ |
-| `PAID` | = | = | 409 | = (최초 영수증) | = (닫힌 같은 통지) / 409 | = | 해당 없음(영수증 `RESULT_APPLIED` → O8 또는 O11) | = + 거절 `ORDER_CLOSED` ⑥ | ✕ | ✕ | = | ✕ | 허용(주문 불변) | = (지급 근거 저장) ⑪ |
-| `FAILED` | = | = | 409 | = (최초 영수증) | = (닫힌 같은 통지) / 409 | = | 해당 없음(→ O8) | = + 거절 `ORDER_CLOSED` ⑥ | ✕ | ✕ | = | ✕ | 409 | ✕ |
-| `EXPIRED` | = | = | 409 `ORDER_EXPIRED`(새 `OrderExpired` 없음) | = (최초 영수증) | = (닫힌 같은 통지) / 409 | = | 해당 없음(→ O8) | = + 거절 `ORDER_CLOSED` ⑥ | `admissionId` null·첫 → = + 만료 결과 기록(`DECLINED`, [결정 185](../../docs/decisions.md#expired-order-declined)) / 같은 결과 = / ✕ | = + 종결 기록 ⑫ / ✕ | = | ✕ | 409 | ✕ |
+| `PENDING` | = (별도 주문) | = (기존 반환, 다른 입력 409) | → `PAYMENT_PROCESSING` ② / → `EXPIRED` ③ | = (최초 접수) ④ | = (닫힌 같은 통지) / 409 | → `EXPIRED` + `OrderExpired` ⑤ / = | 해당 없음(열린 접수 없음 → O8) | = + 거절 `NO_OPEN_ADMISSION` ⑥ | → `FAILED`(`DECLINED`) ⑦ / ✕ | → `FAILED`(`REVIEW_CLOSED`) ⑦ / ✕ | = | ✕ | 409 | ✕ |
+| `PAYMENT_PROCESSING` | = | = | 409 | = (최초 접수) | → `PENDING` / → `EXPIRED` + `OrderExpired` ⑧ / 409 | = (R3.6) | → `PAID` + `OrderPaid` ⑨ | = + 거절 `ADMISSION_MISMATCH` ⑥ | → `FAILED`(`DECLINED`) ⑩ / ✕ | → `FAILED`(`REVIEW_CLOSED`) ⑩ / ✕ | = | ✕ | 409 | ✕ |
+| `PAID` | = | = | 409 | = (최초 접수) | = (닫힌 같은 통지) / 409 | = | 해당 없음(접수 `RESULT_APPLIED` → O8 또는 O11) | = + 거절 `ORDER_CLOSED` ⑥ | ✕ | ✕ | = | ✕ | 허용(주문 불변) | = (지급 근거 저장) ⑪ |
+| `FAILED` | = | = | 409 | = (최초 접수) | = (닫힌 같은 통지) / 409 | = | 해당 없음(→ O8) | = + 거절 `ORDER_CLOSED` ⑥ | ✕ | ✕ | = | ✕ | 409 | ✕ |
+| `EXPIRED` | = | = | 409 `ORDER_EXPIRED`(새 `OrderExpired` 없음) | = (최초 접수) | = (닫힌 같은 통지) / 409 | = | 해당 없음(→ O8) | = + 거절 `ORDER_CLOSED` ⑥ | `admissionId` null·첫 → = + 만료 결과 기록(`DECLINED`, [결정 185](../../docs/decisions.md#expired-order-declined)) / 같은 결과 = / ✕ | = + 종결 기록 ⑫ / ✕ | = | ✕ | 409 | ✕ |
 
-① 공개·판매·가격·기대 값 검증(R1). ② Order 시계 < `expires_at`, 연결값 일치, 판매 제한 아님 → `OPEN` 영수증. 판매 제한이면 409 `PRODUCT_SALE_RESTRICTED`, 연결값 불일치 409(상태 불변). ③ Order 시계 ≥ `expires_at` → `EXPIRED` + `OrderExpired` 커밋 뒤 409 `ORDER_EXPIRED`. ④ 같은 `admissionId`·다른 내용은 409. ⑤ `expires_at <= now`면 전이, 아니면 `=`. ⑥ 결과 거절 기록 + `OrderPaymentResultRejected` Outbox + Inbox(R4.9, 결정 153). ⑦ `admissionId`가 null일 때만 허용, 값이 있으면 ✕(닫힌 영수증의 결과). ⑧ 열린 최신 영수증·결과 없음일 때 Order 시계 < `expires_at` → `PENDING`, ≥ → `EXPIRED`. 최신 아님·내용 다름 409. `failedAt`은 비교하지 않음. ⑨ 영수증 → `RESULT_APPLIED`, `payment_admission_id`·`paid_at`·결과 식별 저장. ⑩ `admissionId`·`paymentId` = 열린 최신 영수증일 때 허용(영수증 `RESULT_APPLIED`), 다르면 ✕. ⑪ 주문 연결·`paymentId`·상품 일치, 주문의 첫 근거, `eventId`·`licenseId`를 다른 주문이 쓰지 않음. 기다리던 환불이 있으면 환불 표 E1. ⑫ 첫 종결이면 종결 기록 + Inbox, 같은 종결 재전달 `=`, 같은 주문의 다른 종결 ✕(R4.8).
+① 공개·판매·가격·기대 값 검증(R1). ② Order 시계 < `expires_at`, 연결값 일치, 판매 제한 아님 → `OPEN` 접수. 판매 제한이면 409 `PRODUCT_SALE_RESTRICTED`, 연결값 불일치 409(상태 불변). ③ Order 시계 ≥ `expires_at` → `EXPIRED` + `OrderExpired` 커밋 뒤 409 `ORDER_EXPIRED`. ④ 같은 `admissionId`·다른 내용은 409. ⑤ `expires_at <= now`면 전이, 아니면 `=`. ⑥ 결과 거절 기록 + `OrderPaymentResultRejected` Outbox + Inbox(R4.9, 결정 153). ⑦ `admissionId`가 null일 때만 허용, 값이 있으면 ✕(닫힌 접수의 결과). ⑧ 열린 최신 접수·결과 없음일 때 Order 시계 < `expires_at` → `PENDING`, ≥ → `EXPIRED`. 최신 아님·내용 다름 409. `failedAt`은 비교하지 않음. ⑨ 접수 → `RESULT_APPLIED`, `payment_admission_id`·`paid_at`·결과 식별 저장. ⑩ `admissionId`·`paymentId` = 열린 최신 접수일 때 허용(접수 `RESULT_APPLIED`), 다르면 ✕. ⑪ 주문 연결·`paymentId`·상품 일치, 주문의 첫 근거, `eventId`·`licenseId`를 다른 주문이 쓰지 않음. 기다리던 환불이 있으면 환불 표 E1. ⑫ 첫 종결이면 종결 기록 + Inbox, 같은 종결 재전달 `=`, 같은 주문의 다른 종결 ✕(R4.8).
 
-### 승인 진행 영수증 `OrderPaymentAdmission.status`(`order_payment_admission`)
+### 승인 진행 접수 `OrderPaymentAdmission.status`(`order_payment_admission`)
 
 | 값 | 뜻 |
 |---|---|
 | `OPEN` | 기한 안에 연 승인 진행. 주문 `PAYMENT_PROCESSING`과 1:1 |
 | `ATTEMPT_FAILED` | 검증된 시도 실패 통지로 닫힘(그때 주문이 `PENDING`/`EXPIRED`가 됨) |
-| `RESULT_APPLIED` | 이 영수증의 결과가 주문에 반영됨(주문 `PAID`/`FAILED`) |
+| `RESULT_APPLIED` | 이 접수의 결과가 주문에 반영됨(주문 `PAID`/`FAILED`) |
 
-트리거: A1 승인 접수 성공 · A2 같은 `admissionId` 재전송 · A3 이 영수증의 시도 실패 통지 · A4 이 영수증 `admissionId`의 결과(O7·O9·O10) · A5 다른 `admissionId`의 결과·거절 · A6 만료 스캔.
+트리거: A1 승인 접수 성공 · A2 같은 `admissionId` 재전송 · A3 이 접수의 시도 실패 통지 · A4 이 접수 `admissionId`의 결과(O7·O9·O10) · A5 다른 `admissionId`의 결과·거절 · A6 만료 스캔.
 
 | 상태 \ 트리거 | A1 | A2 | A3 | A4 | A5 | A6 |
 |---|---|---|---|---|---|---|
 | (없음) | → `OPEN`(주문 표 ②) | A1로 처리 | 404 | 주문 표 O8(거절 `ADMISSION_MISMATCH`)·O9/O10 ✕ | = | = |
-| `OPEN` | 해당 없음(주문 `PAYMENT_PROCESSING`이라 새 접수 409) | = (최초 영수증, 다른 내용 409) | → `ATTEMPT_FAILED`(주문 표 ⑧) | → `RESULT_APPLIED` | = (주문은 거절 기록) | = |
-| `ATTEMPT_FAILED` | 해당 없음(다른 영수증의 일) | = (최초 영수증) | = (같은 통지) / 409(다른 근거) | 성공: = + 주문 거절 `NO_OPEN_ADMISSION` / 실패·종결: ✕ | = | = |
-| `RESULT_APPLIED` | 해당 없음 | = (최초 영수증) | 409 | 같은 결과 = / 다른 결과: 주문 표 O8·O9·O10 | = | = |
+| `OPEN` | 해당 없음(주문 `PAYMENT_PROCESSING`이라 새 접수 409) | = (최초 접수, 다른 내용 409) | → `ATTEMPT_FAILED`(주문 표 ⑧) | → `RESULT_APPLIED` | = (주문은 거절 기록) | = |
+| `ATTEMPT_FAILED` | 해당 없음(다른 접수의 일) | = (최초 접수) | = (같은 통지) / 409(다른 근거) | 성공: = + 주문 거절 `NO_OPEN_ADMISSION` / 실패·종결: ✕ | = | = |
+| `RESULT_APPLIED` | 해당 없음 | = (최초 접수) | 409 | 같은 결과 = / 다른 결과: 주문 표 O8·O9·O10 | = | = |
 
 ### 환불 `Refund.status`(`order_refund`)
 
@@ -265,7 +265,7 @@
 | `stop_stage` \ 트리거 | H5 | 같은 중단 명령 재전송 | E2(중단된 정지 요청) | E3(정정 완료) |
 |---|---|---|---|---|
 | (없음) | 정지 요청 없음 → `REOPENED`(같은 트랜잭션에서 정정 회차 생성) / 정지 요청 있음 → `RECEIVED` | H5로 처리 | ✕ | ✕ |
-| `RECEIVED` | 409(다른 명령) | = (최초 영수증) | 정지 요청 ID 일치 → `SUSPENSION_OBSERVED`(+ `LicenseApprovalCorrectionRequested`) / ✕ | ✕ |
+| `RECEIVED` | 409(다른 명령) | = (최초 기록) | 정지 요청 ID 일치 → `SUSPENSION_OBSERVED`(+ `LicenseApprovalCorrectionRequested`) / ✕ | ✕ |
 | `SUSPENSION_OBSERVED` | 409 | = | 재전달 = / ✕ | 중단·복구 요청·정지·`licenseId` 일치 → `REOPENED`(정정 회차 생성) / ✕ |
 | `REOPENED` | 409 | = | 재전달 = / ✕ | 재전달 = / ✕ |
 
@@ -354,8 +354,8 @@
 | OI2 | `(buyer, requestId)`당 주문 하나, 같은 ID 다른 입력 거절 | `uk_purchase_order_request`, `Order.requireSameRequest` | `OrderTest#sameRequestMustKeepCodeVersionAndAmount`, `OrderIntegrationTest` |
 | OI3 | 상태 열은 enum 값만 | 목표 CHECK 5개(MC-O1·O2·OR-T10) | 없음 → MC-O1(이행 테스트) |
 | OI4 | 기한 판정은 저장한 `expires_at`과 Order 시계, 기한 안 `PAYMENT_PROCESSING`은 시간으로 끝나지 않음 | `Order.beginPaymentProcessing`·`expire`·`releaseFailedPaymentProcessing`, `CloseExpiredOrders` | `OrderPaymentLifecycleTest#theDeadlineItselfRejectsAdmissionAndExpiresTheOrder`, `#anAdmittedPaymentCanCompleteAfterTheDeadlineWithoutBeingExpired`; 저장 열 기준은 없음 → OR-T1 |
-| OI5 | 주문당 `OPEN` 영수증 ≤ 1, `OPEN` ⇔ 주문 `PAYMENT_PROCESSING` | 목표 생성 열 유일 제약 + `OrderPaymentAdmission` 전이 | 없음 → MC-O1 |
-| OI6 | `PAID` ⇒ `payment_admission_id`가 그 주문의 `RESULT_APPLIED` 영수증(플랫폼 I12의 Order 쪽) | 목표 FK + CHECK, `Order.apply` 영수증 대조 | 없음 → T1 재현 (1)~(4) |
+| OI5 | 주문당 `OPEN` 접수 ≤ 1, `OPEN` ⇔ 주문 `PAYMENT_PROCESSING` | 목표 생성 열 유일 제약 + `OrderPaymentAdmission` 전이 | 없음 → MC-O1 |
+| OI6 | `PAID` ⇒ `payment_admission_id`가 그 주문의 `RESULT_APPLIED` 접수(플랫폼 I12의 Order 쪽) | 목표 FK + CHECK, `Order.apply` 접수 대조 | 없음 → T1 재현 (1)~(4) |
 | OI7 | 결과 `eventId`는 반영·거절·종결 세 표 중 한 곳·한 주문에만 | 표별 유일 제약 + `ApplyPaymentResult.execute` 교차 조회 | `ReviewClosureAfterExpiryKafkaIntegrationTest`(종결 표 부분); 거절 표 없음 → OR-T3 |
 | OI8 | `OrderPaid`는 처음 `PAID` 트랜잭션에서만, `OrderPaymentResultRejected`는 거절 결과당 하나 | `ApplyPaymentResult.execute`, 목표 `rejected_result_event_id` 유일 | `OrderTest#finalResultIsImmutableAndRepeatedDeliveryDoesNotChangeTimestamp`; 거절 없음 → OR-T3 |
 | OI9 | 결과 종류는 이벤트 타입에서만 정한다 | 목표 `payment_result_kind` CHECK, `PaymentResultMapper` | 없음 → OR-T2 |

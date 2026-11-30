@@ -30,7 +30,7 @@ class ProjectRequestCommandTest {
     }
 
     @Test
-    void optionalReasonAndAWithdrawalReceiptAreStableAcrossRetries() {
+    void optionalReasonAndAWithdrawalRecordAreStableAcrossRetries() {
         assertThat(new WithdrawalCommand("key", "  ").reason()).isNull();
         ProjectRequestCommand command = command();
         ProjectWithdrawalResult result = result("WITHDRAWN", null);

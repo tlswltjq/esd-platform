@@ -1022,7 +1022,7 @@
     },
     "/api/v1/studio/projects/{id}/release-requests/{targetId}/withdrawals" : {
       "get" : {
-        "operationId" : "releaseReceipts",
+        "operationId" : "releaseWithdrawalCommands",
         "parameters" : [ {
           "in" : "path",
           "name" : "id",
@@ -1118,7 +1118,7 @@
     },
     "/api/v1/studio/projects/{id}/release-requests/{targetId}/withdrawals/{withdrawalId}" : {
       "get" : {
-        "operationId" : "releaseReceipt",
+        "operationId" : "releaseWithdrawalCommand",
         "parameters" : [ {
           "in" : "path",
           "name" : "id",
@@ -1241,7 +1241,7 @@
     },
     "/api/v1/studio/projects/{id}/review-requests/{targetId}/withdrawals" : {
       "get" : {
-        "operationId" : "reviewReceipts",
+        "operationId" : "reviewWithdrawalCommands",
         "parameters" : [ {
           "in" : "path",
           "name" : "id",
@@ -1337,7 +1337,7 @@
     },
     "/api/v1/studio/projects/{id}/review-requests/{targetId}/withdrawals/{withdrawalId}" : {
       "get" : {
-        "operationId" : "reviewReceipt",
+        "operationId" : "reviewWithdrawalCommand",
         "parameters" : [ {
           "in" : "path",
           "name" : "id",

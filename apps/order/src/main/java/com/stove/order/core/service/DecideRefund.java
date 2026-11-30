@@ -12,7 +12,7 @@ import com.stove.order.core.domain.Refund;
 import com.stove.order.core.domain.RefundRepository;
 import com.stove.order.core.domain.RefundReviewDecision;
 import com.stove.order.core.domain.RefundReviewRequest;
-import com.stove.order.core.domain.RefundReviewReceipt;
+import com.stove.order.core.domain.RefundReviewRecord;
 import com.stove.order.core.domain.RefundStatus;
 import com.stove.order.core.domain.RefundReviewRound;
 import com.stove.order.core.domain.RefundReviewRoundRepository;
@@ -32,7 +32,7 @@ public class DecideRefund {
     private final Clock clock;
     private final RefundReviewRoundRepository rounds;
 
-    public RefundReviewReceipt execute(RefundReviewRequest input) {
+    public RefundReviewRecord execute(RefundReviewRequest input) {
         if (input == null) throw new BusinessException(ErrorCode.INVALID_REQUEST);
         // Read only a scalar before locking: a managed Refund loaded earlier could be stale after waiting.
         String orderNo = refunds.findOrderNoByRefundId(input.refundId()).orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
@@ -58,6 +58,6 @@ public class DecideRefund {
         } catch (DataIntegrityViolationException collision) {
             throw new BusinessException(ErrorCode.CONFLICT, "이미 사용한 판정 명령과 충돌합니다.");
         }
-        return refund.reviewReceipt();
+        return refund.reviewRecord();
     }
 }

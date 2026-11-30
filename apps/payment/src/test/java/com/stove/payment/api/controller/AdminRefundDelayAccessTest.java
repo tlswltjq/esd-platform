@@ -74,7 +74,7 @@ class AdminRefundDelayAccessTest {
             mvc.perform(get(ROOT + "?kind=" + kind).header(HttpHeaders.AUTHORIZATION, "Bearer ADMIN")).andExpect(status().isBadRequest());
     }
 
-    @Test void recordingTakesTheOperatorFromJwtAndReturnsAnAuditReceipt() throws Exception {
+    @Test void recordingTakesTheOperatorFromJwtAndReturnsAnAuditRecord() throws Exception {
         Instant since = Instant.parse("2026-10-29T01:00:00Z");
         when(record.execute(any(RefundInvestigationRequest.class))).thenReturn(new RefundInvestigationView(COMMAND, ATTEMPT, "usr_operator", "확인 내용", since.plusSeconds(10), since));
         mvc.perform(post(ROOT + "/" + ATTEMPT + "/investigations").header(HttpHeaders.AUTHORIZATION, "Bearer ADMIN").contentType(MediaType.APPLICATION_JSON)

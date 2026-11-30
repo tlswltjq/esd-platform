@@ -51,8 +51,8 @@ public class AdminRefundCancellationController {
             description = "ADMIN sub·확인 사유를 기록하고 기존 시도의 송신을 다시 예약합니다. 200은 지시 저장이며 PG 환불 완료가 아닙니다. 같은 requestId·시도·중단·판정자·사유의 재전송은 최초 영수증을 반환합니다. 다른 내용은 409입니다. 원래 PG 키·본문·최초 준비 시각·3시간 기한을 유지하며, 새 중단은 별도 지시가 필요합니다.")
     public ResponseEntity<ApiResponse<RefundCancellationResumeResponse>> resume(@CurrentSubject String operator,
             @PathVariable String holdId, @RequestBody RefundCancellationResumeBody body) {
-        RefundCancellationResumeResponse receipt = RefundCancellationResumeResponse.from(resume.execute(body.toInput(holdId, operator)));
+        RefundCancellationResumeResponse record = RefundCancellationResumeResponse.from(resume.execute(body.toInput(holdId, operator)));
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .location(URI.create("/api/v1/admin/refund-cancellation-holds/" + receipt.holdId())).body(ApiResponse.ok(receipt));
+                .location(URI.create("/api/v1/admin/refund-cancellation-holds/" + record.holdId())).body(ApiResponse.ok(record));
     }
 }

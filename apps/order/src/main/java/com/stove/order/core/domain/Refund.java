@@ -150,8 +150,8 @@ public class Refund {
         };
     }
 
-    public RefundReviewReceipt reviewReceipt() {
-        return reviewRequestId == null ? null : new RefundReviewReceipt(reviewRequestId, refundId, reviewOperatorSubject,
+    public RefundReviewRecord reviewRecord() {
+        return reviewRequestId == null ? null : new RefundReviewRecord(reviewRequestId, refundId, reviewOperatorSubject,
                 reviewDecision, reviewReason, reviewedAt);
     }
 

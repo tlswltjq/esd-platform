@@ -31,8 +31,8 @@ public class AdminApprovalClosureController {
                     + "PAID·진행 중·근거 불일치·조회 장애는 409입니다. PG 취소·승인을 실행하지 않습니다.")
     public ResponseEntity<ApiResponse<ApprovalClosureResponse>> close(@CurrentSubject String operator,
             @PathVariable String approvalId, @RequestBody ApprovalClosureBody body) {
-        ApprovalClosureResponse receipt = ApprovalClosureResponse.from(close.execute(body.toInput(approvalId, operator)));
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).location(URI.create("/api/v1/admin/approval-reviews/" + receipt.approvalId()))
-                .body(ApiResponse.ok(receipt));
+        ApprovalClosureResponse record = ApprovalClosureResponse.from(close.execute(body.toInput(approvalId, operator)));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).location(URI.create("/api/v1/admin/approval-reviews/" + record.approvalId()))
+                .body(ApiResponse.ok(record));
     }
 }

@@ -19,8 +19,8 @@ public record RefundCancellationHoldSummary(String holdId, String attemptId, Str
                 hold.getResumeRequestId(), hold.getResumedAt(), hold.getOperatorSubject(), hold.getResumeNote());
     }
 
-    public RefundCancellationResumeReceipt receipt() {
-        return resumeRequestId == null ? null : new RefundCancellationResumeReceipt(resumeRequestId, attemptId, holdId, resumedAt);
+    public RefundCancellationResumeRecord resumeRecord() {
+        return resumeRequestId == null ? null : new RefundCancellationResumeRecord(resumeRequestId, attemptId, holdId, resumedAt);
     }
 
     private static String preview(String type) {

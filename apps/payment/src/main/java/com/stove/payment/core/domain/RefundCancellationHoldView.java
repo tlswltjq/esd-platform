@@ -7,5 +7,5 @@ public record RefundCancellationHoldView(String holdId, String attemptId, String
         String paymentId, long amount, String currency, String reason, Integer rejectionStatus, String rejectionType,
         String rejectionTypePreview, Integer rejectionTypeLength, Instant observedAt, boolean activated,
         boolean current, boolean resumable, Instant firstPreparedAt, Instant resumeDeadlineAt,
-        RefundExecutionStatus executionStatus, Instant refundConfirmedAt, RefundCancellationResumeReceipt resume,
+        RefundExecutionStatus executionStatus, Instant refundConfirmedAt, RefundCancellationResumeRecord resume,
         String operatorSubject, String note) { }

@@ -39,11 +39,11 @@ class WithdrawalFlowTest {
         long first = submit(path + "/review-requests", original, creator);
         String cancelPath = path + "/review-requests/" + first + "/withdrawals";
         Map<String, Object> cancel = Map.of("requestId", "withdraw-first");
-        long receipt = submit(cancelPath, cancel, creator);
-        resolved(cancelPath, receipt, creator);
-        assertThat(Stove.gateway.get(cancelPath + "/" + receipt, other.headers()).status()).isEqualTo(403);
+        long commandId = submit(cancelPath, cancel, creator);
+        resolved(cancelPath, commandId, creator);
+        assertThat(Stove.gateway.get(cancelPath + "/" + commandId, other.headers()).status()).isEqualTo(403);
         assertThat(Stove.gateway.get(cancelPath).status()).isEqualTo(401);
-        assertThat(submit(cancelPath, cancel, creator)).isEqualTo(receipt);
+        assertThat(submit(cancelPath, cancel, creator)).isEqualTo(commandId);
         assertThat(submit(path + "/review-requests", original, creator)).isEqualTo(first);
         ReviewJourney.waitForResult(project, first, creator, "WITHDRAWN");
         assertThat(Stove.gateway.get(ReviewJourney.reviewPath(first), reviewer.headers()).data().path("status").asText())
@@ -60,8 +60,8 @@ class WithdrawalFlowTest {
         assertThat(Stove.gateway.post(path + "/review-requests", ReviewJourney.submission(path, creator.headers()), creator.headers()).status())
                 .isEqualTo(409);
         String secondCancel = path + "/review-requests/" + second + "/withdrawals";
-        long secondReceipt = submit(secondCancel, Map.of("requestId", "withdraw-second", "reason", "Description corrected"), creator);
-        resolved(secondCancel, secondReceipt, creator);
+        long secondCommandId = submit(secondCancel, Map.of("requestId", "withdraw-second", "reason", "Description corrected"), creator);
+        resolved(secondCancel, secondCommandId, creator);
         long approved = ReviewJourney.request(project, creator, reviewer);
         assertThat(Stove.gateway.post(ReviewJourney.reviewPath(approved) + "/approve", null, reviewer.headers()).status()).isEqualTo(200);
         ReviewJourney.waitForResult(project, approved, creator, "APPROVED");
@@ -73,8 +73,8 @@ class WithdrawalFlowTest {
         assertThat(Stove.gateway.get(JOBS + firstRelease, creator.headers()).status()).isEqualTo(403);
         assertThat(Stove.gateway.get(JOBS + firstRelease).status()).isEqualTo(401);
         String releaseCancel = path + "/release-requests/" + firstRelease + "/withdrawals";
-        long releaseReceipt = submit(releaseCancel, Map.of("requestId", "withdraw-release"), creator);
-        resolved(releaseCancel, releaseReceipt, creator);
+        long releaseCommandId = submit(releaseCancel, Map.of("requestId", "withdraw-release"), creator);
+        resolved(releaseCancel, releaseCommandId, creator);
         assertThat(submit(path + "/release-requests", firstIntent, creator)).isEqualTo(firstRelease);
         assertThat(Stove.gateway.get("/api/v1/products/by-code/" + code).status()).isEqualTo(404);
         long nextRelease = submit(path + "/release-requests", ReviewJourney.submission(path, creator.headers()), creator);
@@ -124,9 +124,9 @@ class WithdrawalFlowTest {
         return response.data().path("id").asLong();
     }
 
-    private void resolved(String path, long receipt, ReviewJourney.Account creator) {
+    private void resolved(String path, long commandId, ReviewJourney.Account creator) {
         Awaitility.await().atMost(Duration.ofSeconds(30)).untilAsserted(() -> {
-            E2eClient.Response response = Stove.gateway.get(path + "/" + receipt, creator.headers());
+            E2eClient.Response response = Stove.gateway.get(path + "/" + commandId, creator.headers());
             assertThat(response.status()).isEqualTo(200);
             assertThat(response.data().path("state").asText()).isEqualTo("WITHDRAWN");
             assertThat(response.data().path("finalizedAt").isTextual()).isTrue();

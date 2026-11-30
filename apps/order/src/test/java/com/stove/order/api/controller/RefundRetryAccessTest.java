@@ -13,7 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.stove.common.security.CommonSecurityAutoConfiguration;
 import com.stove.common.web.GlobalExceptionHandler;
 import com.stove.order.config.SecurityConfig;
-import com.stove.order.core.domain.RefundRetryReceipt;
+import com.stove.order.core.domain.RefundRetryRecord;
 import com.stove.order.core.domain.RefundRetryRequest;
 import com.stove.order.core.service.ReadRefund;
 import com.stove.order.core.service.RequestRefund;
@@ -58,8 +58,8 @@ class RefundRetryAccessTest {
         });
     }
 
-    @Test void explicitRetryUsesJwtSubjectAndReturnsOnlyTheStableCustomerReceipt() throws Exception {
-        when(retry.execute(any(RefundRetryRequest.class))).thenReturn(new RefundRetryReceipt(REFUND, ATTEMPT,
+    @Test void explicitRetryUsesJwtSubjectAndReturnsOnlyTheStableCustomerRecord() throws Exception {
+        when(retry.execute(any(RefundRetryRequest.class))).thenReturn(new RefundRetryRecord(REFUND, ATTEMPT,
                 "internal-suspension-event", Instant.parse("2026-10-28T04:00:00Z")));
         mvc.perform(post(PATH + "/retries").header(HttpHeaders.AUTHORIZATION, "Bearer MEMBER")
                         .contentType(MediaType.APPLICATION_JSON).content("{\"previousAttemptId\":\"" + ATTEMPT + "\",\"buyerSubject\":\"forged\"}"))
