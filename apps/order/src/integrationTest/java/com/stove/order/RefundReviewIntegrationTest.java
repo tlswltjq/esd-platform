@@ -124,7 +124,7 @@ class RefundReviewIntegrationTest extends OrderIntegrationTestBase {
         assertThat(get.data().has("requestId")).isFalse(); assertThat(count("order_refund")).isEqualTo(1);
     }
 
-    @Test void manualApprovalFlowsThroughConfirmedSuspensionAndPaymentWhileKeepingTheFirstReceipt() {
+    @Test void manualApprovalFlowsThroughConfirmedSuspensionAndPaymentWhileKeepingTheFirstRecord() {
         Order paid = saved(); LicenseGrant granted = grantInput(paid); applyGrant.execute(granted);
         Refund pending = pending(paid); Map<String, Object> command = command("APPROVED");
         Response first = decision(pending, command, "admin"); Refund approved = current(pending);
@@ -184,11 +184,11 @@ class RefundReviewIntegrationTest extends OrderIntegrationTestBase {
         Order paid = saved(); grant(paid); Refund pending = pending(paid);
         jdbc.update("UPDATE order_license_grant SET buyer_subject='another' WHERE order_no=?", paid.getOrderNo());
         assertThat(decision(pending, command("APPROVED"), "admin").status()).isEqualTo(409);
-        assertThat(current(pending).reviewReceipt()).isNull(); assertThat(current(pending).getStatus()).isEqualTo(RefundStatus.PENDING_REVIEW);
+        assertThat(current(pending).reviewRecord()).isNull(); assertThat(current(pending).getStatus()).isEqualTo(RefundStatus.PENDING_REVIEW);
         assertThat(count("outbox_event")).isZero();
     }
 
-    @Test void exactReplayReturnsTheImmutableReceiptAfterWorkflowAdvances() {
+    @Test void exactReplayReturnsTheImmutableRecordAfterWorkflowAdvances() {
         Order paid = saved(); Refund pending = pending(paid); Map<String, Object> command = command("APPROVED");
         Response first = decision(pending, command, "admin"); grant(paid);
         when(clock.instant()).thenReturn(BASE.plusSeconds(60));
@@ -210,7 +210,7 @@ class RefundReviewIntegrationTest extends OrderIntegrationTestBase {
         Refund first = pending(saved()); Refund second = pending(saved()); Map<String, Object> command = command("REJECTED");
         assertThat(decision(first, command, "admin").status()).isEqualTo(200);
         assertThat(decision(second, command, "admin").status()).isEqualTo(409);
-        assertThat(current(second).getStatus()).isEqualTo(RefundStatus.PENDING_REVIEW); assertThat(current(second).reviewReceipt()).isNull();
+        assertThat(current(second).getStatus()).isEqualTo(RefundStatus.PENDING_REVIEW); assertThat(current(second).reviewRecord()).isNull();
     }
 
     @Test void onlyValidAdministratorJwtCanListReadAndDecide() {
@@ -226,7 +226,7 @@ class RefundReviewIntegrationTest extends OrderIntegrationTestBase {
             assertThat(send("GET", ADMIN, null, bearer).status()).isEqualTo(401);
             assertThat(send("POST", decisionPath(pending), command("APPROVED"), bearer).status()).isEqualTo(401);
         }
-        assertThat(current(pending).reviewReceipt()).isNull(); assertThat(count("outbox_event")).isZero();
+        assertThat(current(pending).reviewRecord()).isNull(); assertThat(count("outbox_event")).isZero();
         assertThat(http("POST", ADMIN + "/anything", command("APPROVED"), "admin", "ADMIN").status()).isEqualTo(403);
     }
 
@@ -255,7 +255,7 @@ class RefundReviewIntegrationTest extends OrderIntegrationTestBase {
             assertThat(http("GET", ADMIN + query, null, "admin", "ADMIN").status()).isEqualTo(400);
         assertThat(http("GET", ADMIN + "/" + id(), null, "admin", "ADMIN").status()).isEqualTo(404);
         assertThat(http("POST", ADMIN + "/" + id() + "/decision", command("APPROVED"), "admin", "ADMIN").status()).isEqualTo(404);
-        assertThat(current(pending).reviewReceipt()).isNull(); assertThat(count("outbox_event")).isZero();
+        assertThat(current(pending).reviewRecord()).isNull(); assertThat(count("outbox_event")).isZero();
     }
 
     @Test void automaticProcessingCannotBeOverriddenByAnAdministrator() {
@@ -271,11 +271,11 @@ class RefundReviewIntegrationTest extends OrderIntegrationTestBase {
         List<Response> replies = race(() -> decision(pending, command("APPROVED"), "admin-one"),
                 () -> decision(pending, command("REJECTED"), "admin-two"));
         assertThat(replies.stream().map(Response::status)).containsExactlyInAnyOrder(200, 409);
-        Refund stored = current(pending); assertThat(stored.reviewReceipt()).isNotNull();
+        Refund stored = current(pending); assertThat(stored.reviewRecord()).isNotNull();
         assertThat(count("outbox_event")).isEqualTo(stored.getStatus() == RefundStatus.REJECTED ? 0 : 1);
     }
 
-    @Test void simultaneousExactReplaysReturnTheSameReceiptAndOnlyOneEvent() throws Exception {
+    @Test void simultaneousExactReplaysReturnTheSameRecordAndOnlyOneEvent() throws Exception {
         Order paid = saved(); grant(paid); Refund pending = pending(paid); Map<String, Object> command = command("APPROVED");
         List<Response> replies = race(() -> decision(pending, command, "admin"), () -> decision(pending, command, "admin"));
         assertThat(replies.stream().map(Response::status)).containsOnly(200); assertThat(replies.get(0).data()).isEqualTo(replies.get(1).data());
@@ -305,7 +305,7 @@ class RefundReviewIntegrationTest extends OrderIntegrationTestBase {
             call.callRealMethod(); throw new IllegalStateException("after actual suspension insert");
         }).when(outbox).record(anyString(), anyString(), any(DomainEvent.class)));
         assertThat(decision(pending, command, "admin").status()).isEqualTo(500);
-        assertThat(current(pending).reviewReceipt()).isNull(); assertThat(current(pending).getStatus()).isEqualTo(RefundStatus.PENDING_REVIEW);
+        assertThat(current(pending).reviewRecord()).isNull(); assertThat(current(pending).getStatus()).isEqualTo(RefundStatus.PENDING_REVIEW);
         assertThat(count("outbox_event")).isZero(); reset(outbox);
         assertThat(decision(pending, command, "admin").status()).isEqualTo(200); assertThat(count("outbox_event")).isEqualTo(1);
     }

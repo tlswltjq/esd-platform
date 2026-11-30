@@ -42,34 +42,34 @@ public class ProjectWithdrawalController {
     }
 
     @GetMapping("/review-requests/{targetId}/withdrawals/{withdrawalId}")
-    public ResponseEntity<ApiResponse<ProjectRequestCommand>> reviewReceipt(
+    public ResponseEntity<ApiResponse<ProjectRequestCommand>> reviewWithdrawalCommand(
             @PathVariable Long id, @PathVariable Long targetId, @PathVariable Long withdrawalId,
             @CurrentSubject String subject) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ApiResponse.ok(
-                withdraw.receipt(id, targetId, withdrawalId, subject, ProjectRequestKind.WITHDRAW_REVIEW)));
+                withdraw.command(id, targetId, withdrawalId, subject, ProjectRequestKind.WITHDRAW_REVIEW)));
     }
 
     @GetMapping("/review-requests/{targetId}/withdrawals")
-    public ResponseEntity<ApiResponse<List<ProjectRequestCommand>>> reviewReceipts(
+    public ResponseEntity<ApiResponse<List<ProjectRequestCommand>>> reviewWithdrawalCommands(
             @PathVariable Long id, @PathVariable Long targetId, @CurrentSubject String subject,
             @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ApiResponse.ok(
-                withdraw.receipts(id, targetId, subject, ProjectRequestKind.WITHDRAW_REVIEW, page, size)));
+                withdraw.commands(id, targetId, subject, ProjectRequestKind.WITHDRAW_REVIEW, page, size)));
     }
 
     @GetMapping("/release-requests/{targetId}/withdrawals")
-    public ResponseEntity<ApiResponse<List<ProjectRequestCommand>>> releaseReceipts(
+    public ResponseEntity<ApiResponse<List<ProjectRequestCommand>>> releaseWithdrawalCommands(
             @PathVariable Long id, @PathVariable Long targetId, @CurrentSubject String subject,
             @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ApiResponse.ok(
-                withdraw.receipts(id, targetId, subject, ProjectRequestKind.WITHDRAW_RELEASE, page, size)));
+                withdraw.commands(id, targetId, subject, ProjectRequestKind.WITHDRAW_RELEASE, page, size)));
     }
 
     @GetMapping("/release-requests/{targetId}/withdrawals/{withdrawalId}")
-    public ResponseEntity<ApiResponse<ProjectRequestCommand>> releaseReceipt(
+    public ResponseEntity<ApiResponse<ProjectRequestCommand>> releaseWithdrawalCommand(
             @PathVariable Long id, @PathVariable Long targetId, @PathVariable Long withdrawalId,
             @CurrentSubject String subject) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ApiResponse.ok(
-                withdraw.receipt(id, targetId, withdrawalId, subject, ProjectRequestKind.WITHDRAW_RELEASE)));
+                withdraw.command(id, targetId, withdrawalId, subject, ProjectRequestKind.WITHDRAW_RELEASE)));
     }
 }

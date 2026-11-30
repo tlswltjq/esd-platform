@@ -383,10 +383,10 @@ class G4OperationsFlowTest {
 
     private static void withdraw(long project, String kind, long request, Account creator) {
         String path = ReviewJourney.path(project) + "/" + kind + "-requests/" + request + "/withdrawals";
-        E2eClient.Response receipt = Stove.gateway.post(path, Map.of("requestId", UUID.randomUUID().toString(), "reason", "G4 verification"), creator.headers());
-        assertThat(receipt.status()).isEqualTo(202);
+        E2eClient.Response accepted = Stove.gateway.post(path, Map.of("requestId", UUID.randomUUID().toString(), "reason", "G4 verification"), creator.headers());
+        assertThat(accepted.status()).isEqualTo(202);
         Awaitility.await().atMost(Duration.ofSeconds(30)).untilAsserted(() ->
-                assertThat(Stove.gateway.get(path + "/" + receipt.data().path("id").asLong(), creator.headers()).data().path("state").asText()).isEqualTo("WITHDRAWN"));
+                assertThat(Stove.gateway.get(path + "/" + accepted.data().path("id").asLong(), creator.headers()).data().path("state").asText()).isEqualTo("WITHDRAWN"));
     }
 
     private static void queued(long request) throws Exception {

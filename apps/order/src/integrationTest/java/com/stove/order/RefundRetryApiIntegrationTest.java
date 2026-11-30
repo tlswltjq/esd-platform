@@ -97,7 +97,7 @@ class RefundRetryApiIntegrationTest extends OrderIntegrationTestBase {
         assertThat(read.path("retryableAttemptId").asText()).isEqualTo(fixture.previous().getAttemptId());
         assertThat(read.path("receivedAt").asText()).isEqualTo(BASE.toString());
         Response first = retry(fixture); Response duplicate = retry(fixture);
-        assertReceipt(first, fixture); assertThat(duplicate.data()).isEqualTo(first.data());
+        assertRecord(first, fixture); assertThat(duplicate.data()).isEqualTo(first.data());
         assertThat(duplicate.status()).isEqualTo(202);
         Refund current = refund(fixture.order());
         assertThat(current.getStatus()).isEqualTo(RefundStatus.PENDING_LICENSE_SUSPENSION);
@@ -133,14 +133,14 @@ class RefundRetryApiIntegrationTest extends OrderIntegrationTestBase {
         assertThat(keptBody.path("purchaseReturnedToStorage").asBoolean()).isFalse();
     }
 
-    @Test void concurrentHttpRetriesCommitOneStableReceiptAndOneAdditionalSuspension() throws Exception {
+    @Test void concurrentHttpRetriesCommitOneStableRecordAndOneAdditionalSuspension() throws Exception {
         Fixture fixture = failed(true); String bearer = token("usr_buyer", "MEMBER");
         CountDownLatch start = new CountDownLatch(1); ExecutorService pool = Executors.newFixedThreadPool(2);
         try {
             Future<Response> first = pool.submit(() -> { start.await(); return retry(fixture.order().getOrderNo(), fixture.previous().getAttemptId(), bearer); });
             Future<Response> second = pool.submit(() -> { start.await(); return retry(fixture.order().getOrderNo(), fixture.previous().getAttemptId(), bearer); });
             start.countDown(); Response one = first.get(15, TimeUnit.SECONDS); Response two = second.get(15, TimeUnit.SECONDS);
-            assertReceipt(one, fixture); assertReceipt(two, fixture); assertThat(one.data()).isEqualTo(two.data());
+            assertRecord(one, fixture); assertRecord(two, fixture); assertThat(one.data()).isEqualTo(two.data());
             assertThat(events("LicenseSuspensionRequested")).isEqualTo(2); assertThat(attempts.count()).isEqualTo(1);
         } finally { start.countDown(); pool.shutdownNow(); }
     }
@@ -167,15 +167,15 @@ class RefundRetryApiIntegrationTest extends OrderIntegrationTestBase {
         assertThat(attempts.count()).isEqualTo(2); assertThat(refund(fixture.order()).getReceivedAt()).isEqualTo(BASE);
     }
 
-    @Test void outboxFlushFailureRollsBackTheReceiptAndTheSameHttpRequestCanRecover() {
+    @Test void outboxFlushFailureRollsBackTheRecordAndTheSameHttpRequestCanRecover() {
         Fixture fixture = failed(true); Map<String, List<Map<String, Object>>> before = snapshot();
         new TransactionTemplate(transactions).executeWithoutResult(tx -> doAnswer(call -> {
-            call.callRealMethod(); orders.flush(); throw new IllegalStateException("after retry receipt and outbox flush");
+            call.callRealMethod(); orders.flush(); throw new IllegalStateException("after retry record and outbox flush");
         }).when(outbox).record(anyString(), anyString(), any(DomainEvent.class)));
         try {
             assertThat(retry(fixture).status()).isEqualTo(500); assertThat(snapshot()).isEqualTo(before);
         } finally { reset(outbox); }
-        assertReceipt(retry(fixture), fixture); assertThat(events("LicenseSuspensionRequested")).isEqualTo(2);
+        assertRecord(retry(fixture), fixture); assertThat(events("LicenseSuspensionRequested")).isEqualTo(2);
     }
 
     @Test void confirmedFailureAloneCannotRetryBeforeActualLicenseRestoration() {
@@ -298,7 +298,7 @@ class RefundRetryApiIntegrationTest extends OrderIntegrationTestBase {
             result.put(table, jdbc.queryForList("SELECT * FROM " + table + " ORDER BY id"));
         return result;
     }
-    private void assertReceipt(Response response, Fixture fixture) {
+    private void assertRecord(Response response, Fixture fixture) {
         assertThat(response.status()).isEqualTo(202); assertThat(response.location()).isEqualTo(path(fixture.order().getOrderNo()));
         assertThat(response.cacheControl()).isEqualTo("no-store");
         assertThat(response.data().size()).isEqualTo(3);

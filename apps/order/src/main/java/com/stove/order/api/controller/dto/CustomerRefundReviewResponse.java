@@ -10,6 +10,6 @@ public record CustomerRefundReviewResponse(String reviewId, long reviewNo, Strin
         return view == null ? null : new CustomerRefundReviewResponse(view.reviewId(), view.reviewNo(), view.applicationRequestId(), view.previousReviewId(),
                 view.customerReason(), view.receivedAt(), view.review() == null ? null : view.review().decision(),
                 view.review() != null && view.review().decision() == RefundReviewDecision.REJECTED ? view.review().reason() : null,
-                view.review() == null ? null : view.review().decidedAt(), view.origin(), view.approvalStop()==null ? null : view.approvalStop().receipt().receivedAt());
+                view.review() == null ? null : view.review().decidedAt(), view.origin(), view.approvalStop()==null ? null : view.approvalStop().record().receivedAt());
     }
 }

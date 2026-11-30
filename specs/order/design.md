@@ -101,7 +101,7 @@
 |---|---|---|
 | `review_id`·`refund_id`·`review_no`·`previous_review_id`·`application_request_id`·`correction_request_id` | 회차 식별·출처 | `uk_refund_review_id`·`_no`·`_previous`·`_application`·`uk_review_correction_request` |
 | `decision` | 회차 판정 상태 | 목표 NOT NULL `CHECK (decision IN ('PENDING','APPROVED','REJECTED'))`(지금 null = 미판정) (OR-T10) |
-| `decision_request_id`·판정자·사유·`decided_at` | 판정 영수증 | `uk_refund_review_decision`, `chk_refund_review_decision` |
+| `decision_request_id`·판정자·사유·`decided_at` | 판정 기록 | `uk_refund_review_decision`, `chk_refund_review_decision` |
 | `stop_stage` | 승인 중단 단계 | 목표 `CHECK (stop_stage IS NULL OR stop_stage IN ('RECEIVED','SUSPENSION_OBSERVED','REOPENED'))`, 단계마다 필요한 `stop_*` 열 NOT NULL CHECK. 지금은 `chk_review_stop_*`(V22:32-51)의 null 조합 (OR-T10) |
 | `stop_*` 열(V22) | 중단 명령·정지 관찰·복구 요청·복구 완료·다음 회차 | V22 유일 제약 7개 |
 
@@ -134,7 +134,7 @@
 
 ## 상태 모델
 
-표 기호: `→ X` 허용·다음 상태 X / `=` 무변화(멱등, 같은 영수증·같은 지문 재전달 포함) / `409` HTTP 거절(상태 불변) / `404` 없음 / `✕` 영구 실패(트랜잭션 롤백, 재시도 없이 실패 보관·경보, [P2.6-3](../platform/requirements.md)) / `M-OR-n` [결정 필요]. 모든 쓰기는 주문 행 잠금(`OrderRepository.lockByOrderNo`) 아래에서 판정한다. 이벤트 트리거는 Inbox 최초 전달이고, 이미 처리한 `eventId`는 Inbox가 거른다(표의 `=`와 같음). 시각 비교는 Order 시계끼리만 한다(원칙 ⑥).
+표 기호: `→ X` 허용·다음 상태 X / `=` 무변화(멱등, 같은 명령 기록·같은 지문 재전달 포함) / `409` HTTP 거절(상태 불변) / `404` 없음 / `✕` 영구 실패(트랜잭션 롤백, 재시도 없이 실패 보관·경보, [P2.6-3](../platform/requirements.md)) / `M-OR-n` [결정 필요]. 모든 쓰기는 주문 행 잠금(`OrderRepository.lockByOrderNo`) 아래에서 판정한다. 이벤트 트리거는 Inbox 최초 전달이고, 이미 처리한 `eventId`는 Inbox가 거른다(표의 `=`와 같음). 시각 비교는 Order 시계끼리만 한다(원칙 ⑥).
 
 ### 주문 `Order.status`(`purchase_order`)
 
@@ -265,7 +265,7 @@
 | `stop_stage` \ 트리거 | H5 | 같은 중단 명령 재전송 | E2(중단된 정지 요청) | E3(정정 완료) |
 |---|---|---|---|---|
 | (없음) | 정지 요청 없음 → `REOPENED`(같은 트랜잭션에서 정정 회차 생성) / 정지 요청 있음 → `RECEIVED` | H5로 처리 | ✕ | ✕ |
-| `RECEIVED` | 409(다른 명령) | = (최초 영수증) | 정지 요청 ID 일치 → `SUSPENSION_OBSERVED`(+ `LicenseApprovalCorrectionRequested`) / ✕ | ✕ |
+| `RECEIVED` | 409(다른 명령) | = (최초 기록) | 정지 요청 ID 일치 → `SUSPENSION_OBSERVED`(+ `LicenseApprovalCorrectionRequested`) / ✕ | ✕ |
 | `SUSPENSION_OBSERVED` | 409 | = | 재전달 = / ✕ | 중단·복구 요청·정지·`licenseId` 일치 → `REOPENED`(정정 회차 생성) / ✕ |
 | `REOPENED` | 409 | = | 재전달 = / ✕ | 재전달 = / ✕ |
 

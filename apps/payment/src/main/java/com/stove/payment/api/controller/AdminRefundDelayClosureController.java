@@ -33,8 +33,8 @@ public class AdminRefundDelayClosureController {
                     + "같은 requestId·내용은 최초 결과를 반환하고 다른 내용은 409입니다. PG 취소를 실행하지 않습니다.")
     public ResponseEntity<ApiResponse<RefundClosureResponse>> close(@CurrentSubject String operator,
             @PathVariable String attemptId, @RequestBody RefundClosureBody body) {
-        RefundClosureResponse receipt = RefundClosureResponse.from(close.execute(body.toInput(attemptId, operator)));
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).location(URI.create("/api/v1/admin/refund-delays/" + receipt.attemptId()))
-                .body(ApiResponse.ok(receipt));
+        RefundClosureResponse record = RefundClosureResponse.from(close.execute(body.toInput(attemptId, operator)));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).location(URI.create("/api/v1/admin/refund-delays/" + record.attemptId()))
+                .body(ApiResponse.ok(record));
     }
 }

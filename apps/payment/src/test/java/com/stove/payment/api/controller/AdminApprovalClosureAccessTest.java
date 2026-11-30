@@ -15,7 +15,7 @@ import com.stove.common.web.GlobalExceptionHandler;
 import com.stove.common.web.error.BusinessException;
 import com.stove.payment.config.PortOneProperties;
 import com.stove.payment.config.SecurityConfig;
-import com.stove.payment.core.domain.ApprovalClosureReceipt;
+import com.stove.payment.core.domain.ApprovalClosureRecord;
 import com.stove.payment.core.domain.ApprovalClosureRequest;
 import com.stove.payment.core.domain.ApprovalClosureView;
 import com.stove.payment.core.domain.ApprovalObservation;
@@ -57,9 +57,9 @@ class AdminApprovalClosureAccessTest {
         });
     }
 
-    @Test void theOperatorComesFromTheJwtAndTheReceiptCarriesNoSecret() throws Exception {
+    @Test void theOperatorComesFromTheJwtAndTheRecordCarriesNoSecret() throws Exception {
         Instant at = Instant.parse("2026-11-07T01:00:00Z");
-        when(close.execute(any(ApprovalClosureRequest.class))).thenReturn(new ApprovalClosureReceipt(
+        when(close.execute(any(ApprovalClosureRequest.class))).thenReturn(new ApprovalClosureRecord(
                 new ApprovalClosureView(COMMAND, APPROVAL, "usr_operator", "콘솔 취소 확인", ApprovalObservation.State.CANCELLED, at, at),
                 "44444444-4444-4444-4444-444444444444", "payment-1", PaymentApprovalStatus.FAILED, PaymentStatus.FAILED));
         mvc.perform(post(PATH).header(HttpHeaders.AUTHORIZATION, "Bearer ADMIN").contentType(MediaType.APPLICATION_JSON)

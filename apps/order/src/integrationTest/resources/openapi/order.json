@@ -6,7 +6,7 @@
           "nextReviewId" : {
             "type" : "string"
           },
-          "receipt" : {
+          "record" : {
             "$ref" : "#/components/schemas/RefundApprovalStopResponse"
           },
           "reopenedAt" : {

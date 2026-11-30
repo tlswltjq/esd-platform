@@ -26,7 +26,7 @@
 - [ ] **RV-T2. 철회 결과 이벤트 하나가 "철회됨"과 "철회 거절"을 겸한다** (플랫폼 T21의 Review 쪽, [결정 176](../../docs/decisions.md#withdrawal-result-events))
   - 어디서: `review:core/domain/ReviewWithdrawal.java:56-69`(`status` 문자열, `actor`·`feedback`·`finalizedAt`이 철회자/판정자 번갈아), `review:core/service/ReceiveProjectReview.java:51-55`, `ReceiveReviewWithdrawal.java:45-46`, payload `ProjectReviewWithdrawalResolvedEvent`·`ProjectWithdrawalResult`.
   - 목표: R6.6·R6.9, design "발행" 표, RV-I13. 해결 결과를 `ProjectReviewWithdrawn` / `ProjectReviewWithdrawalDenied(targetStatus)`로 나눠 내고, Denied는 `actor`·`feedback`을 싣지 않는다. P2.7-4 배포 순서(Studio가 세 타입을 모두 받는 판 → Review 전환 → 옛 타입이 Outbox·실패 보관 표·토픽 보존에서 0건 확인 뒤 옛 처리 삭제).
-  - 영향: 돈 없음. Studio 창작자 영수증의 `finalActor`·`finalFeedback`이 철회 결과와 반려 사유를 오가며 잘못 표시된다.
+  - 영향: 돈 없음. Studio 창작자 명령 기록의 `finalActor`·`finalFeedback`이 철회 결과와 반려 사유를 오가며 잘못 표시된다.
   - 재현: 반려 뒤 철회 → 결과가 `ProjectReviewWithdrawalDenied`이고 `targetStatus=REJECTED`, 본문에 `actor`·`feedback` 칸이 없음을 단언(지금 Red).
 
 - [ ] **MC-R1. `project_review.status`에 DB CHECK가 없다** (module-carryover, 출시 C-4 Review 부분)

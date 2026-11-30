@@ -156,7 +156,7 @@
 
 #### P3.2 심사 요청·철회 (Studio → Review)
 
-1. WHEN Studio가 심사 요청(`POST /api/v1/studio/projects/{id}/review-requests`, `requestId`·`contentVersion`)을 접수하면 THEN Studio SHALL Project 잠금 안에서 불변 `ProjectSnapshot`을 고정하고 `studio_review_request`(`REQUESTED`)·명령 영수증·`ProjectReviewRequested` Outbox를 한 트랜잭션에 저장한다([Studio R3](../studio/requirements.md)).
+1. WHEN Studio가 심사 요청(`POST /api/v1/studio/projects/{id}/review-requests`, `requestId`·`contentVersion`)을 접수하면 THEN Studio SHALL Project 잠금 안에서 불변 `ProjectSnapshot`을 고정하고 `studio_review_request`(`REQUESTED`)·명령 기록·`ProjectReviewRequested` Outbox를 한 트랜잭션에 저장한다([Studio R3](../studio/requirements.md)).
 2. WHEN Review가 `ProjectReviewRequested`를 그룹 `review-project`에서 받으면 THEN Review SHALL `reviewRequestId`를 PK로 `project_review`(`REQUESTED`)를 만들고 받은 스냅샷 전체를 불변으로 보관한다. 같은 `reviewRequestId`·같은 스냅샷이 다른 `eventId`로 다시 오면 새 행·새 결과를 만들지 않는다([Review R1·R2](../review/requirements.md)).
 3. THE 프로젝트별 진행 중 심사 SHALL Studio와 Review 각각에서 1건이다(`uk_studio_active_review`, Review V11 활성 유일 키, 결정 76).
 4. WHEN Studio가 심사 철회를 접수하면 THEN Studio SHALL 명령(`PENDING`)과 `ProjectReviewWithdrawalRequested` Outbox를 한 트랜잭션에 저장하고 202로 응답하며, 활성 심사 자리는 최종 결과 전까지 유지한다(결정 54).

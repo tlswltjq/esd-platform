@@ -177,7 +177,7 @@
 - [ ] **T21. 철회 결과 이벤트 하나가 "철회됨"과 "철회 거절"을 겸한다** (분리안 SP-7·SP-8, [결정 176](../../docs/decisions.md#withdrawal-result-events))
   - 어디서: `review:core/domain/ReviewWithdrawal.java:63-68`, `catalog:core/domain/ReleaseWithdrawal.java:63-67`, payload `ProjectWithdrawalResult.java`(`String status`), Studio `studio:api/listener/ProjectResultListener.java:33-49`.
   - 목표: P3.2-5·P3.4-5. `ProjectReviewWithdrawn`/`ProjectReviewWithdrawalDenied`, `ProjectReleaseWithdrawn`/`ProjectReleaseWithdrawalDenied`(Denied는 `targetStatus` enum만, 대상 판정의 `actor`·`feedback`은 싣지 않음). Studio 리스너가 변환. P2.7-4 순서로 이행(결정 176).
-  - 영향: 돈 없음. 창작자 영수증의 `finalActor`·`finalFeedback`이 뜻이 바뀌는 칸이라 화면·알림이 잘못 읽는다.
+  - 영향: 돈 없음. 창작자 명령 기록의 `finalActor`·`finalFeedback`이 뜻이 바뀌는 칸이라 화면·알림이 잘못 읽는다.
   - 재현: 판정 뒤 철회 → 결과 이벤트의 `actor`가 심사자, `feedback`이 반려 사유임을 단언(지금 통과) → 목표 계약 테스트로 바꾸면 Red.
 
 - [ ] **T22. `CatalogProductPublished`가 최초 공개·공개본 교체·판매 상태·노출 변경을 모두 뜻한다** (분리안 SP-4, 소급 RC-6) — [결정 171](../../docs/decisions.md#catalog-copy-events-by-fact)
@@ -347,10 +347,10 @@
   - 조회 방법은 [실행 안내](../../docs/getting-started.md#logs).
 - [x] **T46. "봉투"라는 용어를 걷어낸다** — PR #274 ([결정 remove-envelope-term](../../docs/decisions.md#remove-envelope-term))
   - 응답은 "공통 응답 형식", 이벤트 식별 값은 "헤더", 수신 단위는 "이벤트 메시지"(`EventMessage`, 옛 이름 `EventEnvelope`)로 쓴다. 지난 기록 문서(`docs/decisions.md`의 이전 결정, `docs/evidence.md`·`docs/evidence.d/`, `docs/experiments.md`)는 고치지 않았다.
-- [ ] **T57. "영수증"(Receipt)을 뜻별 이름으로 가른다** ([결정 split-receipt-term](../../docs/decisions.md#split-receipt-term)) — PR #302
-  - 지금: 승인 진행 접수(Order `order_payment_admission`, Payment `OrderAdmissionReceipt`)와 명령 기록(Studio·Order·Payment의 `*Receipt`·`receipt()`) 둘의 스펙 용어와 코드 이름.
+- [x] **T57. "영수증"(Receipt)을 뜻별 이름으로 가른다** ([결정 split-receipt-term](../../docs/decisions.md#split-receipt-term)) — PR #302
+  - 범위: 승인 진행 접수(Order `order_payment_admission`)와 명령 기록(Studio·Order·Payment) 둘의 스펙 용어와 코드 이름.
   - [x] 승인 진행 접수 — 스펙 "승인 진행 접수", Payment `OrderAdmission`·`FailedOrderAdmission`([결정 admission-term](../../docs/decisions.md#admission-term)).
-  - [ ] `[결정 필요]` 명령 기록의 새 이름.
+  - [x] 명령 기록 — 스펙 "명령 기록", Order·Payment 타입 `*Record`, Studio `command()`([결정 command-record-term](../../docs/decisions.md#command-record-term)).
   - PG 관련 셋(환불 취소 응답·지급 명세·웹훅 수신 기록)은 T41에서 바꾼다.
 - [x] **T47. Studio `UploadExceptionHandler`가 413을 `INVALID_REQUEST` 코드로 답한다** — PR #291 ([결정 studio-upload-413-code](../../docs/decisions.md#studio-upload-413-code)): multipart 상한 초과의 `error.code`를 `PAYLOAD_TOO_LARGE`로 바꿨다.
 - [x] **T53. Studio의 업무 상한(빌드 1GiB·썸네일 5MiB) 초과는 400 `INVALID_REQUEST`로 답한다** — PR #291 ([결정 studio-business-limit-413](../../docs/decisions.md#studio-business-limit-413)): `UploadFiles.stage`의 상한 초과를 413 `PAYLOAD_TOO_LARGE`로 바꿨다. 빈 파일과 픽셀 상한은 400 그대로다.

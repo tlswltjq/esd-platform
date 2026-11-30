@@ -16,7 +16,7 @@ import com.stove.common.web.GlobalExceptionHandler;
 import com.stove.payment.config.PortOneProperties;
 import com.stove.payment.config.SecurityConfig;
 import com.stove.payment.core.domain.RefundCancellationHoldQuery;
-import com.stove.payment.core.domain.RefundCancellationResumeReceipt;
+import com.stove.payment.core.domain.RefundCancellationResumeRecord;
 import com.stove.payment.core.domain.RefundCancellationResumeRequest;
 import com.stove.payment.core.service.ReadRefundCancellationHolds;
 import com.stove.payment.core.service.RequestRefundCancellationResume;
@@ -64,8 +64,8 @@ class AdminRefundCancellationAccessTest {
         verify(read).search(new RefundCancellationHoldQuery(true, 0, 20));
     }
 
-    @Test void resumeTakesTheOperatorFromJwtAndReturnsAnInstructionReceipt() throws Exception {
-        when(resume.execute(any(RefundCancellationResumeRequest.class))).thenReturn(new RefundCancellationResumeReceipt(COMMAND, ATTEMPT, HOLD,
+    @Test void resumeTakesTheOperatorFromJwtAndReturnsAnInstructionRecord() throws Exception {
+        when(resume.execute(any(RefundCancellationResumeRequest.class))).thenReturn(new RefundCancellationResumeRecord(COMMAND, ATTEMPT, HOLD,
                 Instant.parse("2026-10-28T13:00:00Z")));
         mvc.perform(post(ROOT + "/" + HOLD + "/resume").header(HttpHeaders.AUTHORIZATION, "Bearer ADMIN").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"requestId\":\"" + COMMAND + "\",\"attemptId\":\"" + ATTEMPT + "\",\"note\":\"권한 설정 확인\",\"operatorSubject\":\"forged\"}"))

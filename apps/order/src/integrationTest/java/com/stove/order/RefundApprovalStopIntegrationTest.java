@@ -119,15 +119,15 @@ class RefundApprovalStopIntegrationTest extends OrderIntegrationTestBase {
         jdbc.update("DELETE FROM outbox_event"); jdbc.update("DELETE FROM processed_event");
     }
 
-    @Test void stoppingBeforeSuspensionImmediatelyOpensACorrectionRoundAndRetainsTheOriginalReceipt() {
+    @Test void stoppingBeforeSuspensionImmediatelyOpensACorrectionRoundAndRetainsTheOriginalRecord() {
         Fixture fixture=approved(false); RefundReviewRequest originalDecision=initialDecision(fixture); String command=id();
-        Response receipt=stop(fixture,command,fixture.refund().getRefundId(),"admin");
-        assertThat(receipt.status()).isEqualTo(202); assertThat(receipt.cacheControl()).contains("no-store"); assertThat(receipt.location()).isEqualTo(adminPath(fixture));
+        Response record=stop(fixture,command,fixture.refund().getRefundId(),"admin");
+        assertThat(record.status()).isEqualTo(202); assertThat(record.cacheControl()).contains("no-store"); assertThat(record.location()).isEqualTo(adminPath(fixture));
         Refund current=current(fixture); assertThat(current.getStatus().name()).isEqualTo("PENDING_REVIEW");
-        assertThat(current.getCurrentReviewId()).isNotEqualTo(fixture.refund().getRefundId()); assertThat(current.reviewReceipt()).isEqualTo(fixture.refund().reviewReceipt());
+        assertThat(current.getCurrentReviewId()).isNotEqualTo(fixture.refund().getRefundId()); assertThat(current.reviewRecord()).isEqualTo(fixture.refund().reviewRecord());
         assertThat(customer(fixture).data().path("currentReview").path("origin").asText()).isEqualTo("APPROVAL_CORRECTION");
         Map<String,List<Map<String,Object>>> after=snapshot();
-        assertThat(stop(fixture,command,fixture.refund().getRefundId(),"admin").data()).isEqualTo(receipt.data());
+        assertThat(stop(fixture,command,fixture.refund().getRefundId(),"admin").data()).isEqualTo(record.data());
         assertThat(stop(fixture,id(),fixture.refund().getRefundId(),"admin").status()).isEqualTo(409);
         assertThat(stop(fixture,command,fixture.refund().getRefundId(),"another-admin").status()).isEqualTo(409);
         assertThat(initialVerdict(fixture,originalDecision.requestId(),"APPROVED",originalDecision.reason(),originalDecision.operatorSubject()).status()).isEqualTo(200);
@@ -183,7 +183,7 @@ class RefundApprovalStopIntegrationTest extends OrderIntegrationTestBase {
         assertThat(attempts.count()).isEqualTo(status==202 ? 0:1);
     }
 
-    @Test void concurrentIdenticalStopsReturnOneReceiptAndOneNewReview() throws Exception {
+    @Test void concurrentIdenticalStopsReturnOneRecordAndOneNewReview() throws Exception {
         Fixture fixture=approved(false); String command=id(); List<Response> result=race(()->stop(fixture,command,fixture.refund().getRefundId(),"admin"),()->stop(fixture,command,fixture.refund().getRefundId(),"admin"));
         assertThat(result.stream().map(Response::status)).containsExactly(202,202); assertThat(result.getFirst().data()).isEqualTo(result.getLast().data()); assertThat(rounds.count()).isEqualTo(2);
     }
@@ -302,7 +302,7 @@ class RefundApprovalStopIntegrationTest extends OrderIntegrationTestBase {
         when(clock.instant()).thenReturn(BASE.plusSeconds(1)); return new Fixture(fixture.order(),current(fixture));
     }
     private RefundReviewRequest initialDecision(Fixture fixture) {
-        return new RefundReviewRequest(fixture.refund().reviewReceipt().requestId(),fixture.refund().getRefundId(),"usr_admin",RefundReviewDecision.APPROVED,"승인 근거");
+        return new RefundReviewRequest(fixture.refund().reviewRecord().requestId(),fixture.refund().getRefundId(),"usr_admin",RefundReviewDecision.APPROVED,"승인 근거");
     }
     private Response stop(Fixture fixture,String command,String review,String actor) {
         return http("POST",adminPath(fixture)+"/approval-stops",Map.of("requestId",command,"reviewId",review,"reason","잘못된 승인 확인"),actor,"ADMIN");

@@ -25,7 +25,7 @@ import com.stove.common.contract.payload.LicenseRestoredEvent;
 import com.stove.common.contract.payload.LicenseRestorationRequestedEvent;
 import com.stove.common.contract.payload.LicenseSuspendedEvent;
 import com.stove.order.core.domain.RefundRetryRequest;
-import com.stove.order.core.domain.RefundRetryReceipt;
+import com.stove.order.core.domain.RefundRetryRecord;
 import com.stove.order.core.service.RequestRefundRetry;
 import com.stove.common.contract.DomainEvent;
 import com.stove.order.core.domain.LicenseGrant;
@@ -283,10 +283,10 @@ class RefundPaymentConfirmationKafkaIntegrationTest extends OrderIntegrationTest
         });
         assertThat(executionRequests()).isEqualTo(1);
         when(clock.instant()).thenReturn(STOPPED_AT.plusSeconds(86400));
-        RefundRetryReceipt receipt = retry.execute(new RefundRetryRequest(purchase.buyerSubject(), purchase.orderNo(), purchase.attemptId()));
+        RefundRetryRecord record = retry.execute(new RefundRetryRequest(purchase.buyerSubject(), purchase.orderNo(), purchase.attemptId()));
         assertThat(executionRequests()).isEqualTo(1);
-        LicenseSuspendedEvent nextStop = new LicenseSuspendedEvent(id(), STOPPED_AT.plusSeconds(86401), receipt.suspensionRequestEventId(),
-                receipt.refundId(), requested.licenseId(), purchase.orderNo(), purchase.buyerSubject(), requested.productId(), requested.productCode(), purchase.paymentId());
+        LicenseSuspendedEvent nextStop = new LicenseSuspendedEvent(id(), STOPPED_AT.plusSeconds(86401), record.suspensionRequestEventId(),
+                record.refundId(), requested.licenseId(), purchase.orderNo(), purchase.buyerSubject(), requested.productId(), requested.productCode(), purchase.paymentId());
         when(clock.instant()).thenReturn(STOPPED_AT.plusSeconds(86402)); send(nextStop); send(nextStop); send(failed); send(restored);
         Awaitility.await().atMost(Duration.ofSeconds(30)).untilAsserted(() -> {
             Refund current = refunds.findByOrderNo(purchase.orderNo()).orElseThrow();

@@ -8,7 +8,7 @@ import com.stove.order.core.domain.OrderStatus;
 import com.stove.order.core.domain.Refund;
 import com.stove.order.core.domain.RefundRepository;
 import com.stove.order.core.domain.RefundReconsiderationRequest;
-import com.stove.order.core.domain.RefundReconsiderationReceipt;
+import com.stove.order.core.domain.RefundReconsiderationRecord;
 import com.stove.order.core.domain.RefundReviewRound;
 import com.stove.order.core.domain.RefundReviewRoundRepository;
 import java.time.Clock;
@@ -26,7 +26,7 @@ public class RequestRefundReconsideration {
     private final RefundReviewRoundRepository rounds;
     private final Clock clock;
 
-    public RefundReconsiderationReceipt execute(RefundReconsiderationRequest input) {
+    public RefundReconsiderationRecord execute(RefundReconsiderationRequest input) {
         if (input == null) throw new BusinessException(ErrorCode.INVALID_REQUEST);
         Instant receivedAt = clock.instant();
         Order order = orders.lockByOrderNo(input.orderNo()).orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
@@ -34,7 +34,7 @@ public class RequestRefundReconsideration {
         Refund refund = refunds.findByOrderNo(input.orderNo()).orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         if (order.getStatus() != OrderStatus.PAID) throw new BusinessException(ErrorCode.CONFLICT);
         RefundReviewRound known = rounds.findByApplicationRequestId(input.requestId()).orElse(null);
-        if (known != null) { known.requireSameApplication(refund, input); return known.applicationReceipt(); }
+        if (known != null) { known.requireSameApplication(refund, input); return known.applicationRecord(); }
         RefundReviewRound previous = rounds.findByReviewId(input.previousReviewId()).orElseThrow(() -> new BusinessException(ErrorCode.CONFLICT));
         if (rounds.existsByPreviousReviewId(input.previousReviewId())) throw new BusinessException(ErrorCode.CONFLICT, "이미 재심사를 접수한 반려 회차입니다.");
         RefundReviewRound next = RefundReviewRound.reconsider(refund, previous, input, receivedAt);
@@ -52,6 +52,6 @@ public class RequestRefundReconsideration {
             }
             throw collision;
         }
-        return next.applicationReceipt();
+        return next.applicationRecord();
     }
 }

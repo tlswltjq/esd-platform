@@ -40,7 +40,7 @@ class RequestRefundApprovalStopTest {
         assertThat(stop.execute(input).requestId()).isEqualTo(input.requestId());
         assertThat(refund.getStatus()).isEqualTo(RefundStatus.PENDING_REVIEW);
         assertThat(refund.getCurrentReviewId()).isNotEqualTo(original);
-        assertThat(refund.reviewReceipt().decision()).isEqualTo(RefundReviewDecision.APPROVED);
+        assertThat(refund.reviewRecord().decision()).isEqualTo(RefundReviewDecision.APPROVED);
         assertThat(refund.getSuspensionRequestEventId()).isNull();
     }
 

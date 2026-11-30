@@ -18,7 +18,7 @@ Studio가 끼는 모듈 간 흐름은 [플랫폼 흐름 1 출시 → 공개](../
 - **contentVersion**: 작업본 버전. 1부터 시작하고 상점 정보나 대표 빌드가 실제로 바뀔 때만 1 증가한다. Catalog의 신구 판정 기준이다([P3.5-2](../platform/requirements.md#p35-공개-확정-catalog)).
 - **스냅샷(`ProjectSnapshot`)**: 심사 요청 시점의 작업본·빌드를 고정한 불변 값. 심사 요청 행에 저장하고, 출시 요청은 승인된 심사 요청의 스냅샷을 그대로 싣는다.
 - **심사 요청 / 출시 요청**: Studio가 낸 요청 행(`studio_review_request`·`studio_release_request`). 요청 ID는 Studio가 발급한 행 ID이며 Review·Catalog의 `reviewRequestId`·`releaseRequestId`다.
-- **명령(command)**: 창작자가 HTTP로 보낸 지시의 내구 영수증(`studio_request_command`). 제출 명령(심사·출시 요청)과 철회 명령이 있다. 명령 식별자는 창작자가 정하는 `requestId`(요청 본문)이며 Studio 안에서는 `request_key`다.
+- **명령(command)**: 창작자가 HTTP로 보낸 지시를 남긴 내구 기록(`studio_request_command`). 제출 명령(심사·출시 요청)과 철회 명령이 있다. 명령 식별자는 창작자가 정하는 `requestId`(요청 본문)이며 Studio 안에서는 `request_key`다.
 - **활성 요청(active request)**: 상태가 `REQUESTED`인 요청. 프로젝트 전체에서 심사·출시 각각 1건 이하다(결정 63·76).
 - **현재 버전 요청**: Project가 가리키는 최근 요청(`current_review_request_id`·`current_release_request_id`) 중 `contentVersion`이 작업본과 같은 것.
 - **releaseEligible**: 현재 버전 심사 요청이 `APPROVED`이면 참. 출시 요청의 필요 조건이며 충분 조건이 아니다.
@@ -55,29 +55,29 @@ Studio가 끼는 모듈 간 흐름은 [플랫폼 흐름 1 출시 → 공개](../
 **사용자 스토리:** 창작자로서, 현재 상세정보·빌드로 심사를 요청하고 싶다. 그래야 출시 조건을 확인할 수 있다.
 
 #### 수용 기준
-1. WHEN `POST /api/v1/studio/projects/{id}/review-requests`가 `requestId`·`contentVersion`으로 오면 THEN Studio SHALL Project 잠금 안에서 작업본을 불변 스냅샷으로 고정하고, 심사 요청(`REQUESTED`)·제출 명령 영수증(`ACCEPTED`)·`ProjectReviewRequested` Outbox를 한 트랜잭션에 저장한 뒤 202로 접수한다([P3.2-1](../platform/requirements.md#p32-심사-요청철회-studio--review)).
+1. WHEN `POST /api/v1/studio/projects/{id}/review-requests`가 `requestId`·`contentVersion`으로 오면 THEN Studio SHALL Project 잠금 안에서 작업본을 불변 스냅샷으로 고정하고, 심사 요청(`REQUESTED`)·제출 명령(`ACCEPTED`)·`ProjectReviewRequested` Outbox를 한 트랜잭션에 저장한 뒤 202로 접수한다([P3.2-1](../platform/requirements.md#p32-심사-요청철회-studio--review)).
 2. THE 심사 제출 본문 SHALL `requestId`(영숫자로 시작, `[A-Za-z0-9._-]` 64자 이하)와 `contentVersion`(1 이상)을 필수로 요구한다.
-3. WHEN 같은 `requestId`가 재전송되면 THEN Studio SHALL 최초 영수증이 가리키는 요청을 반환하고 현재 작업본을 새로 제출하지 않는다.
+3. WHEN 같은 `requestId`가 재전송되면 THEN Studio SHALL 최초 명령이 가리키는 요청을 반환하고 현재 작업본을 새로 제출하지 않는다.
 4. IF 같은 `requestId`에 다른 행위자·`contentVersion`이 오면 THEN Studio SHALL 409로 거절한다.
 5. WHEN 반려(`REJECTED`)·철회(`WITHDRAWN`)된 버전을 다시 심사받으려면 THEN Studio SHALL 새 `requestId`로 새 심사 요청·새 `ProjectReviewRequested`를 내고 이전 이력을 유지한다(결정 59).
 6. THE Studio SHALL 심사 요청을 `ProjectReviewRequested`(`stove.studio.v1`, 키 `productCode`)로만 알린다([design "이벤트 목록(리터럴)"](../platform/design.md#eventtype에-없는-현행-이벤트-문자열-리터럴-10개-t26)).
 7. (신규) IF 작업본이 준비되지 않았으면(제목·짧은 소개·내용·썸네일·대표 빌드 중 하나라도 없음, 또는 R2.2 위반) THEN Studio SHALL 409로 거절한다.
 8. (신규) IF 대표 빌드 객체의 저장소 크기가 빌드 행의 `fileSize`와 다르거나 객체가 없으면 THEN Studio SHALL 409로 거절하고 요청을 만들지 않는다([P3.4-1](../platform/requirements.md#p34-출시-요청철회-studio--catalog)의 HEAD 확인과 같은 규칙). HEAD 호출과 DB 트랜잭션의 관계는 design "트랜잭션과 잠금"과 tasks ST-T8.
-9. (신규) WHEN 현재 버전 심사 요청이 이미 `APPROVED`인데 새 `requestId`로 심사를 요청하면 THEN Studio SHALL 새 심사를 만들지 않고 그 승인된 요청을 가리키는 영수증을 만들어 202로 반환한다.
+9. (신규) WHEN 현재 버전 심사 요청이 이미 `APPROVED`인데 새 `requestId`로 심사를 요청하면 THEN Studio SHALL 새 심사를 만들지 않고 그 승인된 요청을 가리키는 명령 기록을 만들어 202로 반환한다.
 
 ### R4. 출시 요청·재요청
 **사용자 스토리:** 창작자로서, 승인된 상세정보를 출시 요청하고 싶다. 그래야 공개로 이어진다.
 
 #### 수용 기준
-1. WHEN `POST /api/v1/studio/projects/{id}/release-requests`가 `requestId`·`contentVersion`으로 오면 THEN Studio SHALL Project 잠금 안에서 [P3.4-1](../platform/requirements.md#p34-출시-요청철회-studio--catalog)의 세 조건을 확인하고, 승인된 심사 요청의 스냅샷 그대로 출시 요청(`REQUESTED`)·제출 명령 영수증·`ProjectReleaseRequested` Outbox를 한 트랜잭션에 저장한 뒤 202로 접수한다.
+1. WHEN `POST /api/v1/studio/projects/{id}/release-requests`가 `requestId`·`contentVersion`으로 오면 THEN Studio SHALL Project 잠금 안에서 [P3.4-1](../platform/requirements.md#p34-출시-요청철회-studio--catalog)의 세 조건을 확인하고, 승인된 심사 요청의 스냅샷 그대로 출시 요청(`REQUESTED`)·제출 명령·`ProjectReleaseRequested` Outbox를 한 트랜잭션에 저장한 뒤 202로 접수한다.
 2. IF 현재 `contentVersion`의 심사 요청이 `APPROVED`가 아니면 THEN Studio SHALL 409로 거절한다.
 3. THE 다른 버전의 승인 SHALL 현재 버전 출시 요청의 근거가 되지 않는다.
-4. WHEN 같은 `requestId`가 재전송되면 THEN Studio SHALL 최초 영수증이 가리키는 요청을 반환하고 새 이벤트를 내지 않는다.
+4. WHEN 같은 `requestId`가 재전송되면 THEN Studio SHALL 최초 명령이 가리키는 요청을 반환하고 새 이벤트를 내지 않는다.
 5. THE Studio SHALL 출시 요청을 `ProjectReleaseRequested`(`stove.studio.v1`, 키 `productCode`)로만 알린다.
 6. THE 출시 요청 202 SHALL 발행 접수이며 공개 완료가 아니다. 출시 명령은 승인본의 자동 공개를 요청하며 유예 시간이 없다(결정 62). 승인만으로는 공개하지 않는다.
 7. THE `releaseEligible` SHALL 현재 버전 승인 근거일 뿐이며 활성 요청·철회 명령·파일 상태의 서버 검사를 대신하지 않는다.
 8. WHEN 거절(`REJECTED`)·철회(`WITHDRAWN`)·운영자 종결(`CLOSED`) 뒤 같은 승인본을 다시 출시하려면 THEN Studio SHALL 새 `requestId`를 요구하고 새 출시 요청을 만든다(결정 58·168). 과거 `requestId` 재전송에는 과거 요청을 반환한다.
-9. (신규) WHEN 현재 버전 출시 요청이 이미 `COMPLETED`인데 새 `requestId`로 출시를 요청하면 THEN Studio SHALL 새 출시 요청을 만들지 않고 그 완료된 요청을 가리키는 영수증을 202로 반환한다.
+9. (신규) WHEN 현재 버전 출시 요청이 이미 `COMPLETED`인데 새 `requestId`로 출시를 요청하면 THEN Studio SHALL 새 출시 요청을 만들지 않고 그 완료된 요청을 가리키는 명령 기록을 202로 반환한다.
 10. THE 공개본이 Review가 승인한 스냅샷이라는 조건(RI-2)의 공개 직전 가드 SHALL Catalog에 있다([결정 167](../../docs/decisions.md#catalog-verifies-approval), [P3.4-2](../platform/requirements.md#p34-출시-요청철회-studio--catalog)). Studio의 R4.2·R4.3은 요청하는 쪽의 검사이며 RI-2를 혼자 지키는 곳으로 삼지 않는다.
 
 ### R5. 프로젝트 전체 단일 심사·단일 출시
@@ -91,20 +91,20 @@ Studio가 끼는 모듈 간 흐름은 [플랫폼 흐름 1 출시 → 공개](../
 5. WHILE 이전 버전의 출시가 활성이면 THE Studio SHALL 다음 버전의 편집·심사를 허용한다.
 6. WHEN 같은 Project에 요청이 동시에 들어오면 THEN Studio SHALL Project 행 잠금으로 직렬화하고 DB 유일 키로 활성 요청 1건을 보장한다.
 7. IF 다른 버전의 요청이 활성이거나 활성 요청에 `PENDING` 철회 명령이 있으면 THEN Studio SHALL 새 `requestId`의 요청을 409로 거절한다.
-8. (신규) WHEN 현재 버전의 요청이 활성이고 `PENDING` 철회 명령이 없는데 새 `requestId`로 같은 종류의 요청이 오면 THEN Studio SHALL 새 요청을 만들지 않고 활성 요청을 가리키는 영수증을 만들어 202로 반환한다.
+8. (신규) WHEN 현재 버전의 요청이 활성이고 `PENDING` 철회 명령이 없는데 새 `requestId`로 같은 종류의 요청이 오면 THEN Studio SHALL 새 요청을 만들지 않고 활성 요청을 가리키는 명령 기록을 만들어 202로 반환한다.
 
 ### R6. 심사·출시 철회 명령(내구 접수)
 **사용자 스토리:** 창작자로서, 잘못 보낸 요청을 명시적으로 철회하고 싶다. 그래야 다시 올바르게 제출할 수 있다.
 
 #### 수용 기준
-1. WHEN `POST …/review-requests/{targetId}/withdrawals` 또는 `POST …/release-requests/{targetId}/withdrawals`가 `requestId`·선택 `reason`으로 오면 THEN Studio SHALL Project 잠금 안에서 철회 명령(`PENDING`)과 철회 요청 이벤트 Outbox를 한 트랜잭션에 저장하고 202·`Cache-Control: no-store`로 영수증을 응답한다([P3.2-4](../platform/requirements.md#p32-심사-요청철회-studio--review), 결정 54).
-2. THE 철회 영수증 SHALL `PENDING`에서 `WITHDRAWN` 또는 `DENIED`로만 확정된다. `WITHDRAWN`이면 철회를 확정한 모듈의 확정 시각(값으로만 저장)과 철회 행위자를, `DENIED`이면 철회를 막은 대상의 최종 상태(`targetStatus`)와 확정 시각을 보존한다. 대상 판정의 행위자·사유는 영수증에 다시 적지 않고 대상 요청의 결과로 보여 준다(결정 176).
+1. WHEN `POST …/review-requests/{targetId}/withdrawals` 또는 `POST …/release-requests/{targetId}/withdrawals`가 `requestId`·선택 `reason`으로 오면 THEN Studio SHALL Project 잠금 안에서 철회 명령(`PENDING`)과 철회 요청 이벤트 Outbox를 한 트랜잭션에 저장하고 202·`Cache-Control: no-store`로 명령 기록을 응답한다([P3.2-4](../platform/requirements.md#p32-심사-요청철회-studio--review), 결정 54).
+2. THE 철회 명령 SHALL `PENDING`에서 `WITHDRAWN` 또는 `DENIED`로만 확정된다. `WITHDRAWN`이면 철회를 확정한 모듈의 확정 시각(값으로만 저장)과 철회 행위자를, `DENIED`이면 철회를 막은 대상의 최종 상태(`targetStatus`)와 확정 시각을 보존한다. 대상 판정의 행위자·사유는 명령 기록에 다시 적지 않고 대상 요청의 결과로 보여 준다(결정 176).
 3. THE 철회 접수 SHALL 최종 성공을 보장하지 않는다(접수와 완료를 구분, 결정 54). Studio는 시간 경과로 결과를 정하지 않는다.
 4. WHEN 심사 철회가 `WITHDRAWN`으로 확정되면 THEN Studio SHALL 같은 자료의 새 심사를 새 `requestId`로 허용한다(결정 59).
 5. WHEN 출시 철회가 `WITHDRAWN`으로 확정되면 THEN Studio SHALL 기존 승인본의 새 출시 요청을 새 `requestId`로 허용한다(결정 58).
-6. WHERE 소유권 맥락에서 THE Studio SHALL CREATOR `sub` = Project 소유자, 대상 요청의 Project = 경로 Project를 확인하고, 영수증 조회를 소유자와 경로가 지정한 대상에 제한한다(다른 대상의 영수증은 404).
+6. WHERE 소유권 맥락에서 THE Studio SHALL CREATOR `sub` = Project 소유자, 대상 요청의 Project = 경로 Project를 확인하고, 명령 기록 조회를 소유자와 경로가 지정한 대상에 제한한다(다른 대상의 명령 기록은 404).
 7. THE Studio SHALL `ProjectReviewWithdrawalRequested`·`ProjectReleaseWithdrawalRequested`(`stove.studio.v1`)를 발행한다. 본문의 `withdrawalId`는 철회 명령 ID다.
-8. THE `reason` SHALL 선택 입력이며 앞뒤 공백을 지운 뒤 최대 2000자, 빈 문자열은 없음으로 본다(결정 61). IF 같은 종류·같은 `requestId`로 대상이나 사유가 다르면 THEN Studio SHALL 409로 거절하고, 같은 명령의 재전송에는 기존 영수증을 반환한다.
+8. THE `reason` SHALL 선택 입력이며 앞뒤 공백을 지운 뒤 최대 2000자, 빈 문자열은 없음으로 본다(결정 61). IF 같은 종류·같은 `requestId`로 대상이나 사유가 다르면 THEN Studio SHALL 409로 거절하고, 같은 명령의 재전송에는 기존 명령 기록을 반환한다.
 9. IF 대상 요청이 이미 최종 상태이거나, 같은 대상에 `PENDING` 철회 명령이 이미 있으면 THEN Studio SHALL 새 철회 명령을 409로 거절하고 이벤트를 내지 않는다.
 10. THE 철회 SHALL 공개된 상품을 되돌리지 않고 판매·노출·다운로드 설정과 제출 스냅샷·빌드를 바꾸거나 지우지 않는다([P3.4-7](../platform/requirements.md#p34-출시-요청철회-studio--catalog)).
 11. THE 출시 철회 SHALL 공개 확정 전에만 이길 수 있는 시도이며, 사용자가 철회할 시간을 보장하지 않는다(결정 57·62).
@@ -131,7 +131,7 @@ Studio가 끼는 모듈 간 흐름은 [플랫폼 흐름 1 출시 → 공개](../
 2. THE 응답 `data` SHALL `items/page/size/totalElements/totalPages` 구조다.
 3. IF 음수 페이지·범위 밖 크기·숫자 아닌 인자·정수 offset 초과이면 THEN Studio SHALL 400으로 거절한다. 마지막 이후 페이지는 빈 `items`와 실제 총건수를 반환한다.
 4. WHERE 조회 한도 맥락에서 THE Studio SHALL 소유자·프로젝트 조건을 count 조회에도 적용하고 DB에서 조회량을 제한한다.
-5. THE 철회 영수증 목록 SHALL 대상 요청별 최대 100건 배열을 ID 내림차순으로 반환한다(기존 제한 조회 계약 유지).
+5. THE 철회 명령 목록 SHALL 대상 요청별 최대 100건 배열을 ID 내림차순으로 반환한다(기존 제한 조회 계약 유지).
 6. WHERE 프로젝트 페이지 조회에서 THE Studio SHALL 현재 버전 요청·활성 요청·장르를 페이지 단위 일괄 조회로 읽고 프로젝트 수에 비례한 추가 조회를 하지 않는다.
 
 ### R9. 소유권과 공개 경계

@@ -2,10 +2,10 @@ package com.stove.order.core.domain;
 
 import java.time.Instant;
 
-public record RefundRetryReceipt(String refundId, String previousAttemptId, String suspensionRequestEventId, Instant receivedAt) {
-    public RefundRetryReceipt {
+public record RefundRetryRecord(String refundId, String previousAttemptId, String suspensionRequestEventId, Instant receivedAt) {
+    public RefundRetryRecord {
         if (!RefundRestorationValues.uuid(refundId) || !RefundRestorationValues.uuid(previousAttemptId)
                 || !RefundRestorationValues.text(suspensionRequestEventId, 64) || !RefundRestorationValues.time(receivedAt))
-            throw new IllegalArgumentException("A durable retry receipt is required");
+            throw new IllegalArgumentException("A durable retry record is required");
     }
 }

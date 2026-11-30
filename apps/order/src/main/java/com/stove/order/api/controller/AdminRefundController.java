@@ -1,7 +1,7 @@
 package com.stove.order.api.controller;
 
 import com.stove.order.core.service.RequestRefundApprovalStop;
-import com.stove.order.core.domain.RefundApprovalStopReceipt;
+import com.stove.order.core.domain.RefundApprovalStopRecord;
 import com.stove.order.api.controller.dto.RefundApprovalStopBody;
 import com.stove.order.api.controller.dto.RefundApprovalStopResponse;
 import java.net.URI;
@@ -42,8 +42,8 @@ public class AdminRefundController {
             description="지정한 현재 승인 회차의 Payment 실행 요청 저장 전까지만 중단합니다. ADMIN sub·필수 사유를 보존하고 같은 명령·대상·담당자·내용은 최초 영수증을 반환합니다. 필요한 실제 이용권 복구를 확인한 뒤 새 심사 회차로 복귀합니다. 202는 접수이며 복구 완료가 아닙니다.")
     public ResponseEntity<ApiResponse<RefundApprovalStopResponse>> stop(@CurrentSubject String operator,
             @PathVariable String refundId, @RequestBody RefundApprovalStopBody body) {
-        RefundApprovalStopReceipt receipt=stop.execute(body.toInput(refundId,operator));
-        return ResponseEntity.accepted().location(URI.create("/api/v1/admin/refunds/"+refundId)).cacheControl(CacheControl.noStore()).body(ApiResponse.ok(RefundApprovalStopResponse.from(receipt)));
+        RefundApprovalStopRecord record=stop.execute(body.toInput(refundId,operator));
+        return ResponseEntity.accepted().location(URI.create("/api/v1/admin/refunds/"+refundId)).cacheControl(CacheControl.noStore()).body(ApiResponse.ok(RefundApprovalStopResponse.from(record)));
     }
 
     private final DecideRefund decide;

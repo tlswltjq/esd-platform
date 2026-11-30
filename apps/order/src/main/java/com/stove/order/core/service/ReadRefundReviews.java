@@ -37,7 +37,7 @@ public class ReadRefundReviews {
         Order order = orders.findByOrderNo(refund.getOrderNo()).orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         return new RefundReviewView(refund.getRefundId(), order.getOrderNo(), order.getBuyerSubject(), order.getProductCode(),
                 order.getTitle(), order.getAmount(), order.getCurrency(), order.getResultOccurredAt(), refund.getReceivedAt(),
-                refund.getStatus(), refund.reviewReceipt(), refund.getCurrentReviewId() == null ? null
+                refund.getStatus(), refund.reviewRecord(), refund.getCurrentReviewId() == null ? null
                         : rounds.findByReviewId(refund.getCurrentReviewId()).orElseThrow(() -> new BusinessException(ErrorCode.CONFLICT)).view(),
                 RefundAmountView.from(order, refund), refund.getLicenseGrantWaitStartedAt(), refund.getLicenseSuspensionWaitStartedAt(),
                 refund.getLicenseRestorationWaitStartedAt(), refund.getApprovalStopWaitStartedAt());

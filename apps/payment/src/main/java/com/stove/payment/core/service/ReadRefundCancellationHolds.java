@@ -53,6 +53,6 @@ public class ReadRefundCancellationHolds {
                 hold.rejectionTypePreview(), hold.rejectionTypeLength(), hold.observedAt(), hold.activated(),
                 execution.isCurrentCancellationHold(hold.holdId()), resumable, execution.getFirstCancellationPreparedAt(),
                 execution.cancellationResumeDeadline(), execution.getStatus(), execution.getRefundConfirmedAt(),
-                hold.receipt(), hold.operatorSubject(), hold.resumeNote());
+                hold.resumeRecord(), hold.operatorSubject(), hold.resumeNote());
     }
 }

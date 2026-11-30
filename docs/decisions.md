@@ -3036,6 +3036,20 @@
 - 구분: 추천 수용
 - 결과: [PR #302](https://github.com/tlswltjq/esd-platform/pull/302), 근거 색인 행
 
+<a id="command-record-term"></a>
+## 같은 명령의 재전송에 처음 결과로 답하려고 남기는 것을 "명령 기록"으로 부른다 — 타입은 `*Record`
+- 문제: [결정 split-receipt-term](#split-receipt-term)의 2번 뜻. 운영자·창작자의 명령을 받았다는 사실을 저장해 두고 같은 `requestId`가 다시 오면 그것을 그대로 돌려주는데, 이것을 Order `RefundRetryReceipt`·`RefundApprovalStopReceipt`·`RefundReconsiderationReceipt`·`RefundReviewReceipt`, Payment `ApprovalClosureReceipt`·`RefundClosureReceipt`·`RefundCancellationResumeReceipt`, Studio `ProjectRequestCommand`의 `receipt()`라 불렀다. 스펙 표현은 "명령 영수증"·"최초 영수증"·"판정 영수증"·"창작자 영수증"으로 갈렸고, Studio 스펙은 "명령 = 지시의 내구 영수증"이라 정의해 명령과 영수증이 같은 것을 가리켰다.
+- 선택지: A 명령 기록, 타입 `*Record` / B 명령 결과, 타입 `*Result` / C 접수 확인, 타입 `*Acknowledgment` (추천: A — 실체가 저장해 둔 기록이고, 받은 시각만 담든 판정·종결 내용까지 담든 "기록"은 둘 다 맞다. Payment API에 이미 `ApprovalClosureRecordResponse`가 있다. B의 `Result`는 이 코드에서 업무 결과(`PaymentResult`·`ProjectReviewResult`)에 쓰여 `RefundRetryResult`가 환불의 성패로 읽히고, C는 처리 내용을 담는 타입에 맞지 않는다)
+- 내 의견: "A"
+- 선택: A — 추천 수용. 아래 세부는 구현하며 정했다(AI 해석).
+  - Order·Payment의 일곱 타입은 `*Receipt`를 `*Record`로 바꿨다. 그 타입을 돌려주는 메서드는 `Refund.reviewRecord()`, `RefundReviewRound.decisionRecord()`·`applicationRecord()`, `RefundApprovalStop.stopRecord(...)`, `RefundCancellationHold.resumeRecord()`다.
+  - 운영자 응답 `AdminRefundApprovalStopResponse`의 JSON 필드 `receipt`는 `record`다.
+  - Studio는 표·클래스(`studio_request_command`·`ProjectRequestCommand`)가 이미 "명령"이라 스펙에서 "명령" 또는 "명령 기록"으로 부른다. `RequestProjectWithdrawal.receipt()`·`receipts()`는 `command()`·`commands()`로, 컨트롤러 메서드(OpenAPI operationId)는 `reviewWithdrawalCommand(s)`·`releaseWithdrawalCommand(s)`로 바꿨다. 경로와 응답 본문은 그대로다.
+  - 영어 "receipt"가 "받음·받은 시각"을 뜻하는 곳(환불 신청을 받은 시각의 `lateReceipt`·`requireReceiptTime`, 이벤트 수신을 말하는 테스트 이름)은 바꾸지 않았다. 명령 기록을 가리키는 테스트 이름만 `Record`로 바꿨다.
+  - Payment의 PG 환불 취소 응답(`PgRefundCancellationReceipt`·`cancellationReceipt`·열 `receipt_*`)과 웹훅 수신 기록, Settlement의 `PgReceipt`는 결정 split-receipt-term대로 플랫폼 T41에서 바꾼다.
+- 구분: 추천 수용
+- 결과: [PR #302](https://github.com/tlswltjq/esd-platform/pull/302), 근거 색인 행
+
 ---
 
 ## 검증하며 드러난 것

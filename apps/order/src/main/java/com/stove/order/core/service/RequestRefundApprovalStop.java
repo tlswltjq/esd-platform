@@ -10,7 +10,7 @@ import com.stove.order.core.domain.RefundRepository;
 import com.stove.order.core.domain.RefundReviewRound;
 import com.stove.order.core.domain.RefundReviewRoundRepository;
 import com.stove.order.core.domain.RefundApprovalStopRequest;
-import com.stove.order.core.domain.RefundApprovalStopReceipt;
+import com.stove.order.core.domain.RefundApprovalStopRecord;
 import java.time.Clock;
 import java.time.Instant;
 import lombok.RequiredArgsConstructor;
@@ -26,14 +26,14 @@ public class RequestRefundApprovalStop {
     private final RefundReviewRoundRepository rounds;
     private final Clock clock;
 
-    public RefundApprovalStopReceipt execute(RefundApprovalStopRequest input) {
+    public RefundApprovalStopRecord execute(RefundApprovalStopRequest input) {
         if (input==null) throw new BusinessException(ErrorCode.INVALID_REQUEST);
         Instant at=clock.instant();
         String orderNo=refunds.findOrderNoByRefundId(input.refundId()).orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         Order order=orders.lockByOrderNo(orderNo).orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         Refund refund=refunds.findByRefundId(input.refundId()).orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         RefundReviewRound known=rounds.findByApprovalStop_RequestId(input.requestId()).orElse(null);
-        if (known!=null) { known.getApprovalStop().requireSame(input,known); return known.getApprovalStop().receipt(known.getRefundId(),known.getReviewId()); }
+        if (known!=null) { known.getApprovalStop().requireSame(input,known); return known.getApprovalStop().stopRecord(known.getRefundId(),known.getReviewId()); }
         RefundReviewRound round=rounds.findByReviewId(input.reviewId()).orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         if (order.getStatus()!=OrderStatus.PAID) throw new BusinessException(ErrorCode.CONFLICT);
         refund.stopApproval(round,input,at);
@@ -52,7 +52,7 @@ public class RequestRefundApprovalStop {
             }
             throw collision;
         }
-        return round.getApprovalStop().receipt(refund.getRefundId(),round.getReviewId());
+        return round.getApprovalStop().stopRecord(refund.getRefundId(),round.getReviewId());
     }
     private static boolean isStopCommandCollision(String name) {
         if (name==null) return false;

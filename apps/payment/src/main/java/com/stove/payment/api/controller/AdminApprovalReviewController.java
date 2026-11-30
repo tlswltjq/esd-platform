@@ -53,8 +53,8 @@ public class AdminApprovalReviewController {
     @Operation(operationId = "recordApprovalInvestigation", summary = "관리자 승인 보류 조사 기록 추가", description = "저장된 승인 보류 근거와 조사 기록. 금융 상태와 재시도 일정을 변경하지 않습니다.")
     public ResponseEntity<ApiResponse<ApprovalInvestigationResponse>> record(@CurrentSubject String operator,
             @PathVariable String approvalId, @RequestBody ApprovalInvestigationBody body) {
-        ApprovalInvestigationResponse receipt = ApprovalInvestigationResponse.from(record.execute(body.toInput(approvalId, operator)));
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).location(URI.create("/api/v1/admin/approval-reviews/" + receipt.approvalId() + "/investigations"))
-                .body(ApiResponse.ok(receipt));
+        ApprovalInvestigationResponse recorded = ApprovalInvestigationResponse.from(record.execute(body.toInput(approvalId, operator)));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).location(URI.create("/api/v1/admin/approval-reviews/" + recorded.approvalId() + "/investigations"))
+                .body(ApiResponse.ok(recorded));
     }
 }

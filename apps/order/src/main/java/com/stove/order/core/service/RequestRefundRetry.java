@@ -11,7 +11,7 @@ import com.stove.order.core.domain.RefundRepository;
 import com.stove.order.core.domain.RefundAttempt;
 import com.stove.order.core.domain.RefundAttemptRepository;
 import com.stove.order.core.domain.RefundRetryRequest;
-import com.stove.order.core.domain.RefundRetryReceipt;
+import com.stove.order.core.domain.RefundRetryRecord;
 import jakarta.persistence.EntityManager;
 import java.time.Clock;
 import lombok.RequiredArgsConstructor;
@@ -27,7 +27,7 @@ public class RequestRefundRetry {
     private final EntityManager entityManager;
     private final Clock clock;
 
-    public RefundRetryReceipt execute(RefundRetryRequest input) {
+    public RefundRetryRecord execute(RefundRetryRequest input) {
         if (input == null) throw new BusinessException(ErrorCode.INVALID_REQUEST);
         Order order = orders.lockByOrderNo(input.orderNo()).orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         if (!order.getBuyerSubject().equals(input.buyerSubject())) throw new BusinessException(ErrorCode.NOT_FOUND);
@@ -39,6 +39,6 @@ public class RequestRefundRetry {
                     order.getProductId(), order.getProductCode(), order.getPaymentId()));
         }
         entityManager.flush();
-        return new RefundRetryReceipt(refund.getRefundId(), previous.getAttemptId(), previous.getRetrySuspensionRequestEventId(), previous.getRetryRequestedAt());
+        return new RefundRetryRecord(refund.getRefundId(), previous.getAttemptId(), previous.getRetrySuspensionRequestEventId(), previous.getRetryRequestedAt());
     }
 }

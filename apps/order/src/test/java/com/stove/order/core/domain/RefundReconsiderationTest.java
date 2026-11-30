@@ -13,13 +13,13 @@ class RefundReconsiderationTest {
     private static final Instant BASE = Instant.parse("2026-10-28T12:00:00.123456Z");
 
     @Test void aNewRoundPreservesTheOriginalRefundEligibilityAndFirstRejection() {
-        Fixture fixture = rejected(); RefundReviewReceipt first = fixture.refund().reviewReceipt();
+        Fixture fixture = rejected(); RefundReviewRecord first = fixture.refund().reviewRecord();
         RefundReviewRound next = next(fixture, fixture.first(), BASE.plusSeconds(10));
         fixture.refund().openReconsideration(fixture.first(), next);
         assertThat(next.getReviewNo()).isEqualTo(2); assertThat(next.getPreviousReviewId()).isEqualTo(fixture.first().getReviewId());
         assertThat(fixture.refund().getStatus()).isEqualTo(RefundStatus.PENDING_REVIEW);
         assertThat(fixture.refund().getReceivedAt()).isEqualTo(BASE); assertThat(fixture.refund().isAutomaticRefundEligible()).isFalse();
-        assertThat(fixture.refund().reviewReceipt()).isEqualTo(first); assertThat(fixture.refund().getSuspensionRequestEventId()).isNull();
+        assertThat(fixture.refund().reviewRecord()).isEqualTo(first); assertThat(fixture.refund().getSuspensionRequestEventId()).isNull();
     }
 
     @Test void exactlySevenDaysIsAcceptedAndOneMicrosecondLaterIsRejected() {
@@ -30,7 +30,7 @@ class RefundReconsiderationTest {
     }
 
     @Test void repeatedRejectionsCanProduceMoreThanOneReconsiderationAndOldDecisionsRemainImmutable() {
-        Fixture fixture = rejected(); RefundReviewReceipt first = fixture.first().receipt(); RefundReviewRound previous = fixture.first();
+        Fixture fixture = rejected(); RefundReviewRecord first = fixture.first().decisionRecord(); RefundReviewRound previous = fixture.first();
         for (int index = 2; index <= 5; index++) {
             Instant at = BASE.plusSeconds(index * 86400L);
             RefundReviewRound next = next(fixture, previous, at); fixture.refund().openReconsideration(previous, next);
@@ -40,7 +40,7 @@ class RefundReconsiderationTest {
             assertThat(fixture.refund().decide(new RefundReviewRequest(first.requestId(), first.refundId(), first.operatorSubject(), first.decision(), first.reason()), at)).isFalse();
             assertThat(fixture.refund().getCurrentReviewId()).isEqualTo(next.getReviewId()); previous = next;
         }
-        assertThat(fixture.refund().reviewReceipt()).isEqualTo(first);
+        assertThat(fixture.refund().reviewRecord()).isEqualTo(first);
     }
 
     @Test void anOldRoundDecisionReplayDoesNotChangeTheCurrentPendingRound() {
@@ -69,13 +69,13 @@ class RefundReconsiderationTest {
         assertThatThrownBy(() -> new RefundRoundDecisionRequest("invalid", decision(rejected().refund(), RefundReviewDecision.APPROVED))).isInstanceOf(BusinessException.class);
     }
 
-    @Test void aReceiptReplayRequiresTheSameBuyerPredecessorReasonAndCommand() {
+    @Test void aRecordReplayRequiresTheSameBuyerPredecessorReasonAndCommand() {
         Fixture fixture = rejected(); RefundReconsiderationRequest input = new RefundReconsiderationRequest(id(), fixture.refund().getOrderNo(), fixture.first().getReviewId(), "usr_buyer", "고객의 설명");
         RefundReviewRound round = RefundReviewRound.reconsider(fixture.refund(), fixture.first(), input, BASE.plusSeconds(1));
         round.requireSameApplication(fixture.refund(), input);
         assertThatThrownBy(() -> round.requireSameApplication(fixture.refund(), new RefundReconsiderationRequest(input.requestId(), input.orderNo(), input.previousReviewId(), input.buyerSubject(), "다른 설명")))
                 .isInstanceOf(BusinessException.class);
-        assertThat(round.applicationReceipt().requestId()).isEqualTo(input.requestId());
+        assertThat(round.applicationRecord().requestId()).isEqualTo(input.requestId());
     }
 
     private RefundReviewRound next(Fixture fixture, RefundReviewRound previous, Instant at) {

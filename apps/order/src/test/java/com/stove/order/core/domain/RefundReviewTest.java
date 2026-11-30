@@ -19,7 +19,7 @@ class RefundReviewTest {
         assertThat(refund.decide(input, BASE.plusSeconds(1))).isTrue();
         assertThat(refund.getStatus()).isEqualTo(RefundStatus.PENDING_LICENSE_GRANT);
         assertThat(refund.getSuspensionRequestEventId()).isNull();
-        assertThat(refund.reviewReceipt()).isEqualTo(new RefundReviewReceipt(input.requestId(), refund.getRefundId(), input.operatorSubject(), input.decision(), input.reason(), BASE.plusSeconds(1)));
+        assertThat(refund.reviewRecord()).isEqualTo(new RefundReviewRecord(input.requestId(), refund.getRefundId(), input.operatorSubject(), input.decision(), input.reason(), BASE.plusSeconds(1)));
         assertThat(refund.getReceivedAt()).isEqualTo(BASE); assertThat(refund.isAutomaticRefundEligible()).isFalse();
     }
 
@@ -29,20 +29,20 @@ class RefundReviewTest {
         assertThat(refund.getStatus()).isEqualTo(RefundStatus.REJECTED);
         assertThat(refund.getSuspensionRequestEventId()).isNull(); assertThat(refund.getCurrentAttemptId()).isNull();
         assertThat(refund.getCompletedAt()).isNull();
-        assertThat(refund.reviewReceipt().decision()).isEqualTo(RefundReviewDecision.REJECTED);
+        assertThat(refund.reviewRecord().decision()).isEqualTo(RefundReviewDecision.REJECTED);
     }
 
-    @Test void anExactReplayKeepsTheFirstReceiptAfterProcessingHasAdvanced() {
+    @Test void anExactReplayKeepsTheFirstRecordAfterProcessingHasAdvanced() {
         Refund refund = pending(); RefundReviewRequest input = request(refund, RefundReviewDecision.APPROVED);
-        refund.decide(input, BASE.plusSeconds(1)); RefundReviewReceipt original = refund.reviewReceipt();
+        refund.decide(input, BASE.plusSeconds(1)); RefundReviewRecord original = refund.reviewRecord();
         ReflectionTestUtils.setField(refund, "status", RefundStatus.COMPLETED);
         assertThat(refund.decide(input, BASE.plusSeconds(60))).isFalse();
-        assertThat(refund.reviewReceipt()).isEqualTo(original);
+        assertThat(refund.reviewRecord()).isEqualTo(original);
     }
 
     @Test void anotherDecisionNewCommandOrChangedPayloadCannotRewriteTheFirstDecision() {
         Refund refund = pending(); RefundReviewRequest input = request(refund, RefundReviewDecision.APPROVED);
-        refund.decide(input, BASE.plusSeconds(1)); RefundReviewReceipt first = refund.reviewReceipt();
+        refund.decide(input, BASE.plusSeconds(1)); RefundReviewRecord first = refund.reviewRecord();
         for (RefundReviewRequest other : new RefundReviewRequest[]{
                 new RefundReviewRequest(id(), input.refundId(), input.operatorSubject(), input.decision(), input.reason()),
                 new RefundReviewRequest(input.requestId(), input.refundId(), "another-admin", input.decision(), input.reason()),
@@ -51,7 +51,7 @@ class RefundReviewTest {
             assertThatThrownBy(() -> refund.decide(other, BASE.plusSeconds(2))).isInstanceOfSatisfying(BusinessException.class,
                     failure -> assertThat(failure.errorCode()).isEqualTo(ErrorCode.CONFLICT));
         }
-        assertThat(refund.reviewReceipt()).isEqualTo(first);
+        assertThat(refund.reviewRecord()).isEqualTo(first);
     }
 
     @Test void anAutomaticRefundOrAnotherRefundIdentityCannotBeReviewed() {
@@ -69,7 +69,7 @@ class RefundReviewTest {
         assertThatThrownBy(() -> new RefundReviewRequest(id(), pending.getRefundId(), " ", RefundReviewDecision.APPROVED, "reason")).isInstanceOf(BusinessException.class);
         assertThatThrownBy(() -> new RefundReviewRequest(id(), pending.getRefundId(), "admin", RefundReviewDecision.REJECTED, " ")).isInstanceOf(BusinessException.class);
         assertThatThrownBy(() -> pending.decide(request(pending, RefundReviewDecision.APPROVED), BASE.minusSeconds(1))).isInstanceOf(BusinessException.class);
-        assertThat(pending.reviewReceipt()).isNull(); assertThat(pending.getStatus()).isEqualTo(RefundStatus.PENDING_REVIEW);
+        assertThat(pending.reviewRecord()).isNull(); assertThat(pending.getStatus()).isEqualTo(RefundStatus.PENDING_REVIEW);
     }
 
     private RefundReviewRequest request(Refund refund, RefundReviewDecision decision) {

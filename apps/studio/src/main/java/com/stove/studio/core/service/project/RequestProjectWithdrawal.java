@@ -80,7 +80,7 @@ public class RequestProjectWithdrawal {
     }
 
     @Transactional(readOnly = true)
-    public ProjectRequestCommand receipt(Long projectId, Long requestId, Long withdrawalId,
+    public ProjectRequestCommand command(Long projectId, Long requestId, Long withdrawalId,
             String subject, ProjectRequestKind kind) {
         Project project = projects.findById(projectId).orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         project.requireOwner(subject);
@@ -92,7 +92,7 @@ public class RequestProjectWithdrawal {
     }
 
     @Transactional(readOnly = true)
-    public List<ProjectRequestCommand> receipts(Long projectId, Long requestId, String subject,
+    public List<ProjectRequestCommand> commands(Long projectId, Long requestId, String subject,
             ProjectRequestKind kind, int page, int size) {
         Project project = projects.findById(projectId).orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         project.requireOwner(subject);

@@ -80,7 +80,7 @@ public class RefundCancellationHold {
                 || !Objects.equals(operatorSubject, request.operatorSubject()) || !Objects.equals(resumeNote, request.note()))
             throw new BusinessException(ErrorCode.CONFLICT, "이미 접수한 재개 지시의 근거가 다릅니다.");
     }
-    public RefundCancellationResumeReceipt receipt() {
-        return new RefundCancellationResumeReceipt(resumeRequestId, attemptId, holdId, resumedAt);
+    public RefundCancellationResumeRecord resumeRecord() {
+        return new RefundCancellationResumeRecord(resumeRequestId, attemptId, holdId, resumedAt);
     }
 }

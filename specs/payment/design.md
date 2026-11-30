@@ -177,7 +177,7 @@ PG 시각을 Payment 시각과 비교하는 지금의 CHECK(V17·V19 `chk_refund
 | # | 트리거 \ 상태 | (없음) | `REQ` | `ADM` | `RV-전` | `RV-후` | `FC` | `끝` | 근거 |
 |---|---|---|---|---|---|---|---|---|---|
 | 1 | `POST …/approvals` 새 `requestId` | 결제 `PENDING`·진행 시도 없음·공급자 시도 ID 미사용 → `REQ` / 아니면 거절 409·404 | 거절 409 `APPROVAL_IN_PROGRESS` | 같음 | 같음 | 같음 | 같음 | 무변화(새 행은 결제 조건을 따름) | R4.1 |
-| 2 | 같은 `requestId` 재요청 | — | 같은 내용 무변화(최초 영수증) / 다른 내용 거절 `CONFLICT` | 같음 | 같음 | 같음 | 같음 | 같음 | R4.2 |
+| 2 | 같은 `requestId` 재요청 | — | 같은 내용 무변화(최초 기록) / 다른 내용 거절 `CONFLICT` | 같음 | 같음 | 같음 | 같음 | 같음 | R4.2 |
 | 3 | 작업자: PG `READY` + Order의 접수 | 무변화 | → `ADM`(`admitted_at`, 첫 준비 때 `first_prepared_at`·`confirm_deadline`) | 무변화(같은 `admissionId` 최초 접수) | 무변화(보류 중 접수 요청 안 함) | 무변화 | 무변화 | 무변화 | R4.3, P3.11-3 |
 | 4 | 작업자: 접수 응답 `ORDER_EXPIRED` | 무변화 | → `EXPIRED`(결제 `EXPIRED`) | 무변화(접수 요청 없음) | 무변화 | 무변화 | 무변화 | 무변화 | R4.10 |
 | 5 | 작업자: 접수 응답 `PRODUCT_SALE_RESTRICTED` | 무변화 | 무변화(접수 전 대기, 표현은 RC-2) | 무변화 | 무변화 | 무변화 | 무변화 | 무변화 | R4.18 |

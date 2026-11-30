@@ -19,7 +19,7 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
-/** An immutable creator instruction and its durable acceptance/final receipt. */
+/** An immutable creator instruction and its durable acceptance and final state. */
 @Entity
 @Getter
 @Table(name = "studio_request_command")

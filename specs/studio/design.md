@@ -36,7 +36,7 @@
 | `price` | BIGINT NOT NULL, `chk_studio_project_price (price >= 0)` | KRW 정수 가격 | CHECK 없음(DTO `@PositiveOrZero`만, ST-T6) |
 | `current_build_id` | BIGINT NULL, FK (`id`, `current_build_id`) → `studio_build(project_id, id)` | 대표 빌드 | FK 없음(ST-T6) |
 | `content_version` | BIGINT NOT NULL, `chk_studio_project_version (content_version >= 1)` | 작업본 버전 | CHECK 없음(ST-T6) |
-| `current_review_request_id`·`current_release_request_id` | BIGINT NULL | 가장 최근에 만든 요청(또는 영수증이 가리킨 요청). `releaseEligible`·현재 버전 요청 조회용 참조이며 상태가 아니다 | 같음 |
+| `current_review_request_id`·`current_release_request_id` | BIGINT NULL | 가장 최근에 만든 요청(또는 명령 기록이 가리킨 요청). `releaseEligible`·현재 버전 요청 조회용 참조이며 상태가 아니다 | 같음 |
 | `entity_version` | BIGINT | JPA 낙관 버전 | 같음 |
 
 장르: `studio_project_genre(project_id, genre_code)` PK, FK `ON DELETE CASCADE`(V27). 코드 값 검증은 `GenreCatalog`(코드 정의, 결정 71)가 한다 — DB에 코드 목록 CHECK를 두지 않는 것은 선택 중지 코드도 과거 행에 남아야 하기 때문이다(결정 73).
@@ -92,7 +92,7 @@
 칸 조합 CHECK(목표): `(status='WITHDRAWN') = (withdrawn_by IS NOT NULL)`, `(status='CLOSED') = (closed_by IS NOT NULL)`, `reject_reason IS NULL OR status='REJECTED'`, `(status='REQUESTED') = (result_received_at IS NULL)`.
 출시 요청은 스냅샷을 따로 저장하지 않고 `review_request_id`의 스냅샷을 그대로 이벤트에 싣는다(정본 하나, 원칙 ③).
 
-### `studio_request_command` — 명령 영수증
+### `studio_request_command` — 명령 기록
 
 | 칸 | 타입·제약 | 뜻 | 지금 |
 |---|---|---|---|
@@ -152,7 +152,7 @@ Studio에는 업무 상태를 직접 바꾸는 운영자 명령이 없다(운영
 | 상태 \ 트리거 | H1 | H2 | H3 | H4 | H5·H6 | H7·H8 | H9 | E1~E12·EX | J1·O1·O2 |
 |---|---|---|---|---|---|---|---|---|---|
 | 없음 | 허용 → 있음(`contentVersion=1`). 같은 `productCode`가 있으면 거절 409 | 거절 404 | 거절 404 | 거절 404 | 거절 404 | 거절 404 | 거절 404 | 영구 실패(EX) | 무변화 |
-| 있음 | 거절 409(코드 중복) | 소유자 아님 403 · 기대 버전 불일치 409 · 같은 값 무변화 · 다른 값 허용 → `contentVersion+1` | 소유자 아님 403 · 기대 버전 불일치 409 · 빌드 버전 중복 409 · 형식·크기 위반 400·413 · 성공 허용 → 대표 빌드 교체, `contentVersion+1` | 소유자 아님 403 · 형식·크기 위반 400·413 · 읽은 뒤 버전이 바뀜 409 · 성공 허용 → `thumbnail_url` 교체, `contentVersion+1` | 아래 판정표. 새 요청이 생기거나 영수증이 요청을 가리키면 `current_*_request_id`만 갱신(버전 무변화) | 무변화(Project 잠금만) | 무변화 | 무변화(Project 잠금만) | 무변화 |
+| 있음 | 거절 409(코드 중복) | 소유자 아님 403 · 기대 버전 불일치 409 · 같은 값 무변화 · 다른 값 허용 → `contentVersion+1` | 소유자 아님 403 · 기대 버전 불일치 409 · 빌드 버전 중복 409 · 형식·크기 위반 400·413 · 성공 허용 → 대표 빌드 교체, `contentVersion+1` | 소유자 아님 403 · 형식·크기 위반 400·413 · 읽은 뒤 버전이 바뀜 409 · 성공 허용 → `thumbnail_url` 교체, `contentVersion+1` | 아래 판정표. 새 요청이 생기거나 명령 기록이 요청을 가리키면 `current_*_request_id`만 갱신(버전 무변화) | 무변화(Project 잠금만) | 무변화 | 무변화(Project 잠금만) | 무변화 |
 
 ### Build
 
@@ -166,16 +166,16 @@ Studio에는 업무 상태를 직접 바꾸는 운영자 명령이 없다(운영
 | 순서 | 조건 | 심사(H5) | 출시(H6) |
 |---|---|---|---|
 | 1 | Project 없음 / 소유자 아님 | 404 / 403 | 404 / 403 |
-| 2 | 같은 (종류, `requestId`) 영수증 있음 | H5r: 영수증의 요청 반환 · H5x: 409 | H6r · H6x 같음 |
+| 2 | 같은 (종류, `requestId`) 명령 기록 있음 | H5r: 명령 기록의 요청 반환 · H5x: 409 | H6r · H6x 같음 |
 | 3 | 기대 `contentVersion` ≠ 현재 | 409 | 409 |
 | 4 | (출시만) 현재 버전 심사 요청이 `APPROVED` 아님 | — | 409 |
 | 5 | 활성 요청이 다른 버전 | 409 | 409 |
 | 6 | 활성 요청이 현재 버전이고 `PENDING` 철회 명령 있음 | 409 | 409 |
-| 7 | 활성 요청이 현재 버전이고 철회 명령 없음 | 새 요청 없이 영수증(`ACCEPTED`) → 활성 요청, 202(R5.8) | 같음 |
-| 8 | 현재 버전 요청이 `APPROVED`(심사) / `COMPLETED`(출시) | 새 요청 없이 영수증 → 그 요청, 202(R3.9) | 같음(R4.9) |
+| 7 | 활성 요청이 현재 버전이고 철회 명령 없음 | 새 요청 없이 명령 기록(`ACCEPTED`) → 활성 요청, 202(R5.8) | 같음 |
+| 8 | 현재 버전 요청이 `APPROVED`(심사) / `COMPLETED`(출시) | 새 요청 없이 명령 기록 → 그 요청, 202(R3.9) | 같음(R4.9) |
 | 9 | (심사만) 작업본 미준비·장르 위반 | 409 | — |
 | 10 | 대표 빌드(심사) / 스냅샷 빌드(출시) 객체 크기 ≠ `fileSize` | 409 | 409 |
-| 11 | 그 밖(현재 버전 요청이 없음·`REJECTED`·`WITHDRAWN`·(출시)`CLOSED`) | 허용: 요청 `REQUESTED` + 영수증 + `ProjectReviewRequested` Outbox, 202 | 허용: 요청 `REQUESTED` + 영수증 + `ProjectReleaseRequested` Outbox, 202 |
+| 11 | 그 밖(현재 버전 요청이 없음·`REJECTED`·`WITHDRAWN`·(출시)`CLOSED`) | 허용: 요청 `REQUESTED` + 명령 기록 + `ProjectReviewRequested` Outbox, 202 | 허용: 요청 `REQUESTED` + 명령 기록 + `ProjectReleaseRequested` Outbox, 202 |
 
 ### 심사 요청 `ReviewRequestStatus`
 
@@ -188,9 +188,9 @@ Studio에는 업무 상태를 직접 바꾸는 운영자 명령이 없다(운영
 
 | 상태 \ 트리거 | H5(새 `requestId`) | H5r · H5x | H7 | H7r · H7x | E1 | E2 | E3 | E4 | E5 | EX | H2·H3·H4·H6·H8·E6~E12 | J1·O1 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 없음 | 판정표 11이면 허용 → `REQUESTED` | 쌍 없음: 영수증과 행은 한 트랜잭션에 생긴다 → 무변화 | 거절 404 | 쌍 없음 → 무변화 | 영구 실패(대상 없음) | 영구 실패 | 영구 실패 | 영구 실패 | 영구 실패 | 영구 실패 | 무변화 | 무변화 |
-| `REQUESTED` | 같은 버전·철회 없음: 무변화(영수증만, 판정표 7) · 그 밖 거절 409(판정표 5·6) | 무변화(같은 요청 반환) · 거절 409 | 철회 명령 없으면 허용: 행 무변화, 명령 `PENDING` 생성 · `PENDING` 있으면 거절 409 | 무변화(기존 영수증) · 거절 409 | 허용 → `APPROVED`(`decided_by`, `finalized_at`), 자리 해제 | 허용 → `REJECTED`(`feedback`·`decided_by`), 자리 해제 | 허용 → `WITHDRAWN`(`withdrawn_by`·`withdrawal_reason`), 자리 해제. 같은 트랜잭션에서 명령 `WITHDRAWN` | 허용 → `APPROVED`(`decided_by` NULL, E1이 채움), 자리 해제. 명령 `DENIED` | 허용 → `REJECTED`(`feedback` NULL, E2가 채움), 자리 해제. 명령 `DENIED` | 영구 실패 | 무변화(스냅샷 불변) | 무변화 |
-| `APPROVED` | 현재 버전이면 무변화(영수증만, 판정표 8) · 과거 버전이면 무변화(이 행과 무관) | 무변화 · 거절 409 | 거절 409(이미 최종) | 무변화 · 거절 409 | 무변화. `decided_by`가 NULL이면 채움(E4가 먼저 온 경우) | 영구 실패(모순, MC-ST2) | 영구 실패 | 무변화 | 영구 실패 | 영구 실패 | 무변화(H6은 이 행을 읽기만) | 무변화 |
+| 없음 | 판정표 11이면 허용 → `REQUESTED` | 쌍 없음: 명령 기록과 행은 한 트랜잭션에 생긴다 → 무변화 | 거절 404 | 쌍 없음 → 무변화 | 영구 실패(대상 없음) | 영구 실패 | 영구 실패 | 영구 실패 | 영구 실패 | 영구 실패 | 무변화 | 무변화 |
+| `REQUESTED` | 같은 버전·철회 없음: 무변화(명령 기록만, 판정표 7) · 그 밖 거절 409(판정표 5·6) | 무변화(같은 요청 반환) · 거절 409 | 철회 명령 없으면 허용: 행 무변화, 명령 `PENDING` 생성 · `PENDING` 있으면 거절 409 | 무변화(기존 명령 기록) · 거절 409 | 허용 → `APPROVED`(`decided_by`, `finalized_at`), 자리 해제 | 허용 → `REJECTED`(`feedback`·`decided_by`), 자리 해제 | 허용 → `WITHDRAWN`(`withdrawn_by`·`withdrawal_reason`), 자리 해제. 같은 트랜잭션에서 명령 `WITHDRAWN` | 허용 → `APPROVED`(`decided_by` NULL, E1이 채움), 자리 해제. 명령 `DENIED` | 허용 → `REJECTED`(`feedback` NULL, E2가 채움), 자리 해제. 명령 `DENIED` | 영구 실패 | 무변화(스냅샷 불변) | 무변화 |
+| `APPROVED` | 현재 버전이면 무변화(명령 기록만, 판정표 8) · 과거 버전이면 무변화(이 행과 무관) | 무변화 · 거절 409 | 거절 409(이미 최종) | 무변화 · 거절 409 | 무변화. `decided_by`가 NULL이면 채움(E4가 먼저 온 경우) | 영구 실패(모순, MC-ST2) | 영구 실패 | 무변화 | 영구 실패 | 영구 실패 | 무변화(H6은 이 행을 읽기만) | 무변화 |
 | `REJECTED` | 무변화(이 행과 무관, 판정표 11로 새 행) | 무변화 · 거절 409 | 거절 409 | 무변화 · 거절 409 | 영구 실패(모순, MC-ST2) | 같은 사유면 무변화, `feedback` NULL이면 채움 · 다른 사유면 영구 실패 | 영구 실패 | 영구 실패 | 무변화 | 영구 실패 | 무변화 | 무변화 |
 | `WITHDRAWN` | 무변화(이 행과 무관, 새 행 — 결정 59) | 무변화 · 거절 409 | 거절 409 | 무변화 · 거절 409 | 영구 실패(MC-ST2) | 영구 실패(MC-ST2) | 같은 `withdrawalId`면 무변화 · 다르면 영구 실패 | 영구 실패 | 영구 실패 | 영구 실패 | 무변화 | 무변화 |
 
@@ -207,8 +207,8 @@ Studio에는 업무 상태를 직접 바꾸는 운영자 명령이 없다(운영
 | 상태 \ 트리거 | H6(새 `requestId`) | H6r · H6x | H8 | H8r · H8x | E6 | E7 | E8 | E9 | E10 | E11 | E12 | EX | 그 밖(H2~H5·H7·E1~E5) | J1·O1 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | 없음 | 판정표 11이면 허용 → `REQUESTED` | 쌍 없음 → 무변화 | 거절 404 | 쌍 없음 → 무변화 | 영구 실패 | 영구 실패 | 영구 실패 | 영구 실패 | 영구 실패 | 영구 실패 | 영구 실패 | 영구 실패 | 무변화 | 무변화 |
-| `REQUESTED` | 같은 버전·철회 없음: 무변화(영수증만) · 그 밖 거절 409 | 무변화 · 거절 409 | 철회 명령 없으면 허용: 행 무변화, 명령 `PENDING` · 있으면 거절 409 | 무변화 · 거절 409 | 허용 → `COMPLETED`, 자리 해제 | 허용 → `REJECTED`(`reject_reason`), 자리 해제 | 허용 → `CLOSED`(`closed_by`·`close_reason`), 자리 해제(R7.7) | 허용 → `WITHDRAWN`(`withdrawn_by`·`withdrawal_reason`), 자리 해제, 명령 `WITHDRAWN` | 허용 → `COMPLETED`, 자리 해제, 명령 `DENIED` | 허용 → `REJECTED`(`reject_reason` NULL, E7이 채움), 자리 해제, 명령 `DENIED` | 허용 → `CLOSED`(`closed_by`는 E8이 채움. 같은 그룹·토픽·키라 E8이 먼저 오므로 방어 칸, [결정 184](../../docs/decisions.md#withdrawal-denied-closed)), 자리 해제, 명령 `DENIED` | 영구 실패 | 무변화 | 무변화 |
-| `COMPLETED` | 현재 버전이면 무변화(영수증만, 판정표 8) · 과거 버전이면 무변화 | 무변화 · 거절 409 | 거절 409(이미 최종) | 무변화 · 거절 409 | 무변화 | 영구 실패(MC-ST2) | 영구 실패 | 영구 실패 | 무변화 | 영구 실패 | 영구 실패 | 영구 실패 | 무변화 | 무변화 |
+| `REQUESTED` | 같은 버전·철회 없음: 무변화(명령 기록만) · 그 밖 거절 409 | 무변화 · 거절 409 | 철회 명령 없으면 허용: 행 무변화, 명령 `PENDING` · 있으면 거절 409 | 무변화 · 거절 409 | 허용 → `COMPLETED`, 자리 해제 | 허용 → `REJECTED`(`reject_reason`), 자리 해제 | 허용 → `CLOSED`(`closed_by`·`close_reason`), 자리 해제(R7.7) | 허용 → `WITHDRAWN`(`withdrawn_by`·`withdrawal_reason`), 자리 해제, 명령 `WITHDRAWN` | 허용 → `COMPLETED`, 자리 해제, 명령 `DENIED` | 허용 → `REJECTED`(`reject_reason` NULL, E7이 채움), 자리 해제, 명령 `DENIED` | 허용 → `CLOSED`(`closed_by`는 E8이 채움. 같은 그룹·토픽·키라 E8이 먼저 오므로 방어 칸, [결정 184](../../docs/decisions.md#withdrawal-denied-closed)), 자리 해제, 명령 `DENIED` | 영구 실패 | 무변화 | 무변화 |
+| `COMPLETED` | 현재 버전이면 무변화(명령 기록만, 판정표 8) · 과거 버전이면 무변화 | 무변화 · 거절 409 | 거절 409(이미 최종) | 무변화 · 거절 409 | 무변화 | 영구 실패(MC-ST2) | 영구 실패 | 영구 실패 | 무변화 | 영구 실패 | 영구 실패 | 영구 실패 | 무변화 | 무변화 |
 | `REJECTED` | 무변화(새 행 — R4.8) | 무변화 · 거절 409 | 거절 409 | 무변화 · 거절 409 | 영구 실패(MC-ST2) | 같은 사유 무변화, NULL이면 채움 · 다른 사유 영구 실패 | 영구 실패 | 영구 실패 | 영구 실패 | 무변화 | 영구 실패 | 영구 실패 | 무변화 | 무변화 |
 | `WITHDRAWN` | 무변화(새 행 — 결정 58) | 무변화 · 거절 409 | 거절 409 | 무변화 · 거절 409 | 영구 실패(MC-ST2, **1회차 지적 B3, 판정 전** — 철회된 요청이 늦은 승인으로 공개되면 여기서 드러난다) | 영구 실패 | 영구 실패 | 같은 `withdrawalId` 무변화 · 다르면 영구 실패 | 영구 실패 | 영구 실패 | 영구 실패 | 영구 실패 | 무변화 | 무변화 |
 | `CLOSED` | 무변화(새 행 — 결정 168) | 무변화 · 거절 409 | 거절 409 | 무변화 · 거절 409 | 영구 실패 | 영구 실패 | 무변화 | 영구 실패 | 영구 실패 | 영구 실패 | 무변화 | 영구 실패 | 무변화 | 무변화 |
@@ -226,7 +226,7 @@ E8 행은 플랫폼 흐름 1의 S6b다(단계 목록에 S6b가 빠진 것은 **1
 | 상태 \ 트리거 | H7·H8(새 `requestId`) | H7r·H8r | H7x·H8x | 철회됨(E3·E9, 이 명령의 `withdrawalId`) | 철회 거절(E4·E5·E10·E11·E12, 이 명령) | 대상의 판정·출시 결과(E1·E2·E6·E7·E8) | EX(종류·대상·행위자 불일치, 같은 결과 `eventId`가 다른 명령에 이미 쓰임) | 그 밖·J1·O1 |
 |---|---|---|---|---|---|---|---|---|
 | 없음 | 대상 `REQUESTED`이고 `PENDING` 없음: 허용 → `PENDING` + 철회 요청 Outbox, 202 · 대상 최종 409 · 대상 없음·다른 Project 404 · `PENDING` 있음 409 | 쌍 없음 → 무변화 | 쌍 없음 → 무변화 | 영구 실패(명령 없음) | 영구 실패 | 무변화 | 영구 실패 | 무변화 |
-| `PENDING` | 이 명령과 무관(다른 `requestId`는 같은 대상이면 409) | 무변화(기존 영수증, 202) | 거절 409 | 허용 → `WITHDRAWN`(`finalized_at`), 대상도 `WITHDRAWN` | 허용 → `DENIED`(`denied_target_status`, `finalized_at`). 대상이 `REQUESTED`면 그 상태로 채우고, 이미 최종이면 같은 값이어야 한다(다르면 영구 실패) | 무변화(명령은 철회 결과로만 끝난다. 대상은 최종이 되어 자리가 풀린다) | 영구 실패 | 무변화 |
+| `PENDING` | 이 명령과 무관(다른 `requestId`는 같은 대상이면 409) | 무변화(기존 명령 기록, 202) | 거절 409 | 허용 → `WITHDRAWN`(`finalized_at`), 대상도 `WITHDRAWN` | 허용 → `DENIED`(`denied_target_status`, `finalized_at`). 대상이 `REQUESTED`면 그 상태로 채우고, 이미 최종이면 같은 값이어야 한다(다르면 영구 실패) | 무변화(명령은 철회 결과로만 끝난다. 대상은 최종이 되어 자리가 풀린다) | 영구 실패 | 무변화 |
 | `WITHDRAWN` | 무관 | 무변화 | 거절 409 | 같은 결과면 무변화 | 영구 실패 | 무변화(대상 행 표가 판정) | 영구 실패 | 무변화 |
 | `DENIED` | 무관 | 무변화 | 거절 409 | 영구 실패 | 같은 `targetStatus`면 무변화 · 다르면 영구 실패 | 무변화 | 영구 실패 | 무변화 |
 
@@ -234,8 +234,8 @@ E8 행은 플랫폼 흐름 1의 S6b다(단계 목록에 S6b가 빠진 것은 **1
 
 | 상태 \ 트리거 | H5·H6 새 `requestId` | H5r·H6r | H5x·H6x | 그 밖 모든 트리거 |
 |---|---|---|---|---|
-| 없음 | 판정표 7·8·11이면 허용 → `ACCEPTED`(대상 요청 ID) · 판정표 1~6·9·10이면 영수증 없이 거절 | 쌍 없음 → 무변화 | 쌍 없음 → 무변화 | 무변화 |
-| `ACCEPTED` | 이 영수증과 무관 | 무변화(같은 요청 반환, 202) | 거절 409 | 무변화(영수증은 결과를 갖지 않는다 — 결과는 요청 행이 정본) |
+| 없음 | 판정표 7·8·11이면 허용 → `ACCEPTED`(대상 요청 ID) · 판정표 1~6·9·10이면 명령 기록 없이 거절 | 쌍 없음 → 무변화 | 쌍 없음 → 무변화 | 무변화 |
+| `ACCEPTED` | 이 명령 기록과 무관 | 무변화(같은 요청 반환, 202) | 거절 409 | 무변화(명령 기록은 결과를 갖지 않는다 — 결과는 요청 행이 정본) |
 
 ## API 계약
 
@@ -256,12 +256,12 @@ E8 행은 플랫폼 흐름 1의 S6b다(단계 목록에 S6b가 빠진 것은 **1
 | GET `/projects/{id}/review-requests` | CREATOR·소유자 | `page`·`size` | 페이지 | 400·403·404 | 조회 |
 | POST `/projects/{id}/release-requests` | CREATOR·소유자 | `requestId`·`contentVersion` | 202 출시 요청 | 400·403·404·409 | `(project, REQUEST_RELEASE, requestId)` |
 | GET `/projects/{id}/release-requests` | CREATOR·소유자 | `page`·`size` | 페이지 | 400·403·404 | 조회 |
-| POST `/projects/{id}/review-requests/{t}/withdrawals` | CREATOR·소유자 | `requestId`·`reason?`(≤2000) | 202 영수증, `no-store` | 400·403·404·409 | `(project, WITHDRAW_REVIEW, requestId)` |
-| GET `/projects/{id}/review-requests/{t}/withdrawals[/{w}]` | CREATOR·소유자 | — | 영수증 배열(≤100) / 영수증, `no-store` | 403·404 | 조회 |
+| POST `/projects/{id}/review-requests/{t}/withdrawals` | CREATOR·소유자 | `requestId`·`reason?`(≤2000) | 202 명령 기록, `no-store` | 400·403·404·409 | `(project, WITHDRAW_REVIEW, requestId)` |
+| GET `/projects/{id}/review-requests/{t}/withdrawals[/{w}]` | CREATOR·소유자 | — | 명령 기록 배열(≤100) / 명령 기록, `no-store` | 403·404 | 조회 |
 | POST·GET `/projects/{id}/release-requests/{t}/withdrawals[/{w}]` | 같음 | 같음 | 같음 | 같음 | `(project, WITHDRAW_RELEASE, requestId)` |
 
-- 요청·영수증 응답은 API 전용 DTO다. JPA 엔티티를 그대로 직렬화하지 않고 스냅샷 원문·`request_event_id`를 내보내지 않는다(지금 차이 ST-T11).
-- 철회 영수증 응답(목표): `id`·`kind`·`targetRequestId`·`state`·`reason`·`deniedTargetStatus`(DENIED일 때)·`finalizedAt`·`createdAt`. 판정자·반려 사유·Catalog 거절 사유는 대상 요청 응답(`decidedBy`·`feedback`·`rejectReason`)으로 본다(R6.2, 결정 176). 지금 응답의 `finalStatus`·`finalActor`·`finalFeedback`은 없앤다(ST-T1, 결정 64의 "병행 호환 경로 없이 전환"을 따른다).
+- 요청·명령 기록 응답은 API 전용 DTO다. JPA 엔티티를 그대로 직렬화하지 않고 스냅샷 원문·`request_event_id`를 내보내지 않는다(지금 차이 ST-T11).
+- 철회 명령 응답(목표): `id`·`kind`·`targetRequestId`·`state`·`reason`·`deniedTargetStatus`(DENIED일 때)·`finalizedAt`·`createdAt`. 판정자·반려 사유·Catalog 거절 사유는 대상 요청 응답(`decidedBy`·`feedback`·`rejectReason`)으로 본다(R6.2, 결정 176). 지금 응답의 `finalStatus`·`finalActor`·`finalFeedback`은 없앤다(ST-T1, 결정 64의 "병행 호환 경로 없이 전환"을 따른다).
 - 심사 판정·공개 확정·`/publish`를 수행하는 API는 없다. 운영 API는 공통 `/api/v1/ops/**`(ADMIN, `stove.messaging.ops.enabled`)뿐이다.
 
 ## 이벤트
@@ -272,7 +272,7 @@ E8 행은 플랫폼 흐름 1의 S6b다(단계 목록에 S6b가 빠진 것은 **1
 
 | 이벤트 | 플랫폼 행 | 발행 지점(같은 트랜잭션) | Studio 쪽 보장 |
 |---|---|---|---|
-| `ProjectReviewRequested` | [이벤트 목록(리터럴)](../platform/design.md#eventtype에-없는-현행-이벤트-문자열-리터럴-10개-t26), 흐름 1 S1 | `RequestProjectReview.execute`(`studio:core/service/review/RequestProjectReview.java:66-77`) — 심사 요청 행·영수증·Outbox | 요청 행의 `request_event_id` = 이벤트 `eventId`. 스냅샷은 요청 행 `snapshot`과 같은 값 |
+| `ProjectReviewRequested` | [이벤트 목록(리터럴)](../platform/design.md#eventtype에-없는-현행-이벤트-문자열-리터럴-10개-t26), 흐름 1 S1 | `RequestProjectReview.execute`(`studio:core/service/review/RequestProjectReview.java:66-77`) — 심사 요청 행·명령 기록·Outbox | 요청 행의 `request_event_id` = 이벤트 `eventId`. 스냅샷은 요청 행 `snapshot`과 같은 값 |
 | `ProjectReleaseRequested` | 같음, S4 | `RequestProjectRelease.execute`(`…/release/RequestProjectRelease.java:58-67`) | 스냅샷 = `review_request_id` 행의 스냅샷(ST-I4). `request_event_id` 저장 |
 | `ProjectReviewWithdrawalRequested` | 같음, S2 | `RequestProjectWithdrawal.execute`(`…/project/RequestProjectWithdrawal.java:64-69`) | `withdrawalId` = 명령 ID, `requestId` = 대상 요청 ID, `contentVersion` = 대상 버전 |
 | `ProjectReleaseWithdrawalRequested` | 같음, S5 | 같음(`:70-71`) | 같음 |

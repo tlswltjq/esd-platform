@@ -83,7 +83,7 @@ Payment가 하지 않는 것: 가격·결제 기한 판정(Order 정본, P1.4-3)
 
 #### 수용 기준
 1. WHEN 구매자가 `POST /api/v1/payments/{orderNo}/approvals`로 `requestId`·공급자 시도 ID(`supplierAttemptId`)·인증 토큰을 보내면 THEN Payment SHALL 본인·결제 `PENDING`·진행 중 시도 없음을 확인해 `REQUESTED` 시도로 내구 접수하고 202를 돌려주며, 처리 중 PG·Order를 호출하지 않는다.
-2. WHEN 접수 응답이 유실돼 같은 `requestId`·같은 내용이 다시 오면 THEN Payment SHALL 최초 영수증에 수렴하고, 다른 내용이면 `CONFLICT`다.
+2. WHEN 접수 응답이 유실돼 같은 `requestId`·같은 내용이 다시 오면 THEN Payment SHALL 최초 기록에 수렴하고, 다른 내용이면 `CONFLICT`다.
 3. THE Payment SHALL Order의 승인 진행 접수를 저장한 뒤에만 확정 송신을 하며, 송신 응답 요약만으로 결과를 만들지 않고 다시 조회한다(P3.11-2·P3.11-5).
 4. THE 확정 송신 본문과 토큰 SHALL 암호화해 보관하고 원문을 로그·응답·Order·Kafka에 전달하지 않는다. 재송신은 복호화한 원래 바이트·같은 멱등 키만 쓴다.
 5. WHEN 확정 송신 응답이 유실되면 THEN Payment SHALL 그 시도에 기록한 `confirmDeadline` 전까지 같은 시도 ID·멱등 키·본문으로 재송신하며 조회를 병행하고, 재시작·lease 재획득으로 준비 시각·기한을 다시 정하지 않는다(결정 33·124, (1회차 지적 B7, 판정 전)).
@@ -148,7 +148,7 @@ Payment가 하지 않는 것: 가격·결제 기한 판정(Order 정본, P1.4-3)
 13. WHEN 조회로 먼저 금융 확인(귀속 미확정, `CONFIRMED_UNATTRIBUTED`)이 기록된 뒤 같은 취소 ID·금액의 직접 성공 응답이 확인되면 THEN Payment SHALL 최초 금융 확인을 유지하고 실행을 `SUCCEEDED`(우리 요청에 귀속)로 바꾼다. 이 귀속은 Payment 기록에만 남고 이벤트로 내지 않는다. 다른 취소 ID의 성공 주장은 거절한다([결정 164](../../docs/decisions.md#attribution-in-payment), P3.21-3).
 14. WHEN 후속 실행 요청(`previousAttemptId`)이 오면 THEN Payment SHALL 같은 `PAID` 결제·같은 `refundId`·검증된 `FAILED` 선행 실행(PG 확정 실패 또는 운영자 종결 실패)·새 정지 완료 ID를 확인하고 선행 실행 하나당 후행 실행 하나만 접수한다. 판정은 식별자와 `refund_execution` 행 잠금으로만 하고 Order 요청 시각과 Payment 실패 확정 시각을 비교하지 않는다(P3.19-2·P3.23-6, U2 PAY-1).
 15. WHILE 실행이 `HELD`이면 THE Payment SHALL Kafka 재전달·재송신 작업·내부 호출 어디서도 송신하지 않으며, 조회 회복이나 설정 수정만으로 보류를 풀지 않는다.
-16. WHEN ADMIN이 보류를 재개하면 THEN Payment SHALL 현재 보류 ID·금융 미확정·`cancellationResendDeadline` 전·새 접수 응답/완료/부분 취소 없음·실패 종결 진행 중 아님을 확인한 뒤 다음 송신 대상으로만 등록하고 재송신 단계를 초기화하지 않는다. 같은 `requestId`·내용은 최초 영수증, 실패 종결 진행 중이면 409 `REFUND_CLOSURE_BUSY`다(P3.20-3, I19).
+16. WHEN ADMIN이 보류를 재개하면 THEN Payment SHALL 현재 보류 ID·금융 미확정·`cancellationResendDeadline` 전·새 접수 응답/완료/부분 취소 없음·실패 종결 진행 중 아님을 확인한 뒤 다음 송신 대상으로만 등록하고 재송신 단계를 초기화하지 않는다. 같은 `requestId`·내용은 최초 기록, 실패 종결 진행 중이면 409 `REFUND_CLOSURE_BUSY`다(P3.20-3, I19).
 17. WHEN 첫 송신을 준비하면 THEN Payment SHALL `firstCancellationPreparedAt`과 adapter가 준 `cancellationResendDeadline`을 한 번만 기록하고, 그 값을 `confirmationDelayAt`으로 실은 `RefundExecutionPrepared`를 같은 트랜잭션에 쓴다(P3.19-3, P1.4-4).
 18. THE PG가 찍은 시각(`requestedAt`·`cancelledAt`) SHALL 값으로만 저장한다. Payment는 이 값을 자기 관측 시각과 비교해 근거를 무효로 보지 않고, DB 제약도 이 비교를 하지 않는다. 같은 PG가 찍은 시각끼리의 순서 검사는 허용한다([결정 163](../../docs/decisions.md#external-clock-principle), P4.5-3, T3·MC-P10).
 19. WHILE 실행이 금융 미확정이고 `cancellationResendDeadline`을 넘었으면 THE Payment SHALL 경보 `RefundConfirmationsDelayed`와 ADMIN 지연 목록에 올리고, 시간 경과만으로 실패·복구하지 않는다(P3.20-4).

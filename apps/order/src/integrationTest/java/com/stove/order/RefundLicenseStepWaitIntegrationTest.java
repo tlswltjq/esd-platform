@@ -22,7 +22,7 @@ import com.stove.order.core.domain.RefundApprovalStopRequest;
 import com.stove.order.core.domain.RefundAttempt;
 import com.stove.order.core.domain.RefundAttemptRepository;
 import com.stove.order.core.domain.RefundFailureConfirmation;
-import com.stove.order.core.domain.RefundReconsiderationReceipt;
+import com.stove.order.core.domain.RefundReconsiderationRecord;
 import com.stove.order.core.domain.RefundReconsiderationRequest;
 import com.stove.order.core.domain.RefundRepository;
 import com.stove.order.core.domain.RefundRetryRequest;
@@ -182,12 +182,12 @@ class RefundLicenseStepWaitIntegrationTest extends OrderIntegrationTestBase {
         at(BASE.plusSeconds(60));
         decide.execute(new RefundReviewRequest(id(), secondRefund.getRefundId(), "usr_admin", RefundReviewDecision.REJECTED, "반려"));
         at(BASE.plusSeconds(120));
-        RefundReconsiderationReceipt receipt = reconsider.execute(new RefundReconsiderationRequest(id(), second.getOrderNo(),
+        RefundReconsiderationRecord record = reconsider.execute(new RefundReconsiderationRequest(id(), second.getOrderNo(),
                 secondRefund.getRefundId(), "usr_buyer", "재설치해도 실행 오류가 남았습니다"));
         assertThat(started(second, "license_suspension_wait_started_at")).isNull();
         Instant reconsidered = BASE.plusSeconds(300);
         at(reconsidered);
-        decideRound.execute(new RefundRoundDecisionRequest(receipt.reviewId(), new RefundReviewRequest(id(), secondRefund.getRefundId(),
+        decideRound.execute(new RefundRoundDecisionRequest(record.reviewId(), new RefundReviewRequest(id(), secondRefund.getRefundId(),
                 "usr_admin", RefundReviewDecision.APPROVED, "재심사 승인")));
         assertThat(status(second)).isEqualTo(RefundStatus.PENDING_LICENSE_SUSPENSION);
         assertThat(started(second, "license_suspension_wait_started_at")).isEqualTo(reconsidered);
