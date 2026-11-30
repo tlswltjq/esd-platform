@@ -87,7 +87,7 @@ class OrderPaymentLifecycleIntegrationTest extends OrderIntegrationTestBase {
         jdbc.update("DELETE FROM processed_event");
     }
 
-    @Test void internalAdmissionAndReplayReturnTheFirstReceiptEvenAfterTheDeadline() {
+    @Test void internalAdmissionAndReplayReturnTheFirstAdmissionEvenAfterTheDeadline() {
         Order order = saved("usr_buyer");
         PaymentAdmissionInput input = input(order);
         Response first = post(order.getOrderNo(), body(input), KEY, null);
@@ -156,7 +156,7 @@ class OrderPaymentLifecycleIntegrationTest extends OrderIntegrationTestBase {
     @Test void anAdmittedPaymentCompletesAfterThirtyMinutesAndPublishesThePaidFact() {
         Order order = saved("usr_buyer");
         PaymentAdmissionInput input = input(order);
-        OrderPaymentAdmission receipt = begin.execute(input).orElseThrow();
+        OrderPaymentAdmission admitted = begin.execute(input).orElseThrow();
         when(clock.instant()).thenReturn(order.getExpiresAt().plusSeconds(10));
         assertThat(expire.execute(order.getOrderNo())).isFalse();
         assertThat(scan.countPendingExpiry()).isZero();
@@ -165,7 +165,7 @@ class OrderPaymentLifecycleIntegrationTest extends OrderIntegrationTestBase {
         assertThat(stored(order).getStatus()).isEqualTo(OrderStatus.PAID);
         assertThat(scan.countPendingExpiry()).isZero();
         assertThat(stored(order).getAmount()).isEqualTo(order.getAmount());
-        assertThat(begin.execute(input).orElseThrow().getAdmittedAt()).isEqualTo(receipt.getAdmittedAt());
+        assertThat(begin.execute(input).orElseThrow().getAdmittedAt()).isEqualTo(admitted.getAdmittedAt());
         assertThat(count("SELECT COUNT(*) FROM outbox_event WHERE event_type='OrderPaid'")).isEqualTo(1);
     }
 
@@ -252,12 +252,12 @@ class OrderPaymentLifecycleIntegrationTest extends OrderIntegrationTestBase {
         assertThat(admissions.count()).isZero();
     }
 
-    @Test void simultaneousIdenticalCommandsProduceOneAdmissionAndTheSameReceipt() throws Exception {
+    @Test void simultaneousIdenticalCommandsProduceOneAdmissionAndTheSameResponse() throws Exception {
         Order order = saved("usr_buyer");
         PaymentAdmissionInput input = input(order);
-        List<String> receipts = together(() -> begin.execute(input).orElseThrow().getAdmissionId(),
+        List<String> admissionIds = together(() -> begin.execute(input).orElseThrow().getAdmissionId(),
                 () -> begin.execute(input).orElseThrow().getAdmissionId());
-        assertThat(receipts).containsExactly(input.admissionId(), input.admissionId());
+        assertThat(admissionIds).containsExactly(input.admissionId(), input.admissionId());
         assertThat(admissions.count()).isEqualTo(1);
     }
 
@@ -346,7 +346,7 @@ class OrderPaymentLifecycleIntegrationTest extends OrderIntegrationTestBase {
         assertThat(stored(order).getStatus()).isEqualTo(OrderStatus.PAYMENT_PROCESSING);
         assertThat(admissions.findByAdmissionId(input.admissionId()).orElseThrow().getClosedAt()).isNull();
     }
-    @Test void failureEndpointRequiresTheServiceKeyAndReplaysTheOriginalReceipt() {
+    @Test void failureEndpointRequiresTheServiceKeyAndReplaysTheOriginalFailedAdmission() {
         Order order=saved("usr_buyer"); PaymentAdmissionInput input=input(order); begin.execute(input).orElseThrow();
         String url="http://127.0.0.1:"+port+"/internal/v1/orders/"+order.getOrderNo()+"/payment-admissions/"+input.admissionId()+"/failure";
         Map<String,Object> body=Map.of("paymentId",input.paymentId(),"supplierAttemptId","tx-http","failedAt",order.getCreatedAt().plusSeconds(1).toString());

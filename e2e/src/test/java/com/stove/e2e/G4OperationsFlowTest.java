@@ -212,7 +212,7 @@ class G4OperationsFlowTest {
         ticket(state, actor(state, "buyerEmail"), "2", "zip2");
         E2eClient.Response admitted = G4PaymentFixture.admit(state.path("sellerOrder").asText(), state.path("sellerAdmission"));
         assertThat(admitted.status()).isEqualTo(200);
-        state.set("sellerReceipt", admitted.data());
+        state.set("sellerAdmitted", admitted.data());
         change(state, "listing", false, "preference", "LISTED", creator);
         assertThat(matches(code(state)).path("saleStatus").asText()).isEqualTo("STOPPED");
         assertThat(createOrder(state, fresh, 409).errorCode()).isEqualTo("PRODUCT_NOT_ON_SALE");
@@ -223,7 +223,7 @@ class G4OperationsFlowTest {
         assertThat(denied.errorCode()).isEqualTo("PRODUCT_SALE_RESTRICTED");
         E2eClient.Response replay = G4PaymentFixture.admit(state.path("sellerOrder").asText(), state.path("sellerAdmission"));
         assertThat(replay.status()).isEqualTo(200);
-        assertThat(replay.data()).isEqualTo(state.path("sellerReceipt"));
+        assertThat(replay.data()).isEqualTo(state.path("sellerAdmitted"));
         JsonNode sale = change(state, "sales", false, "saleStatus", "ON_SALE", creator);
         assertThat(sale.path("saleStatus").asText()).isEqualTo("BLOCKED");
         change(state, "listing", true, "hidden", true, admin);

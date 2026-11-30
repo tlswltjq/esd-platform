@@ -4,7 +4,7 @@
 
 ## 개요
 
-Order는 공개 상품 하나의 주문을 받아 **주문 당시의 상품·금액·결제 기한을 불변 값으로 고정**하고, 결제 생명주기(생성 → 승인 진행 → 성공/실패/만료)의 주문 쪽 상태와 **결제 기한의 정본**을 가진다([P1.4-3](../platform/requirements.md)). Payment가 알려 온 결제 결과를 열린 최신 승인 진행 영수증과 대조해 반영하거나 거절 사실로 드러낸다([P3.14](../platform/requirements.md)). 전액 환불의 접수·자격·심사·진행 상태를 가지며, PG 실행·조회와 취소 귀속은 Payment가, 구매 근거·보유권 상태는 License가 가진다([P3.16~P3.27](../platform/requirements.md)).
+Order는 공개 상품 하나의 주문을 받아 **주문 당시의 상품·금액·결제 기한을 불변 값으로 고정**하고, 결제 생명주기(생성 → 승인 진행 → 성공/실패/만료)의 주문 쪽 상태와 **결제 기한의 정본**을 가진다([P1.4-3](../platform/requirements.md)). Payment가 알려 온 결제 결과를 열린 최신 승인 진행 접수와 대조해 반영하거나 거절 사실로 드러낸다([P3.14](../platform/requirements.md)). 전액 환불의 접수·자격·심사·진행 상태를 가지며, PG 실행·조회와 취소 귀속은 Payment가, 구매 근거·보유권 상태는 License가 가진다([P3.16~P3.27](../platform/requirements.md)).
 
 구매자는 검증된 JWT `sub`로 식별하고, 상품 근거는 Catalog 내부 조회로만 읽는다. 제품 범위는 단일 상품·수량 1·KRW·양수 정가다.
 
@@ -17,10 +17,10 @@ Order는 공개 상품 하나의 주문을 받아 **주문 당시의 상품·금
 - **requestId**: 클라이언트 UUID 요청 식별자. `(buyerSubject, requestId)`가 유일하다.
 - **스냅샷**: 주문 시점에 고정한 `productId`·`productCode`·`title`·`contentVersion`·`listAmount`·`discountAmount`·`amount`·`currency`.
 - **결제 기한(`expiresAt`)**: 주문 생성 시각 + 설정 `stove.order.payment-window`(지금 30분, 결정 32). 생성 때 `purchase_order.expires_at`에 저장하고 바꾸지 않는다. Order가 정본이며 `OrderPlaced`·`OrderExpired`로 다른 모듈에 값으로 전달한다([P1.4-3](../platform/requirements.md), T12).
-- **승인 진행 영수증**: Payment의 승인 진행 접수(`admissionId`)를 Order가 확정해 남긴 `order_payment_admission` 한 행. 상태는 `OPEN`·`ATTEMPT_FAILED`·`RESULT_APPLIED`다(design "상태 모델").
-- **열린 최신 영수증**: 그 주문의 영수증 가운데 가장 최근에 만든 행이고 상태가 `OPEN`인 것. 주문이 `PAYMENT_PROCESSING`인 동안에만 있다.
+- **승인 진행 접수**: Payment의 승인 진행 요청(`admissionId`)을 Order가 받아들여 남긴 `order_payment_admission` 한 행. 상태는 `OPEN`·`ATTEMPT_FAILED`·`RESULT_APPLIED`다(design "상태 모델").
+- **열린 최신 접수**: 그 주문의 접수 가운데 가장 최근에 만든 행이고 상태가 `OPEN`인 것. 주문이 `PAYMENT_PROCESSING`인 동안에만 있다.
 - **결과 종류(`PaymentResultKind`)**: Order가 반영한 결제 결과의 사실 종류 — `COMPLETED`(Payment 최종 승인), `DECLINED`(결제 공급자 최종 거절), `REVIEW_CLOSED`(운영자의 승인 보류 종결). 이벤트 타입에서 정하고 사유 문자열로 정하지 않는다([결정 174](../../docs/decisions.md#review-closed-event)).
-- **결과 거절 기록**: 주문 연결값은 맞지만 열린 최신 영수증의 성공으로 반영할 수 없는 성공 결과를 Order가 반영하지 않았다는 기록. `OrderPaymentResultRejected`와 같은 트랜잭션에 쓴다([결정 153](../../docs/decisions.md#late-success-rejection)).
+- **결과 거절 기록**: 주문 연결값은 맞지만 열린 최신 접수의 성공으로 반영할 수 없는 성공 결과를 Order가 반영하지 않았다는 기록. `OrderPaymentResultRejected`와 같은 트랜잭션에 쓴다([결정 153](../../docs/decisions.md#late-success-rejection)).
 - **결제 반영 시각(`paidAt`)**: Order가 결제 결과를 받아 주문을 처음 `PAID`로 바꾼 Order 시계 시각. 자동 환불 기한의 시작이다([결정 173](../../docs/decisions.md#refund-window-order-clock)).
 - **결제 확정 시각(`resultOccurredAt`)**: Payment가 결과 이벤트에 찍은 사실 시각. 값으로만 저장하고 판정에 쓰지 않는다(매출 귀속 월 전달용, [결정 166](../../docs/decisions.md#sale-month-by-payment-confirmation)).
 - **환불 상태 / 고객 상태**: 내부 `RefundStatus`(10개)와 고객에게 보이는 상태(`PENDING_REVIEW`·`PROCESSING`·`COMPLETED`·`FAILED`·`REJECTED`). 대응은 design "상태 모델".
@@ -68,13 +68,13 @@ Order는 공개 상품 하나의 주문을 받아 **주문 당시의 상품·금
 1. THE 주문 상태 SHALL `PENDING`·`PAYMENT_PROCESSING`·`PAID`·`FAILED`·`EXPIRED` 중 하나이고, DB CHECK가 이 값만 허용한다(원칙 ④, MC-O1).
 2. THE 결제 기한 SHALL R1.4에서 저장한 `expires_at`이며, 조회·재시도·요청 재전송·설정 변경으로 바꾸지 않는다. 주문 조회에 `expiresAt`을 제공한다. 다른 모듈은 이 값을 다시 계산하지 않는다([P1.4-3](../platform/requirements.md)·[P3.10-2](../platform/requirements.md)).
 3. WHEN 승인 진행 접수(`POST /internal/v1/orders/{orderNo}/payment-admissions`)가 오면 THEN Order SHALL `X-Payment-Service-Key`를 상수 시간 비교로 검사하고, 판매 제한 여부를 Catalog에서 트랜잭션 밖으로 읽은 뒤, 주문 행 잠금 아래 Order 시계로 기한을 판정하고 구매자·원주문 이벤트(`requestEventId`)·청구액·통화를 대조한다([P3.10-3](../platform/requirements.md)).
-4. WHEN 접수가 성공하면 THEN Order SHALL 주문 `PAYMENT_PROCESSING`·`paymentId` 연결과 `OPEN` 영수증(`admissionId`·`paymentId`·`admittedAt`·원래 `expiresAt`)을 같은 트랜잭션으로 저장한다.
+4. WHEN 접수가 성공하면 THEN Order SHALL 주문 `PAYMENT_PROCESSING`·`paymentId` 연결과 `OPEN` 접수(`admissionId`·`paymentId`·`admittedAt`·원래 `expiresAt`)을 같은 트랜잭션으로 저장한다.
 5. IF 상태가 `PENDING`이어도 Order 시계가 `expiresAt`에 이르렀으면 THEN Order SHALL 먼저 `EXPIRED`와 `OrderExpired`를 커밋한 뒤 HTTP 409 `ORDER_EXPIRED`를 반환한다.
-6. WHILE 주문이 `PAYMENT_PROCESSING`이면 THE Order SHALL 시각 경과만으로 `EXPIRED`·`FAILED`로 바꾸지 않으며, 기한 안에 연 영수증의 결과는 기한 뒤에 와도 원래 주문·금액으로 반영한다([P3.10-4](../platform/requirements.md), 결정 32).
-7. WHERE 주문이 `EXPIRED`인 맥락에서 THE Order SHALL 새 승인 접수를 409 `ORDER_EXPIRED`로 거절하고 새 `requestId` 주문으로 안내하며, 기존 주문·영수증을 보존한다.
-8. WHEN 같은 `admissionId`·같은 전체 입력의 접수가 재전송되면 THEN Order SHALL 만료·`PAID` 이후에도 최초 영수증을 반환한다. IF 같은 `admissionId`를 다른 내용으로 쓰거나 `PAYMENT_PROCESSING`·`PAID`·`FAILED` 주문에 새 `admissionId`를 요청하면 THEN Order SHALL 409로 거절한다.
+6. WHILE 주문이 `PAYMENT_PROCESSING`이면 THE Order SHALL 시각 경과만으로 `EXPIRED`·`FAILED`로 바꾸지 않으며, 기한 안에 연 접수의 결과는 기한 뒤에 와도 원래 주문·금액으로 반영한다([P3.10-4](../platform/requirements.md), 결정 32).
+7. WHERE 주문이 `EXPIRED`인 맥락에서 THE Order SHALL 새 승인 접수를 409 `ORDER_EXPIRED`로 거절하고 새 `requestId` 주문으로 안내하며, 기존 주문·접수를 보존한다.
+8. WHEN 같은 `admissionId`·같은 전체 입력의 접수가 재전송되면 THEN Order SHALL 만료·`PAID` 이후에도 최초 접수를 반환한다. IF 같은 `admissionId`를 다른 내용으로 쓰거나 `PAYMENT_PROCESSING`·`PAID`·`FAILED` 주문에 새 `admissionId`를 요청하면 THEN Order SHALL 409로 거절한다.
 9. THE 기한 경계 SHALL `expiresAt` 직전 마이크로초까지 접수하고 `expiresAt`부터 새 접수를 거절한다. 구매자·원주문 이벤트·금액이 맞지 않는 접수는 거절만 하고 만료를 일으키지 않는다.
-10. WHEN Payment가 검증된 개별 시도 실패를 `POST /internal/v1/orders/{orderNo}/payment-admissions/{admissionId}/failure`로 통지하면 THEN Order SHALL 주문 행 잠금 아래 그 영수증이 이 주문의 열린 최신 영수증이고 결과가 없을 때만, Order 시계가 기한 전이면 `PENDING`(같은 주문 재결제 허용), 기한 뒤면 `EXPIRED` + `OrderExpired`로 바꾸고 영수증을 `ATTEMPT_FAILED`로 닫는다. 통지의 `failedAt`(Payment·결제 공급자 시각)은 값으로만 저장하고 Order 시계와 비교하지 않는다([P4.5-1](../platform/requirements.md), 원칙 ⑥). 이미 닫힌 영수증의 같은 통지 재전송은 최초 영수증을 반환하고 이후 승인 진행을 바꾸지 않으며, 다른 내용이면 409다.
+10. WHEN Payment가 검증된 개별 시도 실패를 `POST /internal/v1/orders/{orderNo}/payment-admissions/{admissionId}/failure`로 통지하면 THEN Order SHALL 주문 행 잠금 아래 그 접수가 이 주문의 열린 최신 접수이고 결과가 없을 때만, Order 시계가 기한 전이면 `PENDING`(같은 주문 재결제 허용), 기한 뒤면 `EXPIRED` + `OrderExpired`로 바꾸고 접수를 `ATTEMPT_FAILED`로 닫는다. 통지의 `failedAt`(Payment·결제 공급자 시각)은 값으로만 저장하고 Order 시계와 비교하지 않는다([P4.5-1](../platform/requirements.md), 원칙 ⑥). 이미 닫힌 접수의 같은 통지 재전송은 최초 접수를 반환하고 이후 승인 진행을 바꾸지 않으며, 다른 내용이면 409다.
 11. IF `EXPIRED` 주문에 성공 결과가 도착하면 THEN Order SHALL 구매 성공으로 반영하지 않고 R4.9의 결과 거절 기록과 `OrderPaymentResultRejected`를 남긴다. 409로 DLT에 보내지 않고, 자동 취소도 하지 않는다([결정 153](../../docs/decisions.md#late-success-rejection)).
 12. WHEN 만료 스캔·기한 후 승인 접수 거절·기한 후 시도 실패 통지가 주문을 처음 `EXPIRED`로 바꾸면 THEN Order SHALL 같은 트랜잭션에 `OrderExpired`(원 `requestEventId`·구매자·청구액·통화·`expiresAt`)를 쓰고, 반복 만료·재전송에는 새 통지를 내지 않는다([P3.10-5](../platform/requirements.md)).
 13. THE 내부 승인 접수·시도 실패 통지 API SHALL `X-Payment-Service-Key`만 허용하며 MEMBER Bearer로 부를 수 없고 Gateway·공개 명세에 노출하지 않는다([P1.2-2·3](../platform/requirements.md)).
@@ -84,16 +84,16 @@ Order는 공개 상품 하나의 주문을 받아 **주문 당시의 상품·금
 **사용자 스토리:** 구매자로서, 내 결제 결과가 정확히 내 주문에 반영되기를 바란다. 그래야 성공·실패를 신뢰할 수 있다.
 
 #### 수용 기준
-1. WHEN `OrderPaymentCompleted`가 처음 오면 THEN Order SHALL 주문 행 잠금 아래 주문 연결값 5개(`orderNo`·`requestEventId`·`buyerSubject`·`amount`·`currency`)와 `admissionId`·`paymentId`가 이 주문의 열린 최신 영수증과 같을 때만(주문 `PAYMENT_PROCESSING`) 주문을 `PAID`로, 영수증을 `RESULT_APPLIED`로 바꾸고 결과 식별(`paymentResultEventId`·`resultOccurredAt`·결과 종류 `COMPLETED`)·반영한 영수증 ID(`payment_admission_id`)·`paidAt`·Inbox(`order-payment-result`)·`OrderPaid` Outbox를 같은 트랜잭션에 쓴다([P3.14-1](../platform/requirements.md), I12). (1회차 지적 A3, 판정 전)
+1. WHEN `OrderPaymentCompleted`가 처음 오면 THEN Order SHALL 주문 행 잠금 아래 주문 연결값 5개(`orderNo`·`requestEventId`·`buyerSubject`·`amount`·`currency`)와 `admissionId`·`paymentId`가 이 주문의 열린 최신 접수와 같을 때만(주문 `PAYMENT_PROCESSING`) 주문을 `PAID`로, 접수를 `RESULT_APPLIED`로 바꾸고 결과 식별(`paymentResultEventId`·`resultOccurredAt`·결과 종류 `COMPLETED`)·반영한 접수 ID(`payment_admission_id`)·`paidAt`·Inbox(`order-payment-result`)·`OrderPaid` Outbox를 같은 트랜잭션에 쓴다([P3.14-1](../platform/requirements.md), I12). (1회차 지적 A3, 판정 전)
 2. THE 결과 반영 SHALL 주문 행 잠금·결과 이벤트 ID 교차 조회·Inbox 가드·상태 변경·Outbox를 같은 트랜잭션으로 처리한다.
 3. IF 이미 반영한 결과의 `eventId`·내용이 재전달되면 THEN Order SHALL 무변화로 끝내고 확정 결과를 덮어쓰지 않는다. `PAID`·`FAILED`는 끝 상태다.
 4. IF 결과의 주문 연결값이 주문과 다르거나, 결과가 가리키는 주문이 없거나, 같은 결과 `eventId`를 다른 주문이 이미 썼거나(반영 결과·거절 기록·종결 기록 모두), 이미 반영한 결과와 같은 `eventId`로 다른 내용이 오면 THEN Order SHALL 주문을 바꾸지 않고 영구 실패로 거절해 실패 보관·경보로 보낸다([P3.1-6](../platform/requirements.md)·[P2.6-3](../platform/requirements.md)).
 5. WHEN 주문을 처음 `PAID`로 바꾸면 THEN Order SHALL 같은 트랜잭션에서만 `OrderPaid`를 쓴다. `FAILED`·거절·재전달에는 쓰지 않는다([P3.14-5](../platform/requirements.md), I3).
 6. WHEN 같은 주문의 결과가 동시에 도착하면 THEN Order SHALL 주문 행 잠금으로 직렬화해 먼저 커밋한 결과를 보존한다. Inbox만 있고 맞는 반영 결과·거절 기록·종결 기록이 없으면 정상 중복으로 넘기지 않고 영구 실패로 거절한다.
 7. THE 완료 결과의 `amount` SHALL 고객 청구액이며 수수료 공제 뒤 입금액·판매자 지급액과 비교하지 않는다. 선택적 `pgPaidAmount`·`pgDiscountAmount`는 둘 다 있고 합계가 `amount`일 때만 받는다(I1).
-8. WHEN `OrderPaymentReviewClosed`(운영자의 승인 보류 종결, [결정 174](../../docs/decisions.md#review-closed-event))가 처음 오면 THEN Order SHALL 주문 연결값을 대조한 뒤 (a) `PAYMENT_PROCESSING`이고 `admissionId`·`paymentId`가 열린 최신 영수증과 같거나 (b) `PENDING`이고 `admissionId`가 null이면 주문을 `FAILED`(결과 종류 `REVIEW_CLOSED`)로 바꾸고, (c) `EXPIRED`이면 주문을 `EXPIRED`로 둔 채 종결 기록(`order_expired_review_closure`)과 Inbox를 같은 트랜잭션에 남긴다([P3.13-4](../platform/requirements.md), 결정 115). 같은 종결의 재전달은 무변화다. 같은 주문의 다른 종결 결과, (a)·(b)·(c) 밖의 조합은 영구 실패다. 이행 기간에는 `OrderPaymentFailed`(`reasonCode = REVIEW_CLOSED`)를 `api.listener`에서 같은 내부 입력으로 바꿔 받는다([P2.7-4](../platform/requirements.md)).
-9. IF 성공 결과(`OrderPaymentCompleted`)의 주문 연결값은 맞지만 R4.1로 반영할 수 없으면(주문 `PENDING`·`EXPIRED`·`FAILED`, 영수증 `ATTEMPT_FAILED`, 다른 `admissionId`, 이미 다른 결과로 `PAID`) THEN Order SHALL 주문·영수증을 바꾸지 않고 `OrderPaid`를 만들지 않으며, 같은 트랜잭션에 Inbox·결과 거절 기록(`order_payment_result_rejection`)·`OrderPaymentResultRejected`(주문 연결값 5개·`rejectedResultEventId`·`paymentId`·`admissionId`·`rejectionReason` ∈ {`NO_OPEN_ADMISSION`, `ADMISSION_MISMATCH`, `ORDER_CLOSED`}) Outbox를 쓴다. 같은 거절 결과의 재전달은 무변화이고 Outbox를 다시 쓰지 않는다([P3.14-2](../platform/requirements.md), [결정 153](../../docs/decisions.md#late-success-rejection), I12). (1회차 지적 A1, 판정 전)
-10. WHEN `OrderPaymentFailed`(결제 공급자가 그 결제를 최종 거절함)가 처음 오고 주문 연결값이 맞으면 THEN Order SHALL (a) `PAYMENT_PROCESSING`이고 `admissionId`·`paymentId`가 열린 최신 영수증과 같거나 (b) `PENDING`이고 `admissionId`가 null일 때 주문을 `FAILED`(결과 종류 `DECLINED`, 사유 코드·사유 저장)로 바꾸고 영수증이 있으면 `RESULT_APPLIED`로 닫는다([P3.14-3](../platform/requirements.md)). IF 주문이 `EXPIRED`이고 `admissionId`가 null이면 THEN Order SHALL 주문을 `EXPIRED`로 두고 결과 `eventId`·결과 종류 `DECLINED`·사유 코드를 만료 주문 결과 기록(`order_expired_review_closure` 일반화)에 남긴다. 경보·고객 안내 변화는 없다([결정 185](../../docs/decisions.md#expired-order-declined)). 그 밖의 조합은 영구 실패다. (1회차 지적 B6, 판정 전)
+8. WHEN `OrderPaymentReviewClosed`(운영자의 승인 보류 종결, [결정 174](../../docs/decisions.md#review-closed-event))가 처음 오면 THEN Order SHALL 주문 연결값을 대조한 뒤 (a) `PAYMENT_PROCESSING`이고 `admissionId`·`paymentId`가 열린 최신 접수와 같거나 (b) `PENDING`이고 `admissionId`가 null이면 주문을 `FAILED`(결과 종류 `REVIEW_CLOSED`)로 바꾸고, (c) `EXPIRED`이면 주문을 `EXPIRED`로 둔 채 종결 기록(`order_expired_review_closure`)과 Inbox를 같은 트랜잭션에 남긴다([P3.13-4](../platform/requirements.md), 결정 115). 같은 종결의 재전달은 무변화다. 같은 주문의 다른 종결 결과, (a)·(b)·(c) 밖의 조합은 영구 실패다. 이행 기간에는 `OrderPaymentFailed`(`reasonCode = REVIEW_CLOSED`)를 `api.listener`에서 같은 내부 입력으로 바꿔 받는다([P2.7-4](../platform/requirements.md)).
+9. IF 성공 결과(`OrderPaymentCompleted`)의 주문 연결값은 맞지만 R4.1로 반영할 수 없으면(주문 `PENDING`·`EXPIRED`·`FAILED`, 접수 `ATTEMPT_FAILED`, 다른 `admissionId`, 이미 다른 결과로 `PAID`) THEN Order SHALL 주문·접수를 바꾸지 않고 `OrderPaid`를 만들지 않으며, 같은 트랜잭션에 Inbox·결과 거절 기록(`order_payment_result_rejection`)·`OrderPaymentResultRejected`(주문 연결값 5개·`rejectedResultEventId`·`paymentId`·`admissionId`·`rejectionReason` ∈ {`NO_OPEN_ADMISSION`, `ADMISSION_MISMATCH`, `ORDER_CLOSED`}) Outbox를 쓴다. 같은 거절 결과의 재전달은 무변화이고 Outbox를 다시 쓰지 않는다([P3.14-2](../platform/requirements.md), [결정 153](../../docs/decisions.md#late-success-rejection), I12). (1회차 지적 A1, 판정 전)
+10. WHEN `OrderPaymentFailed`(결제 공급자가 그 결제를 최종 거절함)가 처음 오고 주문 연결값이 맞으면 THEN Order SHALL (a) `PAYMENT_PROCESSING`이고 `admissionId`·`paymentId`가 열린 최신 접수와 같거나 (b) `PENDING`이고 `admissionId`가 null일 때 주문을 `FAILED`(결과 종류 `DECLINED`, 사유 코드·사유 저장)로 바꾸고 접수가 있으면 `RESULT_APPLIED`로 닫는다([P3.14-3](../platform/requirements.md)). IF 주문이 `EXPIRED`이고 `admissionId`가 null이면 THEN Order SHALL 주문을 `EXPIRED`로 두고 결과 `eventId`·결과 종류 `DECLINED`·사유 코드를 만료 주문 결과 기록(`order_expired_review_closure` 일반화)에 남긴다. 경보·고객 안내 변화는 없다([결정 185](../../docs/decisions.md#expired-order-declined)). 그 밖의 조합은 영구 실패다. (1회차 지적 B6, 판정 전)
 11. THE 반영한 결과의 사실 종류 SHALL 결과 종류 enum 열(`payment_result_kind`)에 저장하고 DB CHECK가 `COMPLETED`·`DECLINED`·`REVIEW_CLOSED`만 허용한다. 종류를 사유 문자열(`failure_reason_code`)로 판정하지 않는다(원칙 ①④, [결정 174](../../docs/decisions.md#review-closed-event)).
 12. WHEN `OrderPaid`를 쓰면 THEN Order SHALL 본문에 저장한 결과 시각(`resultOccurredAt`)을 그대로 `paymentConfirmedAt`(가칭)으로 싣는다. Order는 이 값을 판정에 쓰지 않는다([P3.15-3](../platform/requirements.md), [결정 166](../../docs/decisions.md#sale-month-by-payment-confirmation)). (1회차 지적 A6, 판정 전)
 13. WHEN 주문을 처음 `PAID`로 바꾸면 THEN Order SHALL 그 트랜잭션의 Order 시계 시각을 `paid_at`에 저장하고, DB CHECK가 `status <> 'PAID' OR paid_at IS NOT NULL`을 지킨다. 이 값은 자동 환불 기한(R6.4)과 응답 대기(R10)의 시작이다([결정 173](../../docs/decisions.md#refund-window-order-clock), MC-O4).
@@ -106,7 +106,7 @@ Order는 공개 상품 하나의 주문을 받아 **주문 당시의 상품·금
 1. WHERE 주문 생성·조회 맥락에서 THE Order SHALL `MEMBER` 역할과 JWT 서명·issuer·만료·`aud=esd-api`를 검증한다.
 2. WHEN `GET /api/v1/orders` 요청이 오면 THEN Order SHALL `buyerSubject`로 제한한 본인 주문 페이지(page=0·size=20, 1≤size≤100, `createdAt`·`id` 내림차순)를 반환한다.
 3. WHEN `GET /api/v1/orders/{orderNo}` 요청이 오면 THEN Order SHALL 본인 주문 상세를 반환하고 타인·없는 주문은 404로 처리한다.
-4. THE 상세 SHALL `orderNo`·상품 스냅샷·정가·할인액·청구액·통화·상태·생성/갱신 시각·`expiresAt`·결과 시각·실패 사유를 제공하고, 내부 `eventId`·Inbox·Outbox·영수증·거절 기록·결과 내부 연결 정보는 노출하지 않는다.
+4. THE 상세 SHALL `orderNo`·상품 스냅샷·정가·할인액·청구액·통화·상태·생성/갱신 시각·`expiresAt`·결과 시각·실패 사유를 제공하고, 내부 `eventId`·Inbox·Outbox·접수·거절 기록·결과 내부 연결 정보는 노출하지 않는다.
 5. IF 익명·역할 없음·잘못된 입력이면 THEN Order SHALL 각각 401·403·400으로 처리한다.
 6. IF 본문·쿼리·헤더로 소유자·상태를 위조하려 하면 THEN Order SHALL 이를 주문 소유자·상태에 반영하지 않는다.
 
@@ -182,8 +182,8 @@ Order는 공개 상품 하나의 주문을 받아 **주문 당시의 상품·금
 
 #### 수용 기준
 1. THE `purchase_order.status`·`order_payment_admission.status`·`order_refund.status`·`order_refund_attempt.status`·`order_refund_review_round.decision`·승인 중단 단계(`stop_stage`)·`payment_result_kind`·`failure_source`·거절 사유 SHALL 각각 enum 값 목록을 갖고 DB CHECK가 그 값만 허용한다(원칙 ④, MC-O1·MC-O2).
-2. THE Order SHALL 보조 칸의 null 조합으로 하위 상태를 만들지 않는다. 영수증의 열림/닫힘·시도의 귀속 미확정·승인 중단 단계는 상태 열로 표현한다(지금 코드와 다른 곳은 tasks).
-3. WHEN 이행 파일이 새 상태 열·`paid_at`·`expires_at`·`failure_source`를 더하면 THEN 그 이행 SHALL 옛 행을 기록된 Order 사실로만 채우고(규칙은 design "데이터 모델 — 이행"), 다른 모듈 시각으로 채우지 않으며, 같은 PR에 옛 행 호환 테스트(`OrderMigrationIntegrationTest`)를 쓴다(결정 104). 보존할 운영 데이터가 없는 동안은 Flyway 기준선(V1) 뒤의 새 열·제약을 채움 없이 낸다. 영수증 없이 결과가 반영된 옛 주문 행은 없다([결정 187](../../docs/decisions.md#flyway-baseline)).
+2. THE Order SHALL 보조 칸의 null 조합으로 하위 상태를 만들지 않는다. 접수의 열림/닫힘·시도의 귀속 미확정·승인 중단 단계는 상태 열로 표현한다(지금 코드와 다른 곳은 tasks).
+3. WHEN 이행 파일이 새 상태 열·`paid_at`·`expires_at`·`failure_source`를 더하면 THEN 그 이행 SHALL 옛 행을 기록된 Order 사실로만 채우고(규칙은 design "데이터 모델 — 이행"), 다른 모듈 시각으로 채우지 않으며, 같은 PR에 옛 행 호환 테스트(`OrderMigrationIntegrationTest`)를 쓴다(결정 104). 보존할 운영 데이터가 없는 동안은 Flyway 기준선(V1) 뒤의 새 열·제약을 채움 없이 낸다. 접수 없이 결과가 반영된 옛 주문 행은 없다([결정 187](../../docs/decisions.md#flyway-baseline)).
 4. THE 심사 판정의 정본 SHALL `order_refund_review_round` 하나다. `order_refund`의 1회차 판정 사본 칸(`review_request_id`·`review_decision`·`review_operator_subject`·`review_reason`·`reviewed_at`)은 새 행에 쓰지 않고, 옛 행 읽기 호환 뒤 지운다(원칙 ③).
 
 ## 범위 밖(후속)

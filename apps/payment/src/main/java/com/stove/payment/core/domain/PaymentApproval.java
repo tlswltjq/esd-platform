@@ -129,12 +129,12 @@ public class PaymentApproval {
         return PaymentValues.microsecond(at) && token != null && token.equals(leaseToken)
                 && leaseUntil != null && at.isBefore(leaseUntil);
     }
-    public void admit(OrderAdmissionReceipt receipt) {
-        if (receipt == null || terminal() || postStopped) throw new IllegalStateException("Approval cannot be admitted");
-        receipt.requireRequest(admissionRequest());
-        if (admittedAt != null && !admittedAt.equals(receipt.admittedAt()))
+    public void admit(OrderAdmission admission) {
+        if (admission == null || terminal() || postStopped) throw new IllegalStateException("Approval cannot be admitted");
+        admission.requireRequest(admissionRequest());
+        if (admittedAt != null && !admittedAt.equals(admission.admittedAt()))
             throw new IllegalArgumentException("Original admission changed");
-        admittedAt = receipt.admittedAt(); status = PaymentApprovalStatus.ADMITTED; lastErrorCode = null;
+        admittedAt = admission.admittedAt(); status = PaymentApprovalStatus.ADMITTED; lastErrorCode = null;
     }
 
     public void recordSaleRestriction() {
@@ -223,9 +223,9 @@ public class PaymentApproval {
             throw new IllegalArgumentException("A matching committed paid payment is required");
         close(PaymentApprovalStatus.SUCCEEDED, at);
     }
-    public void fail(OrderAdmissionFailureReceipt receipt, Instant at) {
+    public void fail(FailedOrderAdmission failed, Instant at) {
         if (admittedAt == null || failedAt == null) throw new IllegalStateException("An admitted failed attempt is required");
-        receipt.requireRequest(new OrderAdmissionFailure(admissionRequest(), supplierAttemptId, failedAt));
+        failed.requireRequest(new OrderAdmissionFailure(admissionRequest(), supplierAttemptId, failedAt));
         close(PaymentApprovalStatus.FAILED, at);
     }
     private void close(PaymentApprovalStatus state, Instant at) {

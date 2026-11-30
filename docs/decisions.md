@@ -3023,6 +3023,19 @@
 - 구분: 추천 수용
 - 결과: [PR #302](https://github.com/tlswltjq/esd-platform/pull/302), 근거 색인 행
 
+<a id="admission-term"></a>
+## Order가 결제 승인 진행을 받아 준 기록을 "승인 진행 접수"로 부른다 — Payment 타입은 `OrderAdmission`·`FailedOrderAdmission`
+- 문제: [결정 split-receipt-term](#split-receipt-term)의 1번 뜻. 같은 행(`order_payment_admission`)을 스펙은 "승인 진행 영수증", Order 코드는 `OrderPaymentAdmission`, Payment 코드는 `OrderAdmissionReceipt`라 불렀다. 상태가 `OPEN`에서 `ATTEMPT_FAILED`·`RESULT_APPLIED`로 바뀌는데 영수증은 바뀌지 않는 증빙을 뜻한다. 스펙은 묻는 행위를 이미 "승인 진행 접수"라 불러, 행위와 결과물의 말이 갈려 있었다.
+- 선택지: A 승인 진행 접수(열린 최신 접수), Payment 타입 `OrderAdmission`·`FailedOrderAdmission` / B 승인 진행 허가, 타입은 A와 같음 / C 승인 진행 기록, 타입 `OrderAdmissionRecord`·`OrderAdmissionFailureRecord` (추천: A — 코드·표·열이 이미 `Admission`이고 스펙이 그 행위를 "접수"라 불러 있는 말 하나로 모인다. B는 `Admission`의 번역이 둘로 갈리고, C의 "기록"은 흔한 말이라 이 행을 가리키는지 드러나지 않는다)
+- 내 의견: "A"
+- 선택: A — 추천 수용. 아래 세부는 구현하며 정했다(AI 해석).
+  - Order의 클래스·표·열과 Payment–Order 사이 HTTP 본문 필드는 그대로다. Order에서는 `OrderPaymentAdmission`을 담는 변수 `receipt`만 `admission`으로 바꿨다.
+  - Payment의 `OrderAdmissionReceipt`는 `OrderAdmission`, `OrderAdmissionFailureReceipt`는 `FailedOrderAdmission`이다. 예외 메시지의 "receipt"도 "admission"으로 바꿨다.
+  - Order가 접수를 실패로 닫았다고 Payment에 돌려준 응답은 스펙에서 "실패 응답"이라 부른다(Payment R4.13). "접수 영수증"은 "접수 응답"이다.
+  - 행위와 그 기록을 같은 말로 부르므로, 요구사항 문장에서 행을 가리킬 때 헷갈리면 "승인 진행 접수"로 풀어 쓴다.
+- 구분: 추천 수용
+- 결과: [PR #302](https://github.com/tlswltjq/esd-platform/pull/302), 근거 색인 행
+
 ---
 
 ## 검증하며 드러난 것

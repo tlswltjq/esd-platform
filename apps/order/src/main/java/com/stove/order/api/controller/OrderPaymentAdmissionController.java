@@ -32,18 +32,18 @@ public class OrderPaymentAdmissionController {
     public ResponseEntity<ApiResponse<AdmissionResponse>> admit(@PathVariable String orderNo,
             @RequestBody AdmissionRequest request) {
         // Expiry must commit before the HTTP rejection; do not throw inside the admission transaction.
-        OrderPaymentAdmission receipt = begin.execute(request.toInput(orderNo))
+        OrderPaymentAdmission admission = begin.execute(request.toInput(orderNo))
                 .orElseThrow(() -> new BusinessException(OrderErrorCode.ORDER_EXPIRED));
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ApiResponse.ok(AdmissionResponse.from(receipt)));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ApiResponse.ok(AdmissionResponse.from(admission)));
     }
 
     @PostMapping("/{admissionId}/failure")
     public ResponseEntity<ApiResponse<FailureResponse>> fail(@PathVariable String orderNo,@PathVariable String admissionId,
             @RequestBody FailureRequest request) {
-        OrderPaymentAdmission receipt=failures.execute(new PaymentAdmissionFailureInput(admissionId,orderNo,
+        OrderPaymentAdmission admission=failures.execute(new PaymentAdmissionFailureInput(admissionId,orderNo,
                 request.paymentId(),request.supplierAttemptId(),request.failedAt()));
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ApiResponse.ok(new FailureResponse(receipt.getAdmissionId(),
-                receipt.getOrderNo(),receipt.getPaymentId(),receipt.getClosedAt(),receipt.getClosedOrderStatus())));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ApiResponse.ok(new FailureResponse(admission.getAdmissionId(),
+                admission.getOrderNo(),admission.getPaymentId(),admission.getClosedAt(),admission.getClosedOrderStatus())));
     }
     public record FailureRequest(String paymentId,String supplierAttemptId,Instant failedAt) { }
     public record FailureResponse(String admissionId,String orderNo,String paymentId,Instant closedAt,String orderStatus) { }
@@ -55,9 +55,9 @@ public class OrderPaymentAdmissionController {
         }
     }
     public record AdmissionResponse(String admissionId, String orderNo, String paymentId, Instant admittedAt, Instant expiresAt) {
-        static AdmissionResponse from(OrderPaymentAdmission receipt) {
-            return new AdmissionResponse(receipt.getAdmissionId(), receipt.getOrderNo(), receipt.getPaymentId(),
-                    receipt.getAdmittedAt(), receipt.getExpiresAt());
+        static AdmissionResponse from(OrderPaymentAdmission admission) {
+            return new AdmissionResponse(admission.getAdmissionId(), admission.getOrderNo(), admission.getPaymentId(),
+                    admission.getAdmittedAt(), admission.getExpiresAt());
         }
     }
 }
