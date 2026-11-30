@@ -23,6 +23,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.concurrent.TimeUnit;
 import org.apache.kafka.clients.producer.ProducerRecord;
+import org.assertj.core.api.SoftAssertions;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -78,9 +79,13 @@ class RefundStallIntegrationTest extends PaymentDatabaseIntegrationTestBase {
         // 영향: 환불 신청이 Order "환불 진행 중", License "정지"에서 끝나지 않는다. 돈은 돌려주지 않았고 보유권은 묶인다.
         Awaitility.await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> {
             RefundExecution stored = executions.findByAttemptId(input.attemptId()).orElseThrow();
-            assertThat(stored.getStatus()).isEqualTo(RefundExecutionStatus.SUCCEEDED);
-            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM outbox_event WHERE event_type=? AND partition_key=?", Integer.class,
-                    EventType.REFUND_PAYMENT_CONFIRMED, paid.getOrderNo())).isEqualTo(1);
+            Integer confirmations = jdbc.queryForObject("SELECT COUNT(*) FROM outbox_event WHERE event_type=? AND partition_key=?",
+                    Integer.class, EventType.REFUND_PAYMENT_CONFIRMED, paid.getOrderNo());
+            // 상태와 이벤트 건수를 함께 평가한다. 앞 단언에서 멈추면 실패 기록에 이벤트 건수가 남지 않는다.
+            SoftAssertions.assertSoftly(soft -> {
+                soft.assertThat(stored.getStatus()).as("환불 실행 상태").isEqualTo(RefundExecutionStatus.SUCCEEDED);
+                soft.assertThat(confirmations).as("RefundPaymentConfirmed Outbox 건수").isEqualTo(1);
+            });
         });
     }
 
