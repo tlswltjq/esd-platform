@@ -3011,6 +3011,18 @@
 - 구분: 추천과 다른 선택
 - 결과: [PR #300](https://github.com/tlswltjq/esd-platform/pull/300) — 로드맵 0절, 판단 색인 행
 
+<a id="split-receipt-term"></a>
+## "영수증"(Receipt)을 뜻별 이름으로 가른다 — 지금은 승인 진행 접수·명령 기록, PG 관련 셋은 PG 복구 때
+- 문제: `Receipt`/영수증이 서로 다른 다섯 가지를 가리킨다(Java 파일 150개 747회, 스펙 12개 파일). 1 Order가 결제 승인 진행을 받아 준 기록 — 스펙은 "승인 진행 영수증", Order 코드는 `OrderPaymentAdmission`, Payment 코드는 `OrderAdmissionReceipt`이고 상태(`OPEN`·`ATTEMPT_FAILED`·`RESULT_APPLIED`)가 바뀐다. 2 같은 명령이 다시 와도 처음 결과를 돌려주려고 남기는 기록 — Studio `ProjectRequestCommand`의 `receipt()`, Order `RefundRetryReceipt` 등 넷, Payment `ApprovalClosureReceipt` 등 셋. 3 PG가 돌려준 환불 취소 응답(`PgRefundCancellationReceipt`, 열 `receipt_*`). 4 PG 지급 명세(`PgReceipt`, 표 `pg_receipt`, `/api/v1/settlements/pg-receipts`). 5 웹훅 수신 기록(`PortOneWebhookReceipts`). 어느 것도 구매자에게 주는 결제 증빙이라는 통상의 영수증이 아니다. [결정 remove-envelope-term](#remove-envelope-term)의 "봉투"와 같은 구조다.
+- 선택지: A 스펙의 "영수증"만 뜻별 용어로 바꾸고 코드는 둔다 / B 다섯 뜻 모두 코드·DB·API 경로까지 한 번에 바꾼다 / C 코드까지 바꾸되 지금은 1·2, 3·4·5는 PG 복구(플랫폼 T41) 때 (추천: C — 이름과 구조를 맞추려면 코드까지 가야 하고, 3·4·5는 결제 실패·환불 여정이 기준선에서 빠지고 Settlement 소비가 꺼져 있어 표·공개 경로 이름을 바꿔도 여정으로 확인할 수 없다. PG를 되살릴 때 그 코드가 다시 손을 타므로 그때 함께 바꾼다)
+- 내 의견: "Receipt부터 시작해" → "C"
+- 선택: C — 추천 수용.
+  - 1·2는 표 이름이 이미 `order_payment_admission`·`studio_request_command`라 DB 변경이 없다.
+  - 3·4·5의 `Receipt`는 플랫폼 T41까지 남는다. T41에 이름 변경을 적는다.
+  - 지난 기록(이전 결정, `docs/evidence.md`·`docs/evidence.d/`, `docs/experiments.md`)의 옛 용어는 고치지 않는다.
+- 구분: 추천 수용
+- 결과: [PR #302](https://github.com/tlswltjq/esd-platform/pull/302), 근거 색인 행
+
 ---
 
 ## 검증하며 드러난 것

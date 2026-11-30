@@ -303,6 +303,7 @@
   - [ ] payment의 `PgGateway` 등 PG 포트 구현을 다시 넣고 `ImmediateApprovalPgGateway`를 지운다.
   - [ ] settlement의 PG 포트 구현을 넣고 `SETTLEMENT_CONSUMPTION_ENABLED`를 켠다.
   - [ ] 결제 실패·환불 여정과 야간 검증을 되살린다.
+  - [ ] 남은 `Receipt` 셋을 뜻별 이름으로 바꾼다: PG 환불 취소 응답(`PgRefundCancellationReceipt`, 열 `receipt_*`), PG 지급 명세(`PgReceipt`, 표 `pg_receipt`, `/pg-receipts`), 웹훅 수신 기록(`PortOneWebhookReceipts`) ([결정 split-receipt-term](../../docs/decisions.md#split-receipt-term)).
 
 - [x] **T42. 층 1 smoke의 정산 소비자 재시작 장애가 흔적을 남기지 않는다** — PR #293 ([결정 settlement-consumption-off](../../docs/decisions.md#settlement-consumption-off)): 재시작 대상을 `settlement`에서 `license`로 바꿨다(실험 E13 시나리오 5가 원래 License 소비자 재시작이다). 실제 smoke에서 장애 회차의 적체 해소가 45.5초(정상 2.8초)로 흔적이 남는다.
 
@@ -346,6 +347,10 @@
   - 조회 방법은 [실행 안내](../../docs/getting-started.md#logs).
 - [x] **T46. "봉투"라는 용어를 걷어낸다** — PR #274 ([결정 remove-envelope-term](../../docs/decisions.md#remove-envelope-term))
   - 응답은 "공통 응답 형식", 이벤트 식별 값은 "헤더", 수신 단위는 "이벤트 메시지"(`EventMessage`, 옛 이름 `EventEnvelope`)로 쓴다. 지난 기록 문서(`docs/decisions.md`의 이전 결정, `docs/evidence.md`·`docs/evidence.d/`, `docs/experiments.md`)는 고치지 않았다.
+- [ ] **T57. "영수증"(Receipt)을 뜻별 이름으로 가른다** ([결정 split-receipt-term](../../docs/decisions.md#split-receipt-term)) — PR #302
+  - 지금: 승인 진행 접수(Order `order_payment_admission`, Payment `OrderAdmissionReceipt`)와 명령 기록(Studio·Order·Payment의 `*Receipt`·`receipt()`) 둘의 스펙 용어와 코드 이름.
+  - `[결정 필요]` 두 뜻의 새 이름.
+  - PG 관련 셋(환불 취소 응답·지급 명세·웹훅 수신 기록)은 T41에서 바꾼다.
 - [x] **T47. Studio `UploadExceptionHandler`가 413을 `INVALID_REQUEST` 코드로 답한다** — PR #291 ([결정 studio-upload-413-code](../../docs/decisions.md#studio-upload-413-code)): multipart 상한 초과의 `error.code`를 `PAYLOAD_TOO_LARGE`로 바꿨다.
 - [x] **T53. Studio의 업무 상한(빌드 1GiB·썸네일 5MiB) 초과는 400 `INVALID_REQUEST`로 답한다** — PR #291 ([결정 studio-business-limit-413](../../docs/decisions.md#studio-business-limit-413)): `UploadFiles.stage`의 상한 초과를 413 `PAYLOAD_TOO_LARGE`로 바꿨다. 빈 파일과 픽셀 상한은 400 그대로다.
 
