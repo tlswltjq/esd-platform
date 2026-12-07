@@ -1,0 +1,13 @@
+spring:
+  application:
+    name: auth
+
+server:
+  port: 8091
+
+management:
+  endpoints:
+    web:
+      exposure:
+        # 0단계에서는 기동 확인용 health만 연다.
+        include: health
