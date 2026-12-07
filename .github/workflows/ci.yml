@@ -17,6 +17,9 @@ jobs:
     # sng 서버의 esd 전용 러너에서 돈다. JDK 21과 Docker는 서버에 설치된 것을 쓴다.
     runs-on: [self-hosted, esd, sng]
     timeout-minutes: 20
+    env:
+      # 같은 서버의 다른 러너와 Gradle 설정·캐시를 공유하지 않도록 esd 전용 경로를 쓴다.
+      GRADLE_USER_HOME: /opt/actions-runner-esd/gradle-home
     defaults:
       run:
         working-directory: auth
