@@ -44,9 +44,11 @@ JDK 21이 없으면 Gradle이 내려받는다.
 - DB, 파일 저장소, 메일에는 인터페이스를 따로 만들지 않는다.
 - 패키지 배치와 ArchUnit 검사는 첫 업무 코드와 함께 정한다.
 
-레이어의 정의와 규칙은 [지속 성장 가능한 소프트웨어를 만들어가는 방법](https://geminikims.medium.com/%EC%A7%80%EC%86%8D-%EC%84%B1%EC%9E%A5-%EA%B0%80%EB%8A%A5%ED%95%9C-%EC%86%8C%ED%94%84%ED%8A%B8%EC%9B%A8%EC%96%B4%EB%A5%BC-%EB%A7%8C%EB%93%A4%EC%96%B4%EA%B0%80%EB%8A%94-%EB%B0%A9%EB%B2%95-97844c5dab63)을 따른다. 근거와 논의는 [이슈 #1](https://github.com/tlswltjq/esd/issues/1)에 있다.
+(근거: [#1][issue-1])
 
 ## 문서
 
-- [결정 기록](docs/decisions.md): 무엇을 왜 골랐고 무엇을 버렸나
-- [단계 기록](docs/steps/): 단계마다 만든 것과 읽는 순서
+결정과 그 근거는 이슈와 PR에 기록한다. [이슈 목록][issues]에서 볼 수 있다.
+
+[issue-1]: https://github.com/tlswltjq/esd/issues/1
+[issues]: https://github.com/tlswltjq/esd/issues?q=is%3Aissue
