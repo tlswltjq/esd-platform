@@ -63,6 +63,20 @@ dependencies {
 
 tasks.withType<Test> {
     useJUnitPlatform()
+    // 테스트 클래스마다 몇 개가 돌았는지 로그에 남긴다. CI 로그만 보고 DB 테스트가 실제로 돌았는지 알 수 있다.
+    addTestListener(object : TestListener {
+        override fun beforeSuite(suite: TestDescriptor) {}
+        override fun beforeTest(testDescriptor: TestDescriptor) {}
+        override fun afterTest(testDescriptor: TestDescriptor, result: TestResult) {}
+        override fun afterSuite(suite: TestDescriptor, result: TestResult) {
+            if (suite.className != null) {
+                logger.lifecycle(
+                    "${suite.className}: ${result.testCount}개 중 성공 ${result.successfulTestCount}, " +
+                        "실패 ${result.failedTestCount}, 건너뜀 ${result.skippedTestCount}",
+                )
+            }
+        }
+    })
 }
 
 // Docker가 없는 곳에서 돌리는 테스트. DB가 필요한 테스트(@Tag("db"))만 뺀다. CI는 test로 전부 돌린다.
