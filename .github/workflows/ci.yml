@@ -1,0 +1,31 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  auth:
+    # sng 서버의 esd 전용 러너에서 돈다. JDK 21과 Docker는 서버에 설치된 것을 쓴다.
+    runs-on: [self-hosted, esd, sng]
+    timeout-minutes: 20
+    env:
+      # 같은 서버의 다른 러너와 Gradle 설정·캐시를 공유하지 않도록 esd 전용 경로를 쓴다.
+      GRADLE_USER_HOME: /opt/actions-runner-esd/gradle-home
+    defaults:
+      run:
+        working-directory: auth
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: JDK 확인
+        run: java -version
+      - name: 빌드와 테스트
+        run: ./gradlew build --no-daemon
