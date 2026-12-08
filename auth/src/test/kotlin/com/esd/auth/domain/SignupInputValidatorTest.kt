@@ -53,11 +53,12 @@ class SignupInputValidatorTest {
     }
 
     @Test
-    @DisplayName("거절 메시지에 입력값을 넣지 않는다")
-    fun doesNotEchoInputInMessage() {
+    @DisplayName("어긴 규칙을 알려 주고, 예외 메시지에 입력값을 넣지 않는다")
+    fun reportsViolationWithoutInput() {
         val secret = "s3cret!"
         val e = assertThrows(InvalidSignupInputException::class.java) { validator.validatePassword(secret) }
 
-        assertFalse(e.reason.contains(secret))
+        assertEquals(SignupInputViolation.PASSWORD_TOO_SHORT, e.violation)
+        assertFalse(e.message!!.contains(secret))
     }
 }

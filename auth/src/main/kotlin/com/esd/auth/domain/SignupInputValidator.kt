@@ -10,17 +10,17 @@ class SignupInputValidator {
     fun normalizeEmail(rawEmail: String): String {
         val email = rawEmail.trim().lowercase(Locale.ROOT)
         if (email.length > MAX_EMAIL_LENGTH || !EMAIL_PATTERN.matches(email)) {
-            throw InvalidSignupInputException("이메일 형식이 올바르지 않습니다.")
+            throw InvalidSignupInputException(SignupInputViolation.INVALID_EMAIL)
         }
         return email
     }
 
     fun validatePassword(rawPassword: String) {
         if (rawPassword.length < MIN_PASSWORD_LENGTH) {
-            throw InvalidSignupInputException("비밀번호는 ${MIN_PASSWORD_LENGTH}자 이상이어야 합니다.")
+            throw InvalidSignupInputException(SignupInputViolation.PASSWORD_TOO_SHORT)
         }
         if (rawPassword.toByteArray(Charsets.UTF_8).size > MAX_PASSWORD_BYTES) {
-            throw InvalidSignupInputException("비밀번호는 UTF-8 기준 ${MAX_PASSWORD_BYTES}바이트 이하여야 합니다.")
+            throw InvalidSignupInputException(SignupInputViolation.PASSWORD_TOO_LONG)
         }
     }
 
