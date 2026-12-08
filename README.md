@@ -36,7 +36,7 @@ curl -i localhost:8091/accounts -H 'Content-Type: application/json' \
   -d '{"email":"user@example.com","password":"password-1234"}'
 ```
 
-가입은 `201`과 계정 id를 돌려준다. 입력이 규칙에 맞지 않으면 `400`, 이미 가입된 이메일이면 `409`다.
+가입은 `201`과 계정 id를 돌려준다. 입력이 규칙에 맞지 않으면 `400`, 이미 가입된 이메일이면 `409`다. 오류 코드의 목록은 `auth`의 `api/ErrorCode.kt`에 있다.
 
 ## 코드 규칙
 
@@ -73,6 +73,29 @@ curl -i localhost:8091/accounts -H 'Content-Type: application/json' \
 - `domain`의 나머지 타입(값, 예외)은 레이어 사이를 오가는 타입이다.
 - 트랜잭션은 Business에서 연다.
 - 참조 규칙은 테스트(`LayerRulesTest`, ArchUnit)가 검사한다.
+
+(근거: [#4][issue-4])
+
+### 오류 응답
+
+오류는 모두 같은 모양으로 돌려준다. RFC 9457(Problem Details)의 필드에 `code`와 `traceId`를 더하고, `application/problem+json`으로 보낸다.
+
+```json
+{
+  "type": "about:blank",
+  "title": "Conflict",
+  "status": 409,
+  "detail": "이미 가입된 이메일입니다.",
+  "code": "AUTH-004",
+  "traceId": "6756f1a2b3c4d5e6"
+}
+```
+
+- `code`는 `서비스-번호`다. 서비스마다 한 곳에 모아 두고, 한번 내보낸 코드의 뜻은 바꾸지 않는다.
+- `detail`은 코드마다 고정된 문구다. 입력값과 예외 메시지를 넣지 않는다.
+- 5xx는 원인을 응답에 싣지 않는다. 원인은 로그에 남기고 `traceId`로 찾는다.
+- `instance`는 싣지 않는다.
+- 예외를 응답으로 바꾸는 일은 Presentation이 맡는다. `domain`의 예외는 HTTP를 모른다.
 
 (근거: [#4][issue-4])
 
