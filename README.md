@@ -9,18 +9,34 @@
 
 | 폴더 | 서비스 | 포트 | 상태 |
 |---|---|---|---|
-| `auth/` | 계정·역할·로그인 | 8091 | 0단계: 빈 앱 |
+| `auth/` | 계정·역할·로그인 | 8091 | 2단계: 계정 가입 |
 
 ## 실행
 
 ```bash
 cd auth
-./gradlew build      # 컴파일과 테스트
-./gradlew bootRun    # 기동
-curl localhost:8091/actuator/health
+./gradlew build      # 컴파일과 전체 테스트. Docker가 있어야 한다
+./gradlew unitTest   # DB가 필요 없는 테스트만. Docker가 없어도 된다
 ```
 
-JDK 21이 없으면 Gradle이 내려받는다.
+JDK 21이 없으면 Gradle이 내려받는다. DB를 쓰는 테스트는 PostgreSQL을 Docker 컨테이너로 띄운다. PR마다 CI가 전체 테스트를 돌린다.
+
+기동하려면 PostgreSQL이 있어야 한다. 접속 정보는 환경 변수로 준다. 테이블은 기동할 때 Flyway가 만든다.
+
+| 환경 변수 | 뜻 | 예 |
+|---|---|---|
+| `SPRING_DATASOURCE_URL` | JDBC 주소 | `jdbc:postgresql://localhost:5432/auth` |
+| `SPRING_DATASOURCE_USERNAME` | DB 사용자 | |
+| `SPRING_DATASOURCE_PASSWORD` | DB 비밀번호 | |
+
+```bash
+./gradlew bootRun
+curl localhost:8091/actuator/health
+curl -i localhost:8091/accounts -H 'Content-Type: application/json' \
+  -d '{"email":"user@example.com","password":"password-1234"}'
+```
+
+가입은 `201`과 계정 id를 돌려준다. 입력이 규칙에 맞지 않으면 `400`, 이미 가입된 이메일이면 `409`다.
 
 ## 코드 규칙
 
@@ -42,13 +58,28 @@ JDK 21이 없으면 Gradle이 내려받는다.
 
 - 다른 서비스를 부르는 호출은 인터페이스로 분리한다.
 - DB, 파일 저장소, 메일에는 인터페이스를 따로 만들지 않는다.
-- 패키지 배치와 ArchUnit 검사는 첫 업무 코드와 함께 정한다.
 
 (근거: [#1][issue-1])
+
+패키지는 셋으로 나눈다. Business와 Implement는 같은 `domain` 패키지에 두고 애너테이션으로 가린다.
+
+| 패키지 | 레이어 | 가리는 기준 |
+|---|---|---|
+| `api` | Presentation | 패키지 |
+| `domain` | Business | `@Service` 클래스 |
+| `domain` | Implement | `@Component` 클래스 |
+| `storage` | Data Access | 패키지 |
+
+- `domain`의 나머지 타입(값, 예외)은 레이어 사이를 오가는 타입이다.
+- 트랜잭션은 Business에서 연다.
+- 참조 규칙은 테스트(`LayerRulesTest`, ArchUnit)가 검사한다.
+
+(근거: [#4][issue-4])
 
 ## 문서
 
 결정과 그 근거는 이슈와 PR에 기록한다. [이슈 목록][issues]에서 볼 수 있다.
 
 [issue-1]: https://github.com/tlswltjq/esd/issues/1
+[issue-4]: https://github.com/tlswltjq/esd/issues/4
 [issues]: https://github.com/tlswltjq/esd/issues?q=is%3Aissue
