@@ -1,0 +1,22 @@
+package com.esd.auth.api
+
+import org.springframework.http.HttpStatus
+
+// auth가 돌려주는 오류 코드의 전체 목록. 코드는 "서비스-번호"이고, 한번 내보낸 코드의 뜻은 바꾸지 않는다.
+// detail은 고정 문구다. 입력값이나 예외 메시지를 넣지 않는다.
+enum class ErrorCode(
+    val code: String,
+    val status: HttpStatus,
+    val detail: String,
+) {
+    INVALID_EMAIL("AUTH-001", HttpStatus.BAD_REQUEST, "이메일 형식이 올바르지 않습니다."),
+    PASSWORD_TOO_SHORT("AUTH-002", HttpStatus.BAD_REQUEST, "비밀번호는 8자 이상이어야 합니다."),
+    PASSWORD_TOO_LONG("AUTH-003", HttpStatus.BAD_REQUEST, "비밀번호는 UTF-8 기준 72바이트 이하여야 합니다."),
+    DUPLICATE_EMAIL("AUTH-004", HttpStatus.CONFLICT, "이미 가입된 이메일입니다."),
+
+    // Spring이 컨트롤러에 닿기 전에 거절한 요청(깨진 JSON, 없는 경로, 지원하지 않는 메서드 등). 상태 코드는 Spring이 정한 것을 쓴다.
+    REQUEST_REJECTED("AUTH-900", HttpStatus.BAD_REQUEST, "요청을 처리할 수 없습니다. 주소, 메서드, 본문 형식을 확인해 주세요."),
+
+    // 예상하지 못한 오류. 원인은 응답에 싣지 않고 로그에만 남긴다.
+    INTERNAL_ERROR("AUTH-999", HttpStatus.INTERNAL_SERVER_ERROR, "일시적인 오류가 발생했습니다."),
+}

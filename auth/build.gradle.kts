@@ -52,6 +52,10 @@ dependencies {
     // 비밀번호 해시(BCrypt)만 쓴다. Spring Security의 필터와 자동 설정은 들이지 않는다.
     implementation("org.springframework.security:spring-security-crypto")
 
+    // 요청마다 traceId를 만든다. 오류 응답과 로그를 이 값으로 잇는다. 트레이스를 밖으로 내보내는 exporter는 넣지 않는다.
+    implementation("org.springframework.boot:spring-boot-micrometer-tracing-brave")
+    implementation("io.micrometer:micrometer-tracing-bridge-brave")
+
     testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")
     // 테스트에서 PostgreSQL을 Docker 컨테이너로 띄운다.
     testImplementation("org.springframework.boot:spring-boot-testcontainers")
