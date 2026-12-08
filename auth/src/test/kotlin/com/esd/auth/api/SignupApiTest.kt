@@ -133,7 +133,7 @@ class SignupApiTest(
             assertTrue(body.contains("\"status\":$status"), body)
             assertTrue(Regex(""""title":"[^"]+"""").containsMatchIn(body), body)
             assertTrue(Regex(""""detail":"[^"]+"""").containsMatchIn(body), body)
-            assertTrue(Regex(""""code":"AUTH-\\d{3}"""").containsMatchIn(body), body)
+            assertTrue(Regex(""""code":"AUTH-\d{3}"""").containsMatchIn(body), body)
             assertTrue(Regex(""""traceId":"[0-9a-f]{16,32}"""").containsMatchIn(body), body)
             assertFalse(body.contains("instance"), body)
             assertFalse(body.contains(email), body)
