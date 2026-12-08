@@ -1,0 +1,7 @@
+package com.esd.auth.storage
+
+import org.springframework.data.jpa.repository.JpaRepository
+
+interface AccountRepository : JpaRepository<AccountEntity, Long> {
+    fun existsByEmail(email: String): Boolean
+}

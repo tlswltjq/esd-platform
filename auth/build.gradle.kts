@@ -3,11 +3,20 @@ plugins {
     kotlin("jvm") version "2.3.21"
     // Kotlin 클래스는 기본이 final이다. Spring이 프록시를 만들 수 있게 @Component 계열 클래스를 open으로 연다.
     kotlin("plugin.spring") version "2.3.21"
+    // JPA 엔티티에 인자 없는 생성자를 만들어 준다. Hibernate가 엔티티를 만들 때 필요하다.
+    kotlin("plugin.jpa") version "2.3.21"
     id("org.springframework.boot") version "4.1.3"
 }
 
 group = "com.esd"
 version = "0.0.1-SNAPSHOT"
+
+// Hibernate는 지연 로딩을 위해 엔티티를 상속한 프록시를 만든다. Kotlin 클래스는 기본이 final이라 열어 준다.
+allOpen {
+    annotation("jakarta.persistence.Entity")
+    annotation("jakarta.persistence.MappedSuperclass")
+    annotation("jakarta.persistence.Embeddable")
+}
 
 kotlin {
     jvmToolchain(21)
@@ -31,11 +40,38 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-actuator")
     // Spring이 Kotlin 클래스의 생성자·null 가능성을 읽는 데 필요하다.
     implementation("org.jetbrains.kotlin:kotlin-reflect")
+    // 요청 JSON을 Kotlin 클래스로 읽는 데 필요하다.
+    implementation("tools.jackson.module:jackson-module-kotlin")
+
+    // DB 접근(Spring Data JPA + Hibernate)
+    implementation("org.springframework.boot:spring-boot-starter-data-jpa")
+    // 테이블은 Flyway 마이그레이션으로 만든다.
+    implementation("org.springframework.boot:spring-boot-starter-flyway")
+    runtimeOnly("org.flywaydb:flyway-database-postgresql")
+    runtimeOnly("org.postgresql:postgresql")
+    // 비밀번호 해시(BCrypt)만 쓴다. Spring Security의 필터와 자동 설정은 들이지 않는다.
+    implementation("org.springframework.security:spring-security-crypto")
 
     testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")
+    // 테스트에서 PostgreSQL을 Docker 컨테이너로 띄운다.
+    testImplementation("org.springframework.boot:spring-boot-testcontainers")
+    testImplementation("org.testcontainers:testcontainers-postgresql")
+    // 레이어 참조 규칙 검사. Spring Boot BOM 밖이라 버전을 직접 적는다.
+    testImplementation("com.tngtech.archunit:archunit:1.4.1")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
 tasks.withType<Test> {
     useJUnitPlatform()
+}
+
+// Docker가 없는 곳에서 돌리는 테스트. DB가 필요한 테스트(@Tag("db"))만 뺀다. CI는 test로 전부 돌린다.
+tasks.register<Test>("unitTest") {
+    description = "DB가 필요 없는 테스트만 실행한다."
+    group = "verification"
+    testClassesDirs = sourceSets.test.get().output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
+    useJUnitPlatform {
+        excludeTags("db")
+    }
 }
