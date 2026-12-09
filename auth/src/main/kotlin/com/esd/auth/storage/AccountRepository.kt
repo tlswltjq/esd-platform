@@ -4,4 +4,6 @@ import org.springframework.data.jpa.repository.JpaRepository
 
 interface AccountRepository : JpaRepository<AccountEntity, Long> {
     fun existsByEmail(email: String): Boolean
+
+    fun findByEmail(email: String): AccountEntity?
 }
