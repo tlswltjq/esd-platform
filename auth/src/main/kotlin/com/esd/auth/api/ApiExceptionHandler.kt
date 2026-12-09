@@ -2,6 +2,7 @@ package com.esd.auth.api
 
 import com.esd.auth.domain.DuplicateEmailException
 import com.esd.auth.domain.InvalidSignupInputException
+import com.esd.auth.domain.LoginFailedException
 import com.esd.auth.domain.SignupInputViolation
 import io.micrometer.tracing.Tracer
 import org.slf4j.LoggerFactory
@@ -36,6 +37,9 @@ class ApiExceptionHandler(
 
     @ExceptionHandler(DuplicateEmailException::class)
     fun duplicateEmail(e: DuplicateEmailException): ResponseEntity<Any> = respond(ErrorCode.DUPLICATE_EMAIL)
+
+    @ExceptionHandler(LoginFailedException::class)
+    fun loginFailed(e: LoginFailedException): ResponseEntity<Any> = respond(ErrorCode.LOGIN_FAILED)
 
     // 위에서 잡지 않은 모든 예외. 원인은 로그에만 남기고, 응답과는 traceId로 잇는다.
     @ExceptionHandler(Exception::class)
