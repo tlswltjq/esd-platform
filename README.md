@@ -9,7 +9,7 @@
 
 | 폴더 | 서비스 | 포트 | 상태 |
 |---|---|---|---|
-| `auth/` | 계정·역할·로그인 | 8091 | 2단계: 계정 가입, 로그인 |
+| `auth/` | 계정·역할·로그인 | 8091 | 3단계: 계정 가입, 로그인, 토큰 검사, 내 계정 조회 |
 
 ## 실행
 
@@ -28,6 +28,9 @@ JDK 21이 없으면 Gradle이 내려받는다. DB를 쓰는 테스트는 Postgre
 | `SPRING_DATASOURCE_URL` | JDBC 주소 | `jdbc:postgresql://localhost:5432/auth` |
 | `SPRING_DATASOURCE_USERNAME` | DB 사용자 | |
 | `SPRING_DATASOURCE_PASSWORD` | DB 비밀번호 | |
+| `INTERNAL_TOKEN_KEYS` | 게이트웨이가 서명한 내부 토큰을 확인하는 키. `키 식별자:비밀 값`을 쉼표로 잇는다. 없으면 뜨지 않는다 | `k1:<base64>` |
+
+비밀 값은 32바이트 이상의 무작위 값을 base64로 적은 것이다. `openssl rand -base64 32`로 만든다.
 
 ```bash
 ./gradlew bootRun
@@ -42,14 +45,40 @@ curl -i localhost:8091/login -H 'Content-Type: application/json' \
 |---|---|---|
 | `POST /accounts` 가입 | `201`과 계정 id | 입력이 규칙에 맞지 않으면 `400`, 이미 가입된 이메일이면 `409` |
 | `POST /login` 로그인 | `200`과 액세스 토큰, 유효 시간(초) | 이메일이 없거나 비밀번호가 틀리면 `401`. 둘을 구분하지 않는다 |
+| `GET /accounts/me` 내 계정 | `200`과 계정 id, 이메일 | 내부 토큰이 없거나 확인에 실패하면 `401` |
+| `POST /tokens/introspect` 토큰 검사 | 항상 `200`. 유효하면 `active: true`와 계정 id, 만료 시각. 아니면 `active: false` | |
 
 오류 코드의 목록은 `auth`의 `api/ErrorCode.kt`에 있다.
 
 - 액세스 토큰은 뜻이 없는 무작위 값이고 한 시간 동안 유효하다. DB에는 해시만 저장한다.
-- 토큰을 검사하는 API, 토큰 갱신, 로그아웃은 아직 없다.
+- 토큰 갱신과 로그아웃은 아직 없다.
+- `POST /tokens/introspect`는 게이트웨이만 부르는 API다. 밖에 열지 않는다. 없는 토큰과 만료된 토큰을 구분하지 않는다.
+- `GET /accounts/me`는 액세스 토큰을 직접 받지 않는다. 게이트웨이가 액세스 토큰을 검사한 뒤 서명해 넘기는 내부 토큰(`X-Internal-Token` 헤더)에서 계정을 읽는다.
 - 로그인 시도 횟수를 제한하지 않는다. 무차별 대입을 막는 장치가 아직 없다.
 
-(근거: [#7][issue-7])
+(근거: [#7][issue-7], [#9][issue-9])
+
+### 내부 토큰
+
+게이트웨이는 액세스 토큰을 검사한 뒤, 누구의 요청인지를 서명한 내부 토큰에 담아 뒤 서비스로 넘긴다. 뒤 서비스는 서명을 확인한 뒤에만 그 계정 id를 쓴다.
+
+| 항목 | 값 |
+|---|---|
+| 헤더 | `X-Internal-Token` |
+| 형식과 서명 | JWT, HS256. 키는 뒤 서비스마다 다르다 |
+| `kid` | 서명한 키의 식별자. 확인하는 쪽은 키 둘을 함께 둘 수 있다 |
+| `iss` | `gateway` |
+| `aud` | 받는 서비스의 이름(예: `auth`). 다른 서비스에게 간 토큰은 받지 않는다 |
+| `sub` | 계정 id |
+| `exp` | 발급 뒤 60초 |
+
+- 확인하는 코드는 서비스마다 다시 쓴다. 공유하는 것은 위의 약속이다.
+- 키를 바꾸는 순서: 뒤 서비스에 새 키를 더한다 → 게이트웨이가 새 키로 서명한다 → 뒤 서비스에서 옛 키를 뺀다.
+- 내부 토큰이 확인해 주는 것은 "누구인가"까지다. 그 계정이 무엇을 할 수 있는지는 자원을 가진 서비스가 확인한다.
+- 서명은 위조를 막는다. 내부 통신을 엿본 사람이 60초 안에 그대로 다시 보내는 것은 막지 못한다.
+- 뒤 서비스의 포트는 밖에 열지 않는다. 가입, 로그인, 토큰 검사처럼 내부 토큰 없이 부르는 API는 포트에 직접 닿으면 부를 수 있다.
+
+(근거: [#9][issue-9])
 
 ## 코드 규칙
 
@@ -119,4 +148,5 @@ curl -i localhost:8091/login -H 'Content-Type: application/json' \
 [issue-1]: https://github.com/tlswltjq/esd/issues/1
 [issue-4]: https://github.com/tlswltjq/esd/issues/4
 [issue-7]: https://github.com/tlswltjq/esd/issues/7
+[issue-9]: https://github.com/tlswltjq/esd/issues/9
 [issues]: https://github.com/tlswltjq/esd/issues?q=is%3Aissue
