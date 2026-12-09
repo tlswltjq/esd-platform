@@ -9,7 +9,7 @@
 
 | 폴더 | 서비스 | 포트 | 상태 |
 |---|---|---|---|
-| `auth/` | 계정·역할·로그인 | 8091 | 2단계: 계정 가입 |
+| `auth/` | 계정·역할·로그인 | 8091 | 2단계: 계정 가입, 로그인 |
 
 ## 실행
 
@@ -34,9 +34,22 @@ JDK 21이 없으면 Gradle이 내려받는다. DB를 쓰는 테스트는 Postgre
 curl localhost:8091/actuator/health
 curl -i localhost:8091/accounts -H 'Content-Type: application/json' \
   -d '{"email":"user@example.com","password":"password-1234"}'
+curl -i localhost:8091/login -H 'Content-Type: application/json' \
+  -d '{"email":"user@example.com","password":"password-1234"}'
 ```
 
-가입은 `201`과 계정 id를 돌려준다. 입력이 규칙에 맞지 않으면 `400`, 이미 가입된 이메일이면 `409`다. 오류 코드의 목록은 `auth`의 `api/ErrorCode.kt`에 있다.
+| 요청 | 성공 | 실패 |
+|---|---|---|
+| `POST /accounts` 가입 | `201`과 계정 id | 입력이 규칙에 맞지 않으면 `400`, 이미 가입된 이메일이면 `409` |
+| `POST /login` 로그인 | `200`과 액세스 토큰, 유효 시간(초) | 이메일이 없거나 비밀번호가 틀리면 `401`. 둘을 구분하지 않는다 |
+
+오류 코드의 목록은 `auth`의 `api/ErrorCode.kt`에 있다.
+
+- 액세스 토큰은 뜻이 없는 무작위 값이고 한 시간 동안 유효하다. DB에는 해시만 저장한다.
+- 토큰을 검사하는 API, 토큰 갱신, 로그아웃은 아직 없다.
+- 로그인 시도 횟수를 제한하지 않는다. 무차별 대입을 막는 장치가 아직 없다.
+
+(근거: [#7][issue-7])
 
 ## 코드 규칙
 
@@ -71,7 +84,7 @@ curl -i localhost:8091/accounts -H 'Content-Type: application/json' \
 | `storage` | Data Access | 패키지 |
 
 - `domain`의 나머지 타입(값, 예외)은 레이어 사이를 오가는 타입이다.
-- 트랜잭션은 Business에서 연다.
+- 트랜잭션은 Business에서 연다. 여러 DB 작업을 하나로 묶어야 할 때만 연다.
 - 참조 규칙은 테스트(`LayerRulesTest`, ArchUnit)가 검사한다.
 
 (근거: [#4][issue-4])
@@ -105,4 +118,5 @@ curl -i localhost:8091/accounts -H 'Content-Type: application/json' \
 
 [issue-1]: https://github.com/tlswltjq/esd/issues/1
 [issue-4]: https://github.com/tlswltjq/esd/issues/4
+[issue-7]: https://github.com/tlswltjq/esd/issues/7
 [issues]: https://github.com/tlswltjq/esd/issues?q=is%3Aissue

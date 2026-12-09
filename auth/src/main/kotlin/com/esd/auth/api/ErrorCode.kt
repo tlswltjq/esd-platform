@@ -14,6 +14,9 @@ enum class ErrorCode(
     PASSWORD_TOO_LONG("AUTH-003", HttpStatus.BAD_REQUEST, "비밀번호는 UTF-8 기준 72바이트 이하여야 합니다."),
     DUPLICATE_EMAIL("AUTH-004", HttpStatus.CONFLICT, "이미 가입된 이메일입니다."),
 
+    // 없는 이메일과 틀린 비밀번호를 구분하지 않는다. 구분하면 가입 여부를 알려 주게 된다.
+    LOGIN_FAILED("AUTH-005", HttpStatus.UNAUTHORIZED, "이메일 또는 비밀번호가 올바르지 않습니다."),
+
     // Spring이 컨트롤러에 닿기 전에 거절한 요청(깨진 JSON, 없는 경로, 지원하지 않는 메서드 등). 상태 코드는 Spring이 정한 것을 쓴다.
     REQUEST_REJECTED("AUTH-900", HttpStatus.BAD_REQUEST, "요청을 처리할 수 없습니다. 주소, 메서드, 본문 형식을 확인해 주세요."),
 
