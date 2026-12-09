@@ -18,4 +18,10 @@ class AccountReader(
                 passwordHash = account.passwordHash,
             )
         }
+
+    // 없는 id면 null이다.
+    fun findProfile(accountId: AccountId): AccountProfile? =
+        accountRepository.findById(accountId.value).orElse(null)?.let { account ->
+            AccountProfile(accountId = accountId, email = account.email)
+        }
 }

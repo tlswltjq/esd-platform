@@ -17,6 +17,11 @@ enum class ErrorCode(
     // 없는 이메일과 틀린 비밀번호를 구분하지 않는다. 구분하면 가입 여부를 알려 주게 된다.
     LOGIN_FAILED("AUTH-005", HttpStatus.UNAUTHORIZED, "이메일 또는 비밀번호가 올바르지 않습니다."),
 
+    // 게이트웨이가 서명한 내부 토큰이 없거나 확인에 실패했다. 이유(서명, 만료, 대상)는 구분하지 않는다.
+    // 게이트웨이를 거친 요청에서는 나오지 않는다. auth에 직접 닿은 요청이 받는다.
+    UNAUTHENTICATED("AUTH-006", HttpStatus.UNAUTHORIZED, "인증 정보가 없거나 올바르지 않습니다."),
+    ACCOUNT_NOT_FOUND("AUTH-007", HttpStatus.NOT_FOUND, "계정을 찾을 수 없습니다."),
+
     // Spring이 컨트롤러에 닿기 전에 거절한 요청(깨진 JSON, 없는 경로, 지원하지 않는 메서드 등). 상태 코드는 Spring이 정한 것을 쓴다.
     REQUEST_REJECTED("AUTH-900", HttpStatus.BAD_REQUEST, "요청을 처리할 수 없습니다. 주소, 메서드, 본문 형식을 확인해 주세요."),
 

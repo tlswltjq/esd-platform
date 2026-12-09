@@ -1,5 +1,6 @@
 package com.esd.auth.api
 
+import com.esd.auth.domain.AccountNotFoundException
 import com.esd.auth.domain.DuplicateEmailException
 import com.esd.auth.domain.InvalidSignupInputException
 import com.esd.auth.domain.LoginFailedException
@@ -40,6 +41,12 @@ class ApiExceptionHandler(
 
     @ExceptionHandler(LoginFailedException::class)
     fun loginFailed(e: LoginFailedException): ResponseEntity<Any> = respond(ErrorCode.LOGIN_FAILED)
+
+    @ExceptionHandler(UnauthenticatedException::class)
+    fun unauthenticated(e: UnauthenticatedException): ResponseEntity<Any> = respond(ErrorCode.UNAUTHENTICATED)
+
+    @ExceptionHandler(AccountNotFoundException::class)
+    fun accountNotFound(e: AccountNotFoundException): ResponseEntity<Any> = respond(ErrorCode.ACCOUNT_NOT_FOUND)
 
     // 위에서 잡지 않은 모든 예외. 원인은 로그에만 남기고, 응답과는 traceId로 잇는다.
     @ExceptionHandler(Exception::class)

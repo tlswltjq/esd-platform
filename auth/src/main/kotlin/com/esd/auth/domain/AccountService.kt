@@ -23,4 +23,8 @@ class AccountService(
 
         return accountAppender.append(email, passwordHasher.hash(rawPassword))
     }
+
+    // 읽기 한 번이라 트랜잭션을 열지 않는다.
+    fun profile(accountId: AccountId): AccountProfile =
+        accountReader.findProfile(accountId) ?: throw AccountNotFoundException()
 }
