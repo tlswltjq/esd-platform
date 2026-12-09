@@ -8,7 +8,7 @@ import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Test
 
 class SignupInputValidatorTest {
-    private val validator = SignupInputValidator()
+    private val validator = SignupInputValidator(EmailNormalizer())
 
     @Test
     @DisplayName("이메일의 앞뒤 공백을 떼고 소문자로 바꾼다")

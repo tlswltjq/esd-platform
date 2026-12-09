@@ -1,14 +1,15 @@
 package com.esd.auth.domain
 
-import java.util.Locale
 import org.springframework.stereotype.Component
 
 // Implement 레이어. 가입 입력의 정규화와 형식 검증을 맡는다. DB를 쓰지 않는다.
 @Component
-class SignupInputValidator {
-    // 앞뒤 공백을 떼고 소문자로 바꾼 이메일을 돌려준다. 형식이 맞지 않으면 예외를 던진다.
+class SignupInputValidator(
+    private val emailNormalizer: EmailNormalizer,
+) {
+    // 정규화한 이메일을 돌려준다. 형식이 맞지 않으면 예외를 던진다.
     fun normalizeEmail(rawEmail: String): String {
-        val email = rawEmail.trim().lowercase(Locale.ROOT)
+        val email = emailNormalizer.normalize(rawEmail)
         if (email.length > MAX_EMAIL_LENGTH || !EMAIL_PATTERN.matches(email)) {
             throw InvalidSignupInputException(SignupInputViolation.INVALID_EMAIL)
         }
