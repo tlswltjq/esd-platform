@@ -9,37 +9,89 @@
 
 | 폴더 | 서비스 | 포트 | 상태 |
 |---|---|---|---|
+| `gateway/` | 밖에서 들어오는 요청의 입구 | 8080 | 3단계: 라우팅, 토큰 검사, 오류 응답 정책, traceId |
 | `auth/` | 계정·역할·로그인 | 8091 | 3단계: 계정 가입, 로그인, 토큰 검사, 내 계정 조회 |
+
+밖에는 `gateway`의 포트만 연다. 뒤 서비스의 포트는 열지 않는다.
 
 ## 실행
 
 ```bash
-cd auth
-./gradlew build      # 컴파일과 전체 테스트. Docker가 있어야 한다
-./gradlew unitTest   # DB가 필요 없는 테스트만. Docker가 없어도 된다
+cd auth      # 또는 cd gateway
+./gradlew build      # 컴파일과 전체 테스트
+./gradlew unitTest   # auth만. DB가 필요 없는 테스트만 돌린다. Docker가 없어도 된다
 ```
 
-JDK 21이 없으면 Gradle이 내려받는다. DB를 쓰는 테스트는 PostgreSQL을 Docker 컨테이너로 띄운다. PR마다 CI가 전체 테스트를 돌린다.
+JDK 21이 없으면 Gradle이 내려받는다. `auth`의 DB를 쓰는 테스트는 PostgreSQL을 Docker 컨테이너로 띄운다. `gateway`의 테스트는 Docker가 필요 없다. PR마다 CI가 전체 테스트를 돌린다.
 
-기동하려면 PostgreSQL이 있어야 한다. 접속 정보는 환경 변수로 준다. 테이블은 기동할 때 Flyway가 만든다.
+### 함께 띄우기
 
-| 환경 변수 | 뜻 | 예 |
-|---|---|---|
-| `SPRING_DATASOURCE_URL` | JDBC 주소 | `jdbc:postgresql://localhost:5432/auth` |
-| `SPRING_DATASOURCE_USERNAME` | DB 사용자 | |
-| `SPRING_DATASOURCE_PASSWORD` | DB 비밀번호 | |
-| `INTERNAL_TOKEN_KEYS` | 게이트웨이가 서명한 내부 토큰을 확인하는 키. `키 식별자:비밀 값`을 쉼표로 잇는다. 없으면 뜨지 않는다 | `k1:<base64>` |
+`auth`가 기동하려면 PostgreSQL이 있어야 한다. 테이블은 기동할 때 Flyway가 만든다. 설정은 환경 변수로 준다.
 
-비밀 값은 32바이트 이상의 무작위 값을 base64로 적은 것이다. `openssl rand -base64 32`로 만든다.
+| 서비스 | 환경 변수 | 뜻 | 예 |
+|---|---|---|---|
+| `auth` | `SPRING_DATASOURCE_URL` | JDBC 주소 | `jdbc:postgresql://localhost:5432/auth` |
+| `auth` | `SPRING_DATASOURCE_USERNAME` | DB 사용자 | |
+| `auth` | `SPRING_DATASOURCE_PASSWORD` | DB 비밀번호 | |
+| `auth` | `INTERNAL_TOKEN_KEYS` | 내부 토큰을 확인하는 키. `키 식별자:비밀 값`을 쉼표로 잇는다. 없으면 뜨지 않는다 | `k1:<base64>` |
+| `gateway` | `AUTH_URL` | `auth`의 주소 | `http://localhost:8091` |
+| `gateway` | `AUTH_INTERNAL_TOKEN_KID` | `auth`에게 보낼 내부 토큰에 서명하는 키의 식별자 | `k1` |
+| `gateway` | `AUTH_INTERNAL_TOKEN_KEY` | 그 키의 비밀 값 | `<base64>` |
+
+비밀 값은 32바이트 이상의 무작위 값을 base64로 적은 것이다. `gateway`의 키 식별자와 비밀 값이 `auth`의 `INTERNAL_TOKEN_KEYS`에 같은 짝으로 들어 있어야 한다.
 
 ```bash
-./gradlew bootRun
-curl localhost:8091/actuator/health
-curl -i localhost:8091/accounts -H 'Content-Type: application/json' \
+KEY=$(openssl rand -base64 32)
+
+# 터미널 1
+cd auth && INTERNAL_TOKEN_KEYS="k1:$KEY" ./gradlew bootRun    # DB 환경 변수도 함께 준다
+# 터미널 2
+cd gateway && AUTH_URL=http://localhost:8091 AUTH_INTERNAL_TOKEN_KID=k1 AUTH_INTERNAL_TOKEN_KEY="$KEY" ./gradlew bootRun
+
+# 요청은 게이트웨이(8080)로 보낸다
+curl localhost:8080/actuator/health
+curl -i localhost:8080/accounts -H 'Content-Type: application/json' \
   -d '{"email":"user@example.com","password":"password-1234"}'
-curl -i localhost:8091/login -H 'Content-Type: application/json' \
+curl -i localhost:8080/login -H 'Content-Type: application/json' \
   -d '{"email":"user@example.com","password":"password-1234"}'
+curl -i localhost:8080/accounts/me -H 'Authorization: Bearer <로그인에서 받은 accessToken>'
 ```
+
+## gateway
+
+밖에서 들어오는 요청의 입구다. 네 가지를 한다.
+
+1. **라우팅**: 아래 목록의 경로와 메서드만 뒤 서비스로 넘긴다. 나머지는 `404`다. 목록은 `gateway`의 `routing/Routes.kt`에 있다.
+2. **토큰 검사**: 로그인이 필요한 경로는 `Authorization: Bearer <액세스 토큰>`을 `auth`에 물어 확인한다. 요청마다 묻는다. 통과하면 서명한 내부 토큰을 실어 넘긴다.
+3. **오류 응답의 일반 정책**: 뒤 서비스의 5xx는 내용을 숨기고, 4xx는 허용한 필드만 넘긴다.
+4. **traceId**: 요청마다 새로 시작해 뒤 서비스에 전파한다. 밖에서 들어온 추적 헤더는 이어받지 않는다.
+
+| 밖의 요청 | 넘기는 곳 | 로그인 |
+|---|---|---|
+| `POST /accounts` | `auth` | 필요 없음 |
+| `POST /login` | `auth` | 필요 없음 |
+| `GET /accounts/me` | `auth` | 필요 |
+
+| 상황 | 응답 |
+|---|---|
+| 액세스 토큰이 없거나, 틀렸거나, 만료됨 | `401` `GATEWAY-001`. 셋을 구분하지 않는다 |
+| 목록에 없는 경로나 메서드 | `404` `GATEWAY-002` |
+| 뒤 서비스에 닿지 못함, 알 수 없는 답 | `502` `GATEWAY-003` |
+| 뒤 서비스가 시간 안에 답하지 않음 (연결 1초, 응답 5초) | `504` `GATEWAY-004` |
+| 뒤 서비스의 5xx | 같은 상태 코드, `GATEWAY-005`. 뒤 서비스의 본문과 코드는 버린다 |
+| 뒤 서비스의 4xx | 같은 상태 코드, 뒤 서비스의 코드(예: `AUTH-004`). `type`, `title`, `status`, `detail`, `code`, `traceId`만 넘긴다 |
+| 뒤 서비스의 4xx가 약속한 모양이 아님 | 같은 상태 코드, `GATEWAY-006` |
+
+오류 코드의 목록은 `gateway`의 `error/ErrorCode.kt`에 있다.
+
+- 게이트웨이가 확인하는 것은 "누구인가"까지다. 그 계정이 무엇을 할 수 있는지는 자원을 가진 서비스가 확인한다.
+- 토큰 검사에서 `auth`에 닿지 못하면 `401`이 아니라 `502`나 `504`다. 멀쩡한 토큰을 가진 사용자를 로그아웃된 것처럼 다루지 않는다.
+- 재시도, 서킷 브레이커, 요청 횟수 제한, CORS, 쿠키는 없다.
+- 네 개의 레이어("코드 규칙")를 적용하지 않는다. DB도 업무 흐름도 없어서 Business와 Data Access에 들어갈 것이 없다. 패키지는 하는 일로 나눈다(`routing`, `authn`, `error`). 다른 서비스를 부르는 호출을 인터페이스로 분리하는 규칙은 따른다(`TokenIntrospector`).
+
+(근거: [#9][issue-9])
+
+## auth
 
 | 요청 | 성공 | 실패 |
 |---|---|---|
