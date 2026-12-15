@@ -2,6 +2,10 @@ package com.esd.auth.api
 
 import com.esd.auth.PostgresTestConfiguration
 import com.esd.auth.domain.AccessTokenIssuer
+import com.esd.auth.domain.AccountAppender
+import com.esd.auth.domain.AccountType
+import com.esd.auth.domain.NewAccount
+import com.esd.auth.domain.PasswordHasher
 import com.esd.auth.storage.AccessTokenEntity
 import com.esd.auth.storage.AccessTokenRepository
 import com.esd.auth.storage.AccountRepository
@@ -34,6 +38,8 @@ class TokenIntrospectApiTest(
     @param:LocalServerPort private val port: Int,
     @param:Autowired private val accountRepository: AccountRepository,
     @param:Autowired private val accessTokenRepository: AccessTokenRepository,
+    @param:Autowired private val accountAppender: AccountAppender,
+    @param:Autowired private val passwordHasher: PasswordHasher,
 ) {
     private val client: HttpClient = HttpClient.newHttpClient()
 
@@ -53,6 +59,26 @@ class TokenIntrospectApiTest(
         val expiresAt = Regex(""""expiresAt":"([^"]+)"""").find(response.body())?.groupValues?.get(1)
         val remaining = Duration.between(before, Instant.parse(expiresAt!!))
         assertTrue(remaining > Duration.ofMinutes(59) && remaining <= Duration.ofMinutes(61), "남은 시간: $remaining")
+    }
+
+    @Test
+    @DisplayName("심사자 계정은 가입으로 만들 수 없다. 이미 있는 심사자 계정이 로그인하면 계정 타입이 REVIEWER다")
+    fun answersReviewerType() {
+        val signup = send("/accounts", """{"loginId":"reviewer_01","type":"REVIEWER","email":"reviewer@example.com","password":"password-1234"}""")
+        assertEquals(400, signup.statusCode(), signup.body())
+        assertTrue(signup.body().contains("\"code\":\"AUTH-010\""), signup.body())
+
+        // 가입을 거치지 않고 저장한다. DB의 타입 제약이 REVIEWER를 받는지도 여기서 확인된다.
+        accountAppender.append(
+            NewAccount("reviewer_01", AccountType.REVIEWER, "reviewer@example.com", passwordHasher.hash("password-1234")),
+        )
+        val login = send("/login", """{"loginId":"reviewer_01","password":"password-1234"}""")
+        val token = Regex(""""accessToken":"([A-Za-z0-9_-]+)"""").find(login.body())!!.groupValues[1]
+
+        val response = introspect(token)
+
+        assertTrue(response.body().contains("\"active\":true"), response.body())
+        assertTrue(response.body().contains("\"accountType\":\"REVIEWER\""), response.body())
     }
 
     @Test

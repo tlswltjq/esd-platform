@@ -17,9 +17,10 @@ class SignupInputValidator(
         return loginId
     }
 
-    // 공개 가입으로 만들 수 있는 타입만 받는다. 이름은 대문자 그대로 받는다.
+    // 가입으로 고를 수 있는 타입만 받는다. 이름은 대문자 그대로 받는다.
+    // 고를 수 없는 타입(REVIEWER)은 없는 타입과 똑같이 거절한다.
     fun parseType(rawType: String): AccountType =
-        AccountType.entries.firstOrNull { it.name == rawType }
+        AccountType.entries.firstOrNull { it.openToSignup && it.name == rawType }
             ?: throw InvalidSignupInputException(SignupInputViolation.INVALID_ACCOUNT_TYPE)
 
     // 정규화한 이메일을 돌려준다. 형식이 맞지 않으면 예외를 던진다.
