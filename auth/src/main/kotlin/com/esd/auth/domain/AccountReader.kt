@@ -19,6 +19,10 @@ class AccountReader(
             AccountCredential(accountId = AccountId(account.accountId), passwordHash = account.passwordHash)
         }
 
+    // 없는 아이디면 null이다.
+    fun findTypeByLoginId(loginId: String): AccountType? =
+        accountRepository.findByLoginId(loginId)?.let { AccountType.valueOf(it.type) }
+
     // 없는 id면 null이다.
     fun findProfile(accountId: AccountId): AccountProfile? =
         accountRepository.findById(accountId.value).orElse(null)?.let { account ->
