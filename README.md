@@ -12,18 +12,19 @@
 | `gateway/` | 밖에서 들어오는 요청의 입구 | 8080 | 4단계: 라우팅, 토큰 검사, 오류 응답 정책, traceId |
 | `auth/` | 계정·역할·로그인 | 8091 | 3단계: 계정 가입, 로그인, 토큰 검사, 내 계정 조회 |
 | `studio/` | 창작자의 프로젝트·심사 요청 | 8092 | 4단계: 프로젝트, 스토어 페이지, 빌드 기록, 심사 요청 |
+| `review/` | 심사자의 심사 | 8093 | 5단계 시작: 뼈대만 있다. 떠서 health에 답한다 |
 
 밖에는 `gateway`의 포트만 연다. 뒤 서비스의 포트는 열지 않는다.
 
 ## 실행
 
 ```bash
-cd auth      # 또는 cd gateway, cd studio
+cd auth      # 또는 cd gateway, cd studio, cd review
 ./gradlew build      # 컴파일과 전체 테스트
 ./gradlew unitTest   # auth와 studio만. DB가 필요 없는 테스트만 돌린다. Docker가 없어도 된다
 ```
 
-JDK 21이 없으면 Gradle이 내려받는다. `auth`와 `studio`의 DB를 쓰는 테스트는 PostgreSQL을 Docker 컨테이너로 띄운다. `gateway`의 테스트는 Docker가 필요 없다. PR마다 CI가 전체 테스트를 돌린다.
+JDK 21이 없으면 Gradle이 내려받는다. `auth`와 `studio`의 DB를 쓰는 테스트는 PostgreSQL을 Docker 컨테이너로 띄운다. `gateway`와 `review`의 테스트는 Docker가 필요 없다. PR마다 CI가 전체 테스트를 돌린다.
 
 ### 함께 띄우기
 
