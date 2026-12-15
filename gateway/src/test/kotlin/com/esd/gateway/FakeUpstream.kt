@@ -77,7 +77,7 @@ class FakeUpstream {
         val answer = if (accountId == null) {
             """{"active":false}"""
         } else {
-            """{"active":true,"accountId":"$accountId","expiresAt":"2099-01-01T00:00:00Z"}"""
+            """{"active":true,"accountId":"$accountId","accountType":"CREATOR","expiresAt":"2099-01-01T00:00:00Z"}"""
         }
         return Reply(200, "application/json", answer)
     }

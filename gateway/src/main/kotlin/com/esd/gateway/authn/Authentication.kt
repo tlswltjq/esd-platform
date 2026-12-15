@@ -17,10 +17,10 @@ class Authentication(
     fun requireLogin(signer: InternalTokenSigner): HandlerFilterFunction<ServerResponse, ServerResponse> =
         HandlerFilterFunction { request, next ->
             val accessToken = bearerTokenOf(request) ?: throw UnauthenticatedException()
-            val accountId = tokenIntrospector.introspect(accessToken) ?: throw UnauthenticatedException()
+            val caller = tokenIntrospector.introspect(accessToken) ?: throw UnauthenticatedException()
 
             val authenticated = ServerRequest.from(request)
-                .headers { headers -> headers.set(InternalTokenSigner.HEADER, signer.sign(accountId)) }
+                .headers { headers -> headers.set(InternalTokenSigner.HEADER, signer.sign(caller)) }
                 .build()
             next.handle(authenticated)
         }

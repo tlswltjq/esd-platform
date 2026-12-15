@@ -2,6 +2,7 @@ package com.esd.auth.api
 
 import com.esd.auth.domain.AccountNotFoundException
 import com.esd.auth.domain.DuplicateEmailException
+import com.esd.auth.domain.DuplicateLoginIdException
 import com.esd.auth.domain.InvalidSignupInputException
 import com.esd.auth.domain.LoginFailedException
 import com.esd.auth.domain.SignupInputViolation
@@ -29,12 +30,17 @@ class ApiExceptionHandler(
     @ExceptionHandler(InvalidSignupInputException::class)
     fun invalidInput(e: InvalidSignupInputException): ResponseEntity<Any> {
         val errorCode = when (e.violation) {
+            SignupInputViolation.INVALID_LOGIN_ID -> ErrorCode.INVALID_LOGIN_ID
+            SignupInputViolation.INVALID_ACCOUNT_TYPE -> ErrorCode.INVALID_ACCOUNT_TYPE
             SignupInputViolation.INVALID_EMAIL -> ErrorCode.INVALID_EMAIL
             SignupInputViolation.PASSWORD_TOO_SHORT -> ErrorCode.PASSWORD_TOO_SHORT
             SignupInputViolation.PASSWORD_TOO_LONG -> ErrorCode.PASSWORD_TOO_LONG
         }
         return respond(errorCode)
     }
+
+    @ExceptionHandler(DuplicateLoginIdException::class)
+    fun duplicateLoginId(e: DuplicateLoginIdException): ResponseEntity<Any> = respond(ErrorCode.DUPLICATE_LOGIN_ID)
 
     @ExceptionHandler(DuplicateEmailException::class)
     fun duplicateEmail(e: DuplicateEmailException): ResponseEntity<Any> = respond(ErrorCode.DUPLICATE_EMAIL)

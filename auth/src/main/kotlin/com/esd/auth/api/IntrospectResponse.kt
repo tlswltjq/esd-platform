@@ -8,5 +8,6 @@ import java.time.Instant
 data class IntrospectResponse(
     val active: Boolean,
     val accountId: String? = null,
+    val accountType: String? = null,
     val expiresAt: Instant? = null,
 )

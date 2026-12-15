@@ -13,15 +13,21 @@ class AccountService(
 ) {
     // 중복 확인과 저장을 한 트랜잭션으로 묶는다.
     @Transactional
-    fun register(rawEmail: String, rawPassword: String): AccountId {
+    fun register(rawLoginId: String, rawType: String, rawEmail: String, rawPassword: String): AccountId {
+        val loginId = signupInputValidator.normalizeLoginId(rawLoginId)
+        val type = signupInputValidator.parseType(rawType)
         val email = signupInputValidator.normalizeEmail(rawEmail)
         signupInputValidator.validatePassword(rawPassword)
 
-        if (accountReader.existsByEmail(email)) {
+        // 로그인 아이디는 전체에서, 이메일은 같은 타입 안에서 유일하다.
+        if (accountReader.existsByLoginId(loginId)) {
+            throw DuplicateLoginIdException()
+        }
+        if (accountReader.existsByTypeAndEmail(type, email)) {
             throw DuplicateEmailException()
         }
 
-        return accountAppender.append(email, passwordHasher.hash(rawPassword))
+        return accountAppender.append(NewAccount(loginId, type, email, passwordHasher.hash(rawPassword)))
     }
 
     // 읽기 한 번이라 트랜잭션을 열지 않는다.

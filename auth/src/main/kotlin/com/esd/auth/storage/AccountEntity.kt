@@ -18,6 +18,15 @@ class AccountEntity(
     @Column(name = "id", nullable = false, length = 36)
     val accountId: String,
 
+    // 사람이 로그인할 때 치는 값. 전체에서 유일하다.
+    @Column(name = "login_id", nullable = false, length = 20)
+    val loginId: String,
+
+    // 계정 타입의 이름(MEMBER, CREATOR). 가입 뒤에 바뀌지 않는다.
+    @Column(name = "type", nullable = false, length = 20)
+    val type: String,
+
+    // 같은 타입 안에서만 유일하다.
     @Column(name = "email", nullable = false, length = 254)
     val email: String,
 
@@ -43,7 +52,8 @@ class AccountEntity(
     }
 
     companion object {
-        // V1__create_account.sql의 유일 제약 이름. 제약 위반을 "이미 있는 이메일"로 알아보는 데 쓴다.
-        const val UNIQUE_EMAIL_CONSTRAINT = "uq_account_email"
+        // V4__login_id_and_account_type.sql의 유일 제약 이름. 제약 위반이 어느 중복인지 알아보는 데 쓴다.
+        const val UNIQUE_LOGIN_ID_CONSTRAINT = "uq_account_login_id"
+        const val UNIQUE_TYPE_EMAIL_CONSTRAINT = "uq_account_type_email"
     }
 }

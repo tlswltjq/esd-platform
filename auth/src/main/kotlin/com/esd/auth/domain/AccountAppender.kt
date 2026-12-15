@@ -12,12 +12,14 @@ import org.springframework.stereotype.Component
 class AccountAppender(
     private val accountRepository: AccountRepository,
 ) {
-    fun append(email: String, passwordHash: String): AccountId {
+    fun append(account: NewAccount): AccountId {
         val accountId = AccountId.generate()
         val entity = AccountEntity(
             accountId = accountId.value,
-            email = email,
-            passwordHash = passwordHash,
+            loginId = account.loginId,
+            type = account.type.name,
+            email = account.email,
+            passwordHash = account.passwordHash,
             createdAt = Instant.now(),
         )
         try {
@@ -25,16 +27,13 @@ class AccountAppender(
             accountRepository.saveAndFlush(entity)
             return accountId
         } catch (e: DataIntegrityViolationException) {
-            // 중복 확인을 동시에 통과한 요청은 여기서 걸린다. 같은 "이미 있는 이메일"로 바꾼다.
-            if (isUniqueEmailViolation(e)) {
-                throw DuplicateEmailException()
+            // 중복 확인을 동시에 통과한 요청은 여기서 걸린다. 중복 확인이 던지는 것과 같은 예외로 바꾼다.
+            val violated = (e.cause as? ConstraintViolationException)?.constraintName.orEmpty()
+            when {
+                violated.contains(AccountEntity.UNIQUE_LOGIN_ID_CONSTRAINT) -> throw DuplicateLoginIdException()
+                violated.contains(AccountEntity.UNIQUE_TYPE_EMAIL_CONSTRAINT) -> throw DuplicateEmailException()
+                else -> throw e
             }
-            throw e
         }
-    }
-
-    private fun isUniqueEmailViolation(e: DataIntegrityViolationException): Boolean {
-        val cause = e.cause as? ConstraintViolationException ?: return false
-        return cause.constraintName?.contains(AccountEntity.UNIQUE_EMAIL_CONSTRAINT) == true
     }
 }

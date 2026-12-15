@@ -12,7 +12,7 @@ class LoginController(
 ) {
     @PostMapping("/login")
     fun login(@RequestBody request: LoginRequest): LoginResponse {
-        val token = loginService.login(request.email, request.password)
+        val token = loginService.login(request.loginId, request.password)
         return LoginResponse(accessToken = token.value, expiresIn = token.expiresInSeconds)
     }
 }

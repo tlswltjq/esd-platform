@@ -35,12 +35,13 @@ class InternalTokenSigner(
         signer = MACSigner(key)
     }
 
-    fun sign(accountId: String): String {
+    fun sign(caller: Caller): String {
         val now = Instant.now()
         val claims = JWTClaimsSet.Builder()
             .issuer(ISSUER)
             .audience(audience)
-            .subject(accountId)
+            .subject(caller.accountId)
+            .claim(ACCOUNT_TYPE_CLAIM, caller.accountType)
             .issueTime(Date.from(now))
             .expirationTime(Date.from(now.plus(LIFETIME)))
             .build()
@@ -52,6 +53,7 @@ class InternalTokenSigner(
     companion object {
         const val HEADER = "X-Internal-Token"
         const val ISSUER = "gateway"
+        const val ACCOUNT_TYPE_CLAIM = "account_type"
 
         // 요청 하나가 끝나면 쓸모가 없어야 한다. 응답 상한(5초)보다 넉넉하게 둔다.
         val LIFETIME: Duration = Duration.ofSeconds(60)

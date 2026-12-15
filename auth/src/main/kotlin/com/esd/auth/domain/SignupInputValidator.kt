@@ -5,8 +5,23 @@ import org.springframework.stereotype.Component
 // Implement 레이어. 가입 입력의 정규화와 형식 검증을 맡는다. DB를 쓰지 않는다.
 @Component
 class SignupInputValidator(
+    private val loginIdNormalizer: LoginIdNormalizer,
     private val emailNormalizer: EmailNormalizer,
 ) {
+    // 정규화한 로그인 아이디를 돌려준다. 형식이 맞지 않으면 예외를 던진다.
+    fun normalizeLoginId(rawLoginId: String): String {
+        val loginId = loginIdNormalizer.normalize(rawLoginId)
+        if (!LOGIN_ID_PATTERN.matches(loginId)) {
+            throw InvalidSignupInputException(SignupInputViolation.INVALID_LOGIN_ID)
+        }
+        return loginId
+    }
+
+    // 공개 가입으로 만들 수 있는 타입만 받는다. 이름은 대문자 그대로 받는다.
+    fun parseType(rawType: String): AccountType =
+        AccountType.entries.firstOrNull { it.name == rawType }
+            ?: throw InvalidSignupInputException(SignupInputViolation.INVALID_ACCOUNT_TYPE)
+
     // 정규화한 이메일을 돌려준다. 형식이 맞지 않으면 예외를 던진다.
     fun normalizeEmail(rawEmail: String): String {
         val email = emailNormalizer.normalize(rawEmail)
@@ -26,6 +41,9 @@ class SignupInputValidator(
     }
 
     companion object {
+        // 영문 소문자, 숫자, 밑줄로 4~20자. account.login_id 컬럼 길이와 같다.
+        private val LOGIN_ID_PATTERN = Regex("^[a-z0-9_]{4,20}$")
+
         // account.email 컬럼 길이와 같다.
         const val MAX_EMAIL_LENGTH = 254
         // 원본 esd-platform의 가입 규칙(12자 이상)과 같다.

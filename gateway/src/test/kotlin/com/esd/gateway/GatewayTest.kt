@@ -129,6 +129,7 @@ class GatewayTest(
         assertEquals("gateway", claims.issuer)
         assertEquals(listOf("auth"), claims.audience)
         assertEquals("usr_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", claims.subject)
+        assertEquals("CREATOR", claims.getStringClaim("account_type"))
         val lifetime = Duration.between(claims.issueTime.toInstant(), claims.expirationTime.toInstant())
         assertEquals(Duration.ofSeconds(60), lifetime)
         assertFalse(claims.issueTime.toInstant().isBefore(before.minusSeconds(2)))
@@ -306,12 +307,28 @@ class GatewayTest(
     @Test
     @DisplayName("토큰 검사가 응답 상한 안에 끝나지 않으면 504이고 뒤 서비스를 부르지 않는다")
     fun answersGatewayTimeoutWhenIntrospectionIsSlow() {
-        upstream.reply("/tokens/introspect", FakeUpstream.Reply(200, "application/json", """{"active":true,"accountId":"usr_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}""", delayMillis = 2500))
+        upstream.reply("/tokens/introspect", FakeUpstream.Reply(200, "application/json", """{"active":true,"accountId":"usr_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","accountType":"MEMBER"}""", delayMillis = 2500))
 
         val response = send("GET", "/accounts/me", headers = mapOf("Authorization" to "Bearer valid-token"))
 
         assertProblem(response, 504, "GATEWAY-004")
         assertTrue(upstream.receivedAt("/accounts/me").isEmpty())
+    }
+
+    @Test
+    @DisplayName("토큰이 유효하다는 답에 계정 id나 계정 타입이 빠져 있으면 502이고 뒤 서비스를 부르지 않는다")
+    fun answersBadGatewayWhenIntrospectionAnswerIsIncomplete() {
+        listOf(
+            """{"active":true,"accountType":"MEMBER"}""",
+            """{"active":true,"accountId":"usr_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}""",
+        ).forEach { answer ->
+            upstream.reply("/tokens/introspect", FakeUpstream.Reply(200, "application/json", answer))
+
+            val response = send("GET", "/accounts/me", headers = mapOf("Authorization" to "Bearer valid-token"))
+
+            assertProblem(response, 502, "GATEWAY-003")
+            assertTrue(upstream.receivedAt("/accounts/me").isEmpty(), "답: $answer")
+        }
     }
 
     // ---- traceId ----

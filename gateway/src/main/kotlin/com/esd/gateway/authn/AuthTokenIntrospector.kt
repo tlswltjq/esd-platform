@@ -18,7 +18,7 @@ class AuthTokenIntrospector(
 ) : TokenIntrospector {
     private val restClient: RestClient = restClientBuilder.baseUrl(auth.url).build()
 
-    override fun introspect(accessToken: String): String? {
+    override fun introspect(accessToken: String): Caller? {
         val answer = try {
             restClient.post()
                 .uri("/tokens/introspect")
@@ -36,12 +36,18 @@ class AuthTokenIntrospector(
         if (!answer.active) {
             return null
         }
-        return answer.accountId ?: throw UpstreamUnreachableException("유효한 토큰인데 계정 id가 없다")
+        val accountId = answer.accountId ?: throw UpstreamUnreachableException("유효한 토큰인데 계정 id가 없다")
+        val accountType = answer.accountType ?: throw UpstreamUnreachableException("유효한 토큰인데 계정 타입이 없다")
+        return Caller(accountId = accountId, accountType = accountType)
     }
 
     // data class로 두지 않는다. toString()이 토큰을 찍지 않게 한다.
     private class IntrospectRequest(val token: String)
 
     // 만료 시각(expiresAt)도 오지만 쓰지 않는다. 요청마다 묻기 때문이다.
-    private data class IntrospectAnswer(val active: Boolean, val accountId: String? = null)
+    private data class IntrospectAnswer(
+        val active: Boolean,
+        val accountId: String? = null,
+        val accountType: String? = null,
+    )
 }

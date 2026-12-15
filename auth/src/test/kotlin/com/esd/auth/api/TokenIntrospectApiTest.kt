@@ -38,17 +38,18 @@ class TokenIntrospectApiTest(
     private val client: HttpClient = HttpClient.newHttpClient()
 
     @Test
-    @DisplayName("유효한 토큰이면 200과 active=true, 계정 id, 만료 시각을 돌려준다")
+    @DisplayName("유효한 토큰이면 200과 active=true, 계정 id, 계정 타입, 만료 시각을 돌려준다")
     fun answersActive() {
         val before = Instant.now()
-        val token = signupAndLogin("introspect@example.com")
-        val accountId = accountRepository.findByEmail("introspect@example.com")!!.id
+        val token = signupAndLogin("introspect", type = "CREATOR")
+        val accountId = accountRepository.findByLoginId("introspect")!!.id
 
         val response = introspect(token)
 
         assertEquals(200, response.statusCode(), response.body())
         assertTrue(response.body().contains("\"active\":true"), response.body())
         assertTrue(response.body().contains("\"accountId\":\"$accountId\""), response.body())
+        assertTrue(response.body().contains("\"accountType\":\"CREATOR\""), response.body())
         val expiresAt = Regex(""""expiresAt":"([^"]+)"""").find(response.body())?.groupValues?.get(1)
         val remaining = Duration.between(before, Instant.parse(expiresAt!!))
         assertTrue(remaining > Duration.ofMinutes(59) && remaining <= Duration.ofMinutes(61), "남은 시간: $remaining")
@@ -57,7 +58,7 @@ class TokenIntrospectApiTest(
     @Test
     @DisplayName("없는 토큰, 빈 토큰, 터무니없이 긴 토큰, 저장된 해시 값은 모두 같은 200과 active=false다")
     fun answersInactiveForUnknownTokens() {
-        val token = signupAndLogin("introspect-unknown@example.com")
+        val token = signupAndLogin("introspect_unknown")
         // DB에 있는 해시를 토큰인 것처럼 내도 통하지 않는다. DB가 새도 토큰을 쓸 수 없다는 뜻이다.
         val storedHash = AccessTokenIssuer.hash(token)
 
@@ -72,8 +73,8 @@ class TokenIntrospectApiTest(
     @Test
     @DisplayName("만료된 토큰은 active=false이고, 없는 토큰과 응답이 같다")
     fun answersInactiveForExpiredToken() {
-        signupAndLogin("introspect-expired@example.com")
-        val accountId = accountRepository.findByEmail("introspect-expired@example.com")!!.id
+        signupAndLogin("introspect_expired")
+        val accountId = accountRepository.findByLoginId("introspect_expired")!!.id
         val expiredToken = "expired-token-for-test"
         val now = Instant.now()
         accessTokenRepository.save(
@@ -105,7 +106,7 @@ class TokenIntrospectApiTest(
     @Test
     @DisplayName("로그에 토큰을 남기지 않는다")
     fun doesNotLogToken(output: CapturedOutput) {
-        val token = signupAndLogin("introspect-log@example.com")
+        val token = signupAndLogin("introspect_log")
 
         introspect(token)
         introspect("unknown-token-for-log-check")
@@ -118,10 +119,10 @@ class TokenIntrospectApiTest(
 
     private fun introspect(token: String): HttpResponse<String> = send("/tokens/introspect", """{"token":"$token"}""")
 
-    private fun signupAndLogin(email: String): String {
-        val body = """{"email":"$email","password":"password-1234"}"""
-        assertEquals(201, send("/accounts", body).statusCode())
-        val login = send("/login", body)
+    private fun signupAndLogin(loginId: String, type: String = "MEMBER"): String {
+        val signup = """{"loginId":"$loginId","type":"$type","email":"$loginId@example.com","password":"password-1234"}"""
+        assertEquals(201, send("/accounts", signup).statusCode())
+        val login = send("/login", """{"loginId":"$loginId","password":"password-1234"}""")
         return Regex(""""accessToken":"([A-Za-z0-9_-]+)"""").find(login.body())!!.groupValues[1]
     }
 

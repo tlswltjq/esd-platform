@@ -8,7 +8,36 @@ import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Test
 
 class SignupInputValidatorTest {
-    private val validator = SignupInputValidator(EmailNormalizer())
+    private val validator = SignupInputValidator(LoginIdNormalizer(), EmailNormalizer())
+
+    @Test
+    @DisplayName("로그인 아이디의 앞뒤 공백을 떼고 소문자로 바꾼다")
+    fun normalizesLoginId() {
+        assertEquals("user_01", validator.normalizeLoginId("  User_01 "))
+    }
+
+    @Test
+    @DisplayName("로그인 아이디는 영문 소문자, 숫자, 밑줄로 4~20자만 받는다")
+    fun acceptsOnlyWellFormedLoginId() {
+        listOf("abcd", "a".repeat(20), "user_01", "0123", "____").forEach {
+            assertDoesNotThrow({ validator.normalizeLoginId(it) }, "입력: [$it]")
+        }
+        listOf("", "   ", "abc", "a".repeat(21), "user-01", "us er", "user@example.com", "한글아이디", "user.01").forEach {
+            val e = assertThrows(InvalidSignupInputException::class.java, { validator.normalizeLoginId(it) }, "입력: [$it]")
+            assertEquals(SignupInputViolation.INVALID_LOGIN_ID, e.violation)
+        }
+    }
+
+    @Test
+    @DisplayName("계정 타입은 MEMBER와 CREATOR만, 대문자 이름 그대로 받는다")
+    fun parsesOnlyPublicAccountTypes() {
+        assertEquals(AccountType.MEMBER, validator.parseType("MEMBER"))
+        assertEquals(AccountType.CREATOR, validator.parseType("CREATOR"))
+        listOf("", "member", " MEMBER", "ADMIN", "REVIEWER", "0").forEach {
+            val e = assertThrows(InvalidSignupInputException::class.java, { validator.parseType(it) }, "입력: [$it]")
+            assertEquals(SignupInputViolation.INVALID_ACCOUNT_TYPE, e.violation)
+        }
+    }
 
     @Test
     @DisplayName("이메일의 앞뒤 공백을 떼고 소문자로 바꾼다")

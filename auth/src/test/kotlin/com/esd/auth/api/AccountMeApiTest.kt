@@ -29,22 +29,22 @@ class AccountMeApiTest(
     private val client: HttpClient = HttpClient.newHttpClient()
 
     @Test
-    @DisplayName("내부 토큰이 가리키는 계정의 id와 이메일을 돌려준다. 비밀번호 해시는 싣지 않는다")
+    @DisplayName("내부 토큰이 가리키는 계정의 id, 로그인 아이디, 타입, 이메일을 돌려준다. 비밀번호 해시는 싣지 않는다")
     fun returnsOwnAccount() {
-        val account = signup("me@example.com")
+        val account = signup("me_user", type = "CREATOR")
 
         val response = me(mapOf("X-Internal-Token" to InternalTokens.sign(subject = account.id)))
 
         assertEquals(200, response.statusCode(), response.body())
-        assertEquals("""{"id":"${account.id}","email":"me@example.com"}""", response.body())
+        assertEquals("""{"id":"${account.id}","loginId":"me_user","type":"CREATOR","email":"me_user@example.com"}""", response.body())
         assertFalse(response.body().contains(account.passwordHash))
     }
 
     @Test
     @DisplayName("내부 토큰이 없으면 401이다. 계정 id를 평문 헤더로 적어 보내도, 액세스 토큰을 직접 보내도 통하지 않는다")
     fun rejectsRequestWithoutInternalToken() {
-        val account = signup("me-forged@example.com")
-        val loginBody = """{"email":"me-forged@example.com","password":"password-1234"}"""
+        val account = signup("me_forged")
+        val loginBody = """{"loginId":"me_forged","password":"password-1234"}"""
         val accessToken = Regex(""""accessToken":"([A-Za-z0-9_-]+)"""")
             .find(post("/login", loginBody).body())!!.groupValues[1]
 
@@ -57,14 +57,14 @@ class AccountMeApiTest(
 
         responses.forEach { response ->
             assertUnauthenticated(response)
-            assertFalse(response.body().contains("me-forged@example.com"), response.body())
+            assertFalse(response.body().contains("me_forged"), response.body())
         }
     }
 
     @Test
     @DisplayName("확인에 실패한 내부 토큰은 이유와 상관없이 같은 401이다")
     fun rejectsInvalidInternalTokenTheSameWay() {
-        val account = signup("me-invalid@example.com")
+        val account = signup("me_invalid")
         val subject = account.id
 
         val responses = listOf(
@@ -96,9 +96,10 @@ class AccountMeApiTest(
         assertTrue(response.body().contains("\"code\":\"AUTH-006\""), response.body())
     }
 
-    private fun signup(email: String) = run {
-        assertEquals(201, post("/accounts", """{"email":"$email","password":"password-1234"}""").statusCode())
-        accountRepository.findByEmail(email)!!
+    private fun signup(loginId: String, type: String = "MEMBER") = run {
+        val body = """{"loginId":"$loginId","type":"$type","email":"$loginId@example.com","password":"password-1234"}"""
+        assertEquals(201, post("/accounts", body).statusCode())
+        accountRepository.findByLoginId(loginId)!!
     }
 
     private fun me(headers: Map<String, String>): HttpResponse<String> {
