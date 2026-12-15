@@ -19,7 +19,7 @@ import org.springframework.web.servlet.function.ServerResponse
 //
 // 일부러 넣지 않은 것: auth의 POST /tokens/introspect(게이트웨이만 부른다), 뒤 서비스의 /actuator.
 @Configuration(proxyBeanMethods = false)
-@EnableConfigurationProperties(AuthServiceProperties::class)
+@EnableConfigurationProperties(AuthServiceProperties::class, StudioServiceProperties::class)
 class Routes(
     private val authentication: Authentication,
     private val upstreamErrorPolicy: UpstreamErrorPolicy,
@@ -49,5 +49,29 @@ class Routes(
             .build()
 
         return signup.and(login).and(me)
+    }
+
+    // studio의 경로는 모두 로그인이 필요하다. 창작자 계정인지는 studio가 확인한다.
+    @Bean
+    fun studioRoutes(studio: StudioServiceProperties): RouterFunction<ServerResponse> {
+        val studioUrl = URI.create(studio.url)
+        val requireLogin = authentication.requireLogin(
+            InternalTokenSigner(audience = "studio", kid = studio.internalToken.kid, base64Key = studio.internalToken.key),
+        )
+
+        val routes = listOf(
+            route("studio-project-create").POST("/projects", http()),
+            route("studio-project-list").GET("/projects", http()),
+            route("studio-project-get").GET("/projects/{projectId}", http()),
+            route("studio-store-page-update").PUT("/projects/{projectId}/store-page", http()),
+            route("studio-build-register").POST("/projects/{projectId}/builds", http()),
+            route("studio-review-request").POST("/projects/{projectId}/review-requests", http()),
+        ).map { builder ->
+            builder.before(uri(studioUrl))
+                .filter(upstreamErrorPolicy)
+                .filter(requireLogin)
+                .build()
+        }
+        return routes.reduce { all, next -> all.and(next) }
     }
 }

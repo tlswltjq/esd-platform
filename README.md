@@ -9,24 +9,25 @@
 
 | 폴더 | 서비스 | 포트 | 상태 |
 |---|---|---|---|
-| `gateway/` | 밖에서 들어오는 요청의 입구 | 8080 | 3단계: 라우팅, 토큰 검사, 오류 응답 정책, traceId |
+| `gateway/` | 밖에서 들어오는 요청의 입구 | 8080 | 4단계: 라우팅, 토큰 검사, 오류 응답 정책, traceId |
 | `auth/` | 계정·역할·로그인 | 8091 | 3단계: 계정 가입, 로그인, 토큰 검사, 내 계정 조회 |
+| `studio/` | 창작자의 프로젝트·심사 요청 | 8092 | 4단계: 프로젝트, 스토어 페이지, 빌드 기록, 심사 요청 |
 
 밖에는 `gateway`의 포트만 연다. 뒤 서비스의 포트는 열지 않는다.
 
 ## 실행
 
 ```bash
-cd auth      # 또는 cd gateway
+cd auth      # 또는 cd gateway, cd studio
 ./gradlew build      # 컴파일과 전체 테스트
-./gradlew unitTest   # auth만. DB가 필요 없는 테스트만 돌린다. Docker가 없어도 된다
+./gradlew unitTest   # auth와 studio만. DB가 필요 없는 테스트만 돌린다. Docker가 없어도 된다
 ```
 
-JDK 21이 없으면 Gradle이 내려받는다. `auth`의 DB를 쓰는 테스트는 PostgreSQL을 Docker 컨테이너로 띄운다. `gateway`의 테스트는 Docker가 필요 없다. PR마다 CI가 전체 테스트를 돌린다.
+JDK 21이 없으면 Gradle이 내려받는다. `auth`와 `studio`의 DB를 쓰는 테스트는 PostgreSQL을 Docker 컨테이너로 띄운다. `gateway`의 테스트는 Docker가 필요 없다. PR마다 CI가 전체 테스트를 돌린다.
 
 ### 함께 띄우기
 
-`auth`가 기동하려면 PostgreSQL이 있어야 한다. 테이블은 기동할 때 Flyway가 만든다. 설정은 환경 변수로 준다.
+`auth`와 `studio`가 기동하려면 PostgreSQL이 있어야 한다. 서비스마다 데이터베이스를 따로 둔다. 테이블은 기동할 때 Flyway가 만든다. 설정은 환경 변수로 준다.
 
 | 서비스 | 환경 변수 | 뜻 | 예 |
 |---|---|---|---|
@@ -37,16 +38,24 @@ JDK 21이 없으면 Gradle이 내려받는다. `auth`의 DB를 쓰는 테스트�
 | `gateway` | `AUTH_URL` | `auth`의 주소 | `http://localhost:8091` |
 | `gateway` | `AUTH_INTERNAL_TOKEN_KID` | `auth`에게 보낼 내부 토큰에 서명하는 키의 식별자 | `k1` |
 | `gateway` | `AUTH_INTERNAL_TOKEN_KEY` | 그 키의 비밀 값 | `<base64>` |
+| `studio` | `SPRING_DATASOURCE_URL`, `..._USERNAME`, `..._PASSWORD` | `auth`와 같은 뜻. 데이터베이스는 따로 둔다 | `jdbc:postgresql://localhost:5432/studio` |
+| `studio` | `INTERNAL_TOKEN_KEYS` | `auth`와 같은 뜻. 값은 `auth`의 것과 다르게 둔다 | `k1:<base64>` |
+| `gateway` | `STUDIO_URL` | `studio`의 주소 | `http://localhost:8092` |
+| `gateway` | `STUDIO_INTERNAL_TOKEN_KID`, `STUDIO_INTERNAL_TOKEN_KEY` | `studio`에게 보낼 내부 토큰에 서명하는 키 | `k1`, `<base64>` |
 
-비밀 값은 32바이트 이상의 무작위 값을 base64로 적은 것이다. `gateway`의 키 식별자와 비밀 값이 `auth`의 `INTERNAL_TOKEN_KEYS`에 같은 짝으로 들어 있어야 한다.
+비밀 값은 32바이트 이상의 무작위 값을 base64로 적은 것이다. `gateway`의 키 식별자와 비밀 값이 받는 서비스의 `INTERNAL_TOKEN_KEYS`에 같은 짝으로 들어 있어야 한다. 키는 서비스마다 다르게 둔다.
 
 ```bash
-KEY=$(openssl rand -base64 32)
+AUTH_KEY=$(openssl rand -base64 32)
+STUDIO_KEY=$(openssl rand -base64 32)
 
 # 터미널 1
-cd auth && INTERNAL_TOKEN_KEYS="k1:$KEY" ./gradlew bootRun    # DB 환경 변수도 함께 준다
+cd auth && INTERNAL_TOKEN_KEYS="k1:$AUTH_KEY" ./gradlew bootRun      # auth의 DB 환경 변수도 함께 준다
 # 터미널 2
-cd gateway && AUTH_URL=http://localhost:8091 AUTH_INTERNAL_TOKEN_KID=k1 AUTH_INTERNAL_TOKEN_KEY="$KEY" ./gradlew bootRun
+cd studio && INTERNAL_TOKEN_KEYS="k1:$STUDIO_KEY" ./gradlew bootRun  # studio의 DB 환경 변수도 함께 준다
+# 터미널 3
+cd gateway && AUTH_URL=http://localhost:8091 AUTH_INTERNAL_TOKEN_KID=k1 AUTH_INTERNAL_TOKEN_KEY="$AUTH_KEY" \
+  STUDIO_URL=http://localhost:8092 STUDIO_INTERNAL_TOKEN_KID=k1 STUDIO_INTERNAL_TOKEN_KEY="$STUDIO_KEY" ./gradlew bootRun
 
 # 요청은 게이트웨이(8080)로 보낸다
 curl localhost:8080/actuator/health
@@ -55,6 +64,10 @@ curl -i localhost:8080/accounts -H 'Content-Type: application/json' \
 curl -i localhost:8080/login -H 'Content-Type: application/json' \
   -d '{"loginId":"user_01","password":"password-1234"}'
 curl -i localhost:8080/accounts/me -H 'Authorization: Bearer <로그인에서 받은 accessToken>'
+
+# studio는 CREATOR 계정의 토큰으로 부른다
+curl -i localhost:8080/projects -H 'Authorization: Bearer <accessToken>' -H 'Content-Type: application/json' \
+  -d '{"productCode":"my-game","title":"내 게임"}'
 ```
 
 ## gateway
@@ -71,6 +84,10 @@ curl -i localhost:8080/accounts/me -H 'Authorization: Bearer <로그인에서 �
 | `POST /accounts` | `auth` | 필요 없음 |
 | `POST /login` | `auth` | 필요 없음 |
 | `GET /accounts/me` | `auth` | 필요 |
+| `POST /projects`, `GET /projects`, `GET /projects/{id}` | `studio` | 필요 |
+| `PUT /projects/{id}/store-page` | `studio` | 필요 |
+| `POST /projects/{id}/builds` | `studio` | 필요 |
+| `POST /projects/{id}/review-requests` | `studio` | 필요 |
 
 | 상황 | 응답 |
 |---|---|
@@ -115,6 +132,32 @@ curl -i localhost:8080/accounts/me -H 'Authorization: Bearer <로그인에서 �
 
 (근거: [#7][issue-7], [#9][issue-9], [esd-platform #306][issue-306])
 
+## studio
+
+창작자가 프로젝트(게임)를 만들고, 스토어 페이지와 빌드를 준비해 심사를 요청한다. 모든 요청은 `CREATOR` 계정의 내부 토큰이 있어야 한다.
+
+| 요청 | 성공 | 실패 |
+|---|---|---|
+| `POST /projects` 프로젝트 만들기. 상품 코드와 제목을 받는다 | `201`과 프로젝트 | 입력이 규칙에 맞지 않으면 `400`, 이미 쓰이는 상품 코드면 `409` |
+| `GET /projects?page=&size=` 내 프로젝트 목록 | `200`과 한 쪽(최근에 만든 순), 전체 수 | `page`, `size`가 범위 밖이면 `400` |
+| `GET /projects/{id}` 내 프로젝트 | `200`과 프로젝트, 현재 빌드, 최근 심사 요청 | |
+| `PUT /projects/{id}/store-page` 스토어 페이지를 통째로 바꾼다. 내가 본 `contentVersion`을 함께 보낸다 | `200`과 프로젝트 | 입력이 규칙에 맞지 않으면 `400`, 버전이 다르면 `409` |
+| `POST /projects/{id}/builds` 빌드 기록 더하기. 버전, 파일 이름, 크기, 체크섬을 받는다 | `201`과 프로젝트 | 입력이 규칙에 맞지 않으면 `400`, 이미 있는 빌드 버전이면 `409` |
+| `POST /projects/{id}/review-requests` 심사 요청. 내가 본 `contentVersion`을 보낸다 | 새로 만들면 `201`, 같은 내용의 요청이 이미 있으면 그것과 `200` | 버전이 다르거나, 준비가 덜 됐거나, 이전 내용의 심사가 진행 중이면 `409` |
+
+모든 요청에 공통으로, 내부 토큰이 없거나 확인에 실패하면 `401`, `CREATOR` 계정이 아니면 `403`, 없는 프로젝트면 `404`, 남의 프로젝트면 `403`이다. 오류 코드의 목록은 `studio`의 `api/ErrorCode.kt`에 있다.
+
+- 프로젝트 id는 `prj_` 뒤에 무작위 16진수 32자가 붙은 문자열이다. 상품 코드는 사람이 읽는 코드로, 전체에서 유일하고 바꿀 수 없다.
+- 소유자는 만든 계정이다. 소유자만 읽고 고친다. 계정 타입은 내부 토큰의 `account_type`에서 읽는다. `studio`는 `auth`를 부르지 않는다.
+- `contentVersion`은 내용(스토어 페이지, 현재 빌드)이 바뀔 때마다 1씩 오른다. 수정과 심사 요청은 "내가 본 버전"을 함께 보내고, 그 사이에 내용이 바뀌었으면 덮어쓰지 않고 `409`로 거절한다. 같은 내용으로 다시 저장하면 버전이 오르지 않는다.
+- 스토어 페이지: 제목 1~200자, 짧은 소개 500자 이하, 본문 100000자 이하, 가격은 0 이상의 정수(원), 썸네일과 영상은 http 또는 https 주소, 장르는 10개 코드(`domain/Genre.kt`) 중 중복 없이 최대 3개다. 소개, 본문, 썸네일, 장르는 비운 채로 저장할 수 있다.
+- 빌드는 기록만 받는다. 파일 자체를 올리는 일은 아직 없고, 크기와 체크섬은 창작자가 적은 값이다. 실제 파일과 맞는지는 확인하지 못한다. 썸네일도 주소 문자열만 받는다.
+- 심사를 요청하려면 제목, 짧은 소개, 본문, 썸네일, 빌드, 장르 1개 이상이 있어야 한다. 요청 시점의 내용은 스냅샷(JSON)으로 저장되어, 그 뒤에 프로젝트를 고쳐도 심사 대상은 바뀌지 않는다.
+- 프로젝트 하나에 진행 중인 심사 요청은 하나뿐이다. 심사 결과를 받는 일, 철회, 출시 요청은 아직 없다. 그래서 한번 요청하면 그 요청은 `REQUESTED`로 남고, 그 뒤에 내용을 고치면 새로 요청하지 못한다. review 단계에서 풀린다.
+- 수정, 빌드 등록, 심사 요청은 프로젝트 행을 잠그고 한다. 같은 프로젝트에 동시에 들어온 요청은 차례로 처리된다.
+
+(근거: [esd-platform #308][issue-308])
+
 ### 내부 토큰
 
 게이트웨이는 액세스 토큰을 검사한 뒤, 누구의 요청인지를 서명한 내부 토큰에 담아 뒤 서비스로 넘긴다. 뒤 서비스는 서명을 확인한 뒤에만 그 계정 id와 계정 타입을 쓴다.
@@ -133,7 +176,7 @@ curl -i localhost:8080/accounts/me -H 'Authorization: Bearer <로그인에서 �
 - 확인하는 코드는 서비스마다 다시 쓴다. 공유하는 것은 위의 약속이다.
 - 키를 바꾸는 순서: 뒤 서비스에 새 키를 더한다 → 게이트웨이가 새 키로 서명한다 → 뒤 서비스에서 옛 키를 뺀다.
 - 내부 토큰이 확인해 주는 것은 "누구이고 어떤 타입의 계정인가"까지다. 그 계정이 무엇을 할 수 있는지는 자원을 가진 서비스가 확인한다. 창작자만 쓰는 API라면 그 서비스가 `account_type`을 본다.
-- `auth`는 자기 DB에 타입이 있어서 `account_type`을 읽지 않는다.
+- `auth`는 자기 DB에 타입이 있어서 `account_type`을 읽지 않는다. `studio`는 이 값으로 창작자인지 확인한다.
 - 서명은 위조를 막는다. 내부 통신을 엿본 사람이 60초 안에 그대로 다시 보내는 것은 막지 못한다.
 - 뒤 서비스의 포트는 밖에 열지 않는다. 가입, 로그인, 토큰 검사처럼 내부 토큰 없이 부르는 API는 포트에 직접 닿으면 부를 수 있다.
 
@@ -210,4 +253,5 @@ curl -i localhost:8080/accounts/me -H 'Authorization: Bearer <로그인에서 �
 [issue-7]: https://github.com/tlswltjq/esd/issues/7
 [issue-9]: https://github.com/tlswltjq/esd/issues/9
 [issue-306]: https://github.com/tlswltjq/esd-platform/issues/306
+[issue-308]: https://github.com/tlswltjq/esd-platform/issues/308
 [issues]: https://github.com/tlswltjq/esd/issues?q=is%3Aissue

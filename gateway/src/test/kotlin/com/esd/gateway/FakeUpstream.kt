@@ -7,7 +7,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 
-// 뒤 서비스(auth) 자리에 세우는 가짜 HTTP 서버. JDK에 든 HttpServer를 쓴다. 새 의존성이 없다.
+// 뒤 서비스(auth, studio) 자리에 세우는 가짜 HTTP 서버. JDK에 든 HttpServer를 쓴다. 새 의존성이 없다.
 // 받은 요청을 모두 기록하고, 경로마다 정해 둔 응답을 돌려준다.
 class FakeUpstream {
     class Received(val method: String, val path: String, val headers: Map<String, List<String>>, val body: String) {
