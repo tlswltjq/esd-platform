@@ -1,0 +1,90 @@
+package com.esd.studio.api
+
+import com.esd.studio.application.CreateProject
+import com.esd.studio.application.GetMyProject
+import com.esd.studio.application.ListMyProjects
+import com.esd.studio.application.RegisterBuild
+import com.esd.studio.application.RequestReview
+import com.esd.studio.application.UpdateStorePage
+import com.esd.studio.domain.BuildInput
+import com.esd.studio.domain.StorePageInput
+import org.springframework.http.HttpStatus
+import org.springframework.http.ResponseEntity
+import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PathVariable
+import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.PutMapping
+import org.springframework.web.bind.annotation.RequestBody
+import org.springframework.web.bind.annotation.RequestParam
+import org.springframework.web.bind.annotation.ResponseStatus
+import org.springframework.web.bind.annotation.RestController
+
+// Presentation 레이어. 요청을 받아 Business에 넘기고 응답을 만든다. 기능 하나에 Business 클래스 하나가 대응한다.
+// 모든 경로가 AuthenticatedCreator를 받는다. 창작자 계정의 내부 토큰이 없으면 어느 것도 불리지 않는다.
+@RestController
+class ProjectController(
+    private val createProject: CreateProject,
+    private val listMyProjects: ListMyProjects,
+    private val getMyProject: GetMyProject,
+    private val updateStorePage: UpdateStorePage,
+    private val registerBuild: RegisterBuild,
+    private val requestReview: RequestReview,
+) {
+    @PostMapping("/projects")
+    @ResponseStatus(HttpStatus.CREATED)
+    fun create(creator: AuthenticatedCreator, @RequestBody request: CreateProjectRequest): ProjectResponse =
+        ProjectResponse.from(createProject.execute(creator.accountId, request.productCode, request.title))
+
+    @GetMapping("/projects")
+    fun list(
+        creator: AuthenticatedCreator,
+        @RequestParam(defaultValue = "0") page: Int,
+        @RequestParam(defaultValue = "20") size: Int,
+    ): ProjectListResponse = ProjectListResponse.from(listMyProjects.execute(creator.accountId, page, size))
+
+    @GetMapping("/projects/{projectId}")
+    fun get(creator: AuthenticatedCreator, @PathVariable projectId: String): ProjectResponse =
+        ProjectResponse.from(getMyProject.execute(creator.accountId, projectId))
+
+    @PutMapping("/projects/{projectId}/store-page")
+    fun updateStorePage(
+        creator: AuthenticatedCreator,
+        @PathVariable projectId: String,
+        @RequestBody request: UpdateStorePageRequest,
+    ): ProjectResponse {
+        val input = StorePageInput(
+            title = request.title,
+            shortDescription = request.shortDescription,
+            thumbnailUrl = request.thumbnailUrl,
+            videoUrl = request.videoUrl,
+            content = request.content,
+            price = request.price,
+            genres = request.genres,
+        )
+        return ProjectResponse.from(updateStorePage.execute(creator.accountId, projectId, request.contentVersion, input))
+    }
+
+    // 빌드를 더하면 프로젝트의 버전이 오른다. 새 버전을 알 수 있게 프로젝트를 돌려준다.
+    @PostMapping("/projects/{projectId}/builds")
+    @ResponseStatus(HttpStatus.CREATED)
+    fun registerBuild(
+        creator: AuthenticatedCreator,
+        @PathVariable projectId: String,
+        @RequestBody request: RegisterBuildRequest,
+    ): ProjectResponse {
+        val input = BuildInput(request.version, request.fileName, request.fileSize, request.checksum)
+        return ProjectResponse.from(registerBuild.execute(creator.accountId, projectId, input))
+    }
+
+    // 새로 만들었으면 201, 같은 내용으로 이미 요청해 둔 것을 돌려줬으면 200이다.
+    @PostMapping("/projects/{projectId}/review-requests")
+    fun requestReview(
+        creator: AuthenticatedCreator,
+        @PathVariable projectId: String,
+        @RequestBody request: RequestReviewRequest,
+    ): ResponseEntity<ReviewRequestResponse> {
+        val requested = requestReview.execute(creator.accountId, projectId, request.contentVersion)
+        val status = if (requested.created) HttpStatus.CREATED else HttpStatus.OK
+        return ResponseEntity.status(status).body(ReviewRequestResponse.from(requested.reviewRequest))
+    }
+}
