@@ -29,7 +29,7 @@ import org.springframework.boot.test.web.server.LocalServerPort
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
 
-// 게이트웨이를 실제 포트에 띄우고 HTTP로 두드린다. 뒤 서비스(auth) 자리에는 가짜 HTTP 서버를 세운다.
+// 게이트웨이를 실제 포트에 띄우고 HTTP로 두드린다. 뒤 서비스(auth, studio) 자리에는 가짜 HTTP 서버를 세운다.
 // DB도 Docker도 쓰지 않는다. 실제 auth와 함께 띄워 확인하는 절차는 README에 있다.
 @ExtendWith(OutputCaptureExtension::class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -92,6 +92,11 @@ class GatewayTest(
             "POST" to "/accounts/",
             "GET" to "/actuator/env",
             "GET" to "/no-such-path",
+            "DELETE" to "/projects/prj_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "PUT" to "/projects/prj_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "GET" to "/projects/prj_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/store-page",
+            "GET" to "/projects/prj_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/builds",
+            "POST" to "/projects/prj_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/builds/extra",
             "GET" to "/",
         )
 
@@ -99,6 +104,62 @@ class GatewayTest(
             val response = send(method, path, body = """{"token":"valid-token"}""", headers = mapOf("Authorization" to "Bearer valid-token"))
 
             assertProblem(response, 404, "GATEWAY-002", "$method $path")
+        }
+        assertTrue(upstream.received.isEmpty(), "뒤 서비스가 받은 요청: ${upstream.received.map { it.method + " " + it.path }}")
+    }
+
+    @Test
+    @DisplayName("studio의 경로는 메서드, 경로, 쿼리, 본문을 그대로 넘기고, studio의 키로 서명한 내부 토큰을 싣는다")
+    fun forwardsStudioRoutes() {
+        upstream.activeTokens["valid-token"] = "usr_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        val projectId = "prj_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        val routes = listOf(
+            Triple("POST", "/projects", """{"productCode":"my-game","title":"제목"}"""),
+            Triple("GET", "/projects", null),
+            Triple("GET", "/projects/$projectId", null),
+            Triple("PUT", "/projects/$projectId/store-page", """{"contentVersion":1}"""),
+            Triple("POST", "/projects/$projectId/builds", """{"version":"1.0.0"}"""),
+            Triple("POST", "/projects/$projectId/review-requests", """{"contentVersion":3}"""),
+        )
+
+        routes.forEach { (method, path, body) ->
+            upstream.reset()
+            upstream.activeTokens["valid-token"] = "usr_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            upstream.reply(path, FakeUpstream.Reply(200, "application/json", """{"ok":true}"""))
+
+            val response = send(method, path, body = body, headers = mapOf("Authorization" to "Bearer valid-token"))
+
+            assertEquals(200, response.statusCode(), "$method $path 응답: ${response.body()}")
+            val forwarded = upstream.receivedAt(path).single()
+            assertEquals(method, forwarded.method)
+            assertEquals(body.orEmpty(), forwarded.body)
+            assertNull(forwarded.header("Authorization"), "액세스 토큰이 뒤로 넘어갔다")
+            val jwt = SignedJWT.parse(forwarded.header("X-Internal-Token"))
+            assertEquals(STUDIO_KID, jwt.header.keyID)
+            assertTrue(jwt.verify(MACVerifier(Base64.getDecoder().decode(STUDIO_KEY))), "studio의 키로 서명하지 않았다")
+            // auth의 키로는 확인되지 않는다.
+            assertFalse(jwt.verify(MACVerifier(Base64.getDecoder().decode(KEY))))
+            assertEquals(listOf("studio"), jwt.jwtClaimsSet.audience)
+            assertEquals("usr_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", jwt.jwtClaimsSet.subject)
+            assertEquals("CREATOR", jwt.jwtClaimsSet.getStringClaim("account_type"))
+        }
+    }
+
+    @Test
+    @DisplayName("studio의 경로는 토큰이 없으면 401이고 뒤 서비스를 부르지 않는다")
+    fun requiresLoginForStudioRoutes() {
+        val projectId = "prj_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        val routes = listOf(
+            "POST" to "/projects",
+            "GET" to "/projects",
+            "GET" to "/projects/$projectId",
+            "PUT" to "/projects/$projectId/store-page",
+            "POST" to "/projects/$projectId/builds",
+            "POST" to "/projects/$projectId/review-requests",
+        )
+
+        routes.forEach { (method, path) ->
+            assertProblem(send(method, path, body = "{}"), 401, "GATEWAY-001", "$method $path")
         }
         assertTrue(upstream.received.isEmpty(), "뒤 서비스가 받은 요청: ${upstream.received.map { it.method + " " + it.path }}")
     }
@@ -414,6 +475,9 @@ class GatewayTest(
         // 테스트용 키. base64로 적은 32바이트다. 운영 키가 아니다.
         const val KEY = "dGVzdC1rZXktMS10ZXN0LWtleS0xLXRlc3Qta2V5LTE="
 
+        const val STUDIO_KID = "test-studio-key"
+        const val STUDIO_KEY = "dGVzdC1rZXktMi10ZXN0LWtleS0yLXRlc3Qta2V5LTI="
+
         val upstream = FakeUpstream()
 
         @JvmStatic
@@ -422,6 +486,10 @@ class GatewayTest(
             registry.add("gateway.auth.url") { "http://127.0.0.1:${upstream.port}" }
             registry.add("gateway.auth.internal-token.kid") { KID }
             registry.add("gateway.auth.internal-token.key") { KEY }
+            // studio 자리에도 같은 가짜 서버를 세운다. 키는 auth의 것과 다르다.
+            registry.add("gateway.studio.url") { "http://127.0.0.1:${upstream.port}" }
+            registry.add("gateway.studio.internal-token.kid") { STUDIO_KID }
+            registry.add("gateway.studio.internal-token.key") { STUDIO_KEY }
             // 시간 초과 테스트가 오래 걸리지 않게 상한을 줄인다.
             registry.add("spring.http.clients.read-timeout") { "1s" }
         }

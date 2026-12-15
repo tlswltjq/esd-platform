@@ -80,6 +80,9 @@ class UnreachableUpstreamTest(
             registry.add("gateway.auth.url") { "http://127.0.0.1:$UPSTREAM_PORT" }
             registry.add("gateway.auth.internal-token.kid") { GatewayTest.KID }
             registry.add("gateway.auth.internal-token.key") { GatewayTest.KEY }
+            registry.add("gateway.studio.url") { "http://127.0.0.1:$UPSTREAM_PORT" }
+            registry.add("gateway.studio.internal-token.kid") { GatewayTest.STUDIO_KID }
+            registry.add("gateway.studio.internal-token.key") { GatewayTest.STUDIO_KEY }
         }
     }
 }

@@ -17,6 +17,13 @@ gateway:
       # 서명 키의 식별자와 비밀 값(base64, 32바이트 이상). auth의 INTERNAL_TOKEN_KEYS에 같은 짝이 있어야 한다.
       kid: ${AUTH_INTERNAL_TOKEN_KID}
       key: ${AUTH_INTERNAL_TOKEN_KEY}
+  studio:
+    # 예: http://localhost:8092
+    url: ${STUDIO_URL}
+    internal-token:
+      # studio의 INTERNAL_TOKEN_KEYS에 같은 짝이 있어야 한다. auth의 키와 다른 값을 쓴다.
+      kid: ${STUDIO_INTERNAL_TOKEN_KID}
+      key: ${STUDIO_INTERNAL_TOKEN_KEY}
 
 server:
   port: 8080

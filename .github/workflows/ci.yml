@@ -30,6 +30,22 @@ jobs:
       - name: 빌드와 테스트
         run: ./gradlew build --no-daemon
 
+  studio:
+    # auth와 같다. DB 테스트가 PostgreSQL을 Docker 컨테이너로 띄운다.
+    runs-on: [self-hosted, esd, sng]
+    timeout-minutes: 20
+    env:
+      GRADLE_USER_HOME: /opt/actions-runner-esd/gradle-home
+    defaults:
+      run:
+        working-directory: studio
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: JDK 확인
+        run: java -version
+      - name: 빌드와 테스트
+        run: ./gradlew build --no-daemon
+
   gateway:
     # DB가 없어서 Docker를 쓰지 않는다. 뒤 서비스 자리에는 테스트가 가짜 HTTP 서버를 세운다.
     runs-on: [self-hosted, esd, sng]
