@@ -35,12 +35,12 @@ class InternalTokenSigner(
         signer = MACSigner(key)
     }
 
-    fun sign(accountId: Long): String {
+    fun sign(accountId: String): String {
         val now = Instant.now()
         val claims = JWTClaimsSet.Builder()
             .issuer(ISSUER)
             .audience(audience)
-            .subject(accountId.toString())
+            .subject(accountId)
             .issueTime(Date.from(now))
             .expirationTime(Date.from(now.plus(LIFETIME)))
             .build()

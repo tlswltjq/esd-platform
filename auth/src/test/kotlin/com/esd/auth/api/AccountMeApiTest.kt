@@ -33,10 +33,10 @@ class AccountMeApiTest(
     fun returnsOwnAccount() {
         val account = signup("me@example.com")
 
-        val response = me(mapOf("X-Internal-Token" to InternalTokens.sign(subject = account.id.toString())))
+        val response = me(mapOf("X-Internal-Token" to InternalTokens.sign(subject = account.id)))
 
         assertEquals(200, response.statusCode(), response.body())
-        assertEquals("""{"id":${account.id},"email":"me@example.com"}""", response.body())
+        assertEquals("""{"id":"${account.id}","email":"me@example.com"}""", response.body())
         assertFalse(response.body().contains(account.passwordHash))
     }
 
@@ -65,7 +65,7 @@ class AccountMeApiTest(
     @DisplayName("확인에 실패한 내부 토큰은 이유와 상관없이 같은 401이다")
     fun rejectsInvalidInternalTokenTheSameWay() {
         val account = signup("me-invalid@example.com")
-        val subject = account.id.toString()
+        val subject = account.id
 
         val responses = listOf(
             InternalTokens.sign(subject = subject, key = InternalTokens.UNKNOWN_KEY),
@@ -84,7 +84,7 @@ class AccountMeApiTest(
     @Test
     @DisplayName("내부 토큰은 유효하지만 그 계정이 없으면 404다")
     fun answersNotFoundForMissingAccount() {
-        val response = me(mapOf("X-Internal-Token" to InternalTokens.sign(subject = "999999999")))
+        val response = me(mapOf("X-Internal-Token" to InternalTokens.sign(subject = "usr_00000000000000000000000000000000")))
 
         assertEquals(404, response.statusCode(), response.body())
         assertTrue(response.body().contains("\"code\":\"AUTH-007\""), response.body())

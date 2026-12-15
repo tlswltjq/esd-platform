@@ -21,7 +21,7 @@ class FakeUpstream {
     private val replies = ConcurrentHashMap<String, Reply>()
 
     // 액세스 토큰 -> 계정 id. 여기에 없는 토큰은 유효하지 않은 것으로 답한다.
-    val activeTokens = ConcurrentHashMap<String, Long>()
+    val activeTokens = ConcurrentHashMap<String, String>()
     val received = CopyOnWriteArrayList<Received>()
 
     val port: Int get() = server.address.port
@@ -77,7 +77,7 @@ class FakeUpstream {
         val answer = if (accountId == null) {
             """{"active":false}"""
         } else {
-            """{"active":true,"accountId":$accountId,"expiresAt":"2099-01-01T00:00:00Z"}"""
+            """{"active":true,"accountId":"$accountId","expiresAt":"2099-01-01T00:00:00Z"}"""
         }
         return Reply(200, "application/json", answer)
     }

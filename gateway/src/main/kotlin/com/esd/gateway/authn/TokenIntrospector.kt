@@ -6,5 +6,5 @@ interface TokenIntrospector {
     // 유효하면 그 토큰의 계정 id, 아니면 null이다.
     // auth에 닿지 못하거나 답을 알아들을 수 없으면 UpstreamUnreachableException, UpstreamTimeoutException을 던진다.
     // 그때 "유효하지 않다"로 답하지 않는다. 멀쩡한 토큰을 가진 사용자가 로그아웃된 것처럼 보이게 된다.
-    fun introspect(accessToken: String): Long?
+    fun introspect(accessToken: String): String?
 }

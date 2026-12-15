@@ -55,7 +55,7 @@ class GatewayTest(
     @Test
     @DisplayName("가입과 로그인은 토큰 없이 뒤 서비스로 넘기고, 상태·본문·Content-Type을 그대로 돌려준다")
     fun forwardsPublicRoutes() {
-        upstream.reply("/accounts", FakeUpstream.Reply(201, "application/json", """{"id":7}"""))
+        upstream.reply("/accounts", FakeUpstream.Reply(201, "application/json", """{"id":"usr_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}"""))
         upstream.reply("/login", FakeUpstream.Reply(200, "application/json", """{"accessToken":"t","expiresIn":3600}"""))
         val body = """{"email":"a@example.com","password":"password-1234"}"""
 
@@ -63,7 +63,7 @@ class GatewayTest(
         val login = send("POST", "/login", body = body)
 
         assertEquals(201, signup.statusCode(), signup.body())
-        assertEquals("""{"id":7}""", signup.body())
+        assertEquals("""{"id":"usr_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}""", signup.body())
         assertEquals("application/json", signup.headers().firstValue("Content-Type").orElse(""))
         assertEquals(200, login.statusCode(), login.body())
         assertEquals("""{"accessToken":"t","expiresIn":3600}""", login.body())
@@ -81,7 +81,7 @@ class GatewayTest(
     @Test
     @DisplayName("목록에 없는 경로와 메서드는 404이고 뒤 서비스를 부르지 않는다. 토큰 검사 API와 actuator도 열리지 않는다")
     fun rejectsUnlistedRoutes() {
-        upstream.activeTokens["valid-token"] = 1
+        upstream.activeTokens["valid-token"] = "usr_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
         val unlisted = listOf(
             "POST" to "/tokens/introspect",
             "GET" to "/accounts",
@@ -108,14 +108,14 @@ class GatewayTest(
     @Test
     @DisplayName("유효한 토큰이면 auth에 물은 뒤, 서명한 내부 토큰을 실어 넘긴다. 액세스 토큰은 넘기지 않는다")
     fun forwardsSignedIdentityForValidToken() {
-        upstream.activeTokens["valid-token"] = 42
-        upstream.reply("/accounts/me", FakeUpstream.Reply(200, "application/json", """{"id":42,"email":"a@example.com"}"""))
+        upstream.activeTokens["valid-token"] = "usr_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        upstream.reply("/accounts/me", FakeUpstream.Reply(200, "application/json", """{"id":"usr_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","email":"a@example.com"}"""))
         val before = Instant.now()
 
         val response = send("GET", "/accounts/me", headers = mapOf("Authorization" to "Bearer valid-token"))
 
         assertEquals(200, response.statusCode(), response.body())
-        assertEquals("""{"id":42,"email":"a@example.com"}""", response.body())
+        assertEquals("""{"id":"usr_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","email":"a@example.com"}""", response.body())
         // auth에 토큰을 본문으로 물었다.
         assertEquals("""{"token":"valid-token"}""", upstream.receivedAt("/tokens/introspect").single().body)
         val forwarded = upstream.receivedAt("/accounts/me").single()
@@ -128,7 +128,7 @@ class GatewayTest(
         val claims = jwt.jwtClaimsSet
         assertEquals("gateway", claims.issuer)
         assertEquals(listOf("auth"), claims.audience)
-        assertEquals("42", claims.subject)
+        assertEquals("usr_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", claims.subject)
         val lifetime = Duration.between(claims.issueTime.toInstant(), claims.expirationTime.toInstant())
         assertEquals(Duration.ofSeconds(60), lifetime)
         assertFalse(claims.issueTime.toInstant().isBefore(before.minusSeconds(2)))
@@ -139,7 +139,7 @@ class GatewayTest(
     @Test
     @DisplayName("토큰이 없거나 모양이 틀리면 401이고, auth도 뒤 서비스도 부르지 않는다")
     fun rejectsMissingToken() {
-        upstream.activeTokens["valid-token"] = 1
+        upstream.activeTokens["valid-token"] = "usr_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
         val headers = listOf(
             emptyMap(),
             mapOf("Authorization" to "valid-token"),
@@ -173,7 +173,7 @@ class GatewayTest(
     @Test
     @DisplayName("밖에서 적어 보낸 내부 토큰은 버린다. 로그인이 필요 없는 경로에서도, 유효한 토큰과 함께 보내도 넘기지 않는다")
     fun dropsInternalTokenFromOutside() {
-        upstream.activeTokens["valid-token"] = 42
+        upstream.activeTokens["valid-token"] = "usr_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
         upstream.reply("/accounts/me", FakeUpstream.Reply(200, "application/json", "{}"))
         upstream.reply("/login", FakeUpstream.Reply(200, "application/json", "{}"))
         val forged = "forged.internal.token"
@@ -189,7 +189,7 @@ class GatewayTest(
         val me = upstream.receivedAt("/accounts/me").single()
         assertEquals(1, me.headers["x-internal-token"]!!.size)
         assertNotEquals(forged, me.header("X-Internal-Token"))
-        assertEquals("42", SignedJWT.parse(me.header("X-Internal-Token")).jwtClaimsSet.subject)
+        assertEquals("usr_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", SignedJWT.parse(me.header("X-Internal-Token")).jwtClaimsSet.subject)
         assertProblem(withoutLogin, 401, "GATEWAY-001")
     }
 
@@ -306,7 +306,7 @@ class GatewayTest(
     @Test
     @DisplayName("토큰 검사가 응답 상한 안에 끝나지 않으면 504이고 뒤 서비스를 부르지 않는다")
     fun answersGatewayTimeoutWhenIntrospectionIsSlow() {
-        upstream.reply("/tokens/introspect", FakeUpstream.Reply(200, "application/json", """{"active":true,"accountId":1}""", delayMillis = 2500))
+        upstream.reply("/tokens/introspect", FakeUpstream.Reply(200, "application/json", """{"active":true,"accountId":"usr_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}""", delayMillis = 2500))
 
         val response = send("GET", "/accounts/me", headers = mapOf("Authorization" to "Bearer valid-token"))
 
@@ -319,7 +319,7 @@ class GatewayTest(
     @Test
     @DisplayName("게이트웨이가 traceId를 시작해 토큰 검사와 뒤 서비스에 같은 값을 전파한다. 오류 응답의 traceId와 같다")
     fun propagatesTraceId() {
-        upstream.activeTokens["valid-token"] = 1
+        upstream.activeTokens["valid-token"] = "usr_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
         upstream.reply("/accounts/me", FakeUpstream.Reply(500))
 
         val response = send("GET", "/accounts/me", headers = mapOf("Authorization" to "Bearer valid-token"))

@@ -102,13 +102,15 @@ curl -i localhost:8080/accounts/me -H 'Authorization: Bearer <로그인에서 �
 
 오류 코드의 목록은 `auth`의 `api/ErrorCode.kt`에 있다.
 
+- 비밀번호는 12자 이상이고 UTF-8로 72바이트 이하다. 하한은 원본과 같고, 상한은 BCrypt가 앞 72바이트만 쓰기 때문이다.
+- 계정 id는 `usr_` 뒤에 무작위 16진수 32자가 붙은 문자열이다. 가입할 때 한 번 정하고 바꾸지 않는다. 다른 서비스는 이 값으로 계정을 가리킨다. 식별자는 이것 하나다.
 - 액세스 토큰은 뜻이 없는 무작위 값이고 한 시간 동안 유효하다. DB에는 해시만 저장한다.
 - 토큰 갱신과 로그아웃은 아직 없다.
 - `POST /tokens/introspect`는 게이트웨이만 부르는 API다. 밖에 열지 않는다. 없는 토큰과 만료된 토큰을 구분하지 않는다.
 - `GET /accounts/me`는 액세스 토큰을 직접 받지 않는다. 게이트웨이가 액세스 토큰을 검사한 뒤 서명해 넘기는 내부 토큰(`X-Internal-Token` 헤더)에서 계정을 읽는다.
 - 로그인 시도 횟수를 제한하지 않는다. 무차별 대입을 막는 장치가 아직 없다.
 
-(근거: [#7][issue-7], [#9][issue-9])
+(근거: [#7][issue-7], [#9][issue-9], [esd-platform #306][issue-306])
 
 ### 내부 토큰
 
@@ -201,4 +203,5 @@ curl -i localhost:8080/accounts/me -H 'Authorization: Bearer <로그인에서 �
 [issue-4]: https://github.com/tlswltjq/esd/issues/4
 [issue-7]: https://github.com/tlswltjq/esd/issues/7
 [issue-9]: https://github.com/tlswltjq/esd/issues/9
+[issue-306]: https://github.com/tlswltjq/esd-platform/issues/306
 [issues]: https://github.com/tlswltjq/esd/issues?q=is%3Aissue

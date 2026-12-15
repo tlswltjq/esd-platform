@@ -18,7 +18,7 @@ class AuthTokenIntrospector(
 ) : TokenIntrospector {
     private val restClient: RestClient = restClientBuilder.baseUrl(auth.url).build()
 
-    override fun introspect(accessToken: String): Long? {
+    override fun introspect(accessToken: String): String? {
         val answer = try {
             restClient.post()
                 .uri("/tokens/introspect")
@@ -43,5 +43,5 @@ class AuthTokenIntrospector(
     private class IntrospectRequest(val token: String)
 
     // 만료 시각(expiresAt)도 오지만 쓰지 않는다. 요청마다 묻기 때문이다.
-    private data class IntrospectAnswer(val active: Boolean, val accountId: Long? = null)
+    private data class IntrospectAnswer(val active: Boolean, val accountId: String? = null)
 }

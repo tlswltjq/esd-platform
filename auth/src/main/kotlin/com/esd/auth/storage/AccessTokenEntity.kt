@@ -18,8 +18,8 @@ class AccessTokenEntity(
     @Column(name = "token_hash", nullable = false, length = 64)
     val tokenHash: String,
 
-    @Column(name = "account_id", nullable = false)
-    val accountId: Long,
+    @Column(name = "account_id", nullable = false, length = 36)
+    val accountId: String,
 
     @Column(name = "expires_at", nullable = false)
     val expiresAt: Instant,

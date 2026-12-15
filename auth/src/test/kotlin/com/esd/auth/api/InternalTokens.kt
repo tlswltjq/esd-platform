@@ -20,7 +20,7 @@ object InternalTokens {
     const val UNKNOWN_KEY = "dW5rbm93bi1rZXktdW5rbm93bi1rZXktdW5rbm93bi1rZXktdW5rbm93bi1rZXkt"
 
     fun sign(
-        subject: String? = "1",
+        subject: String? = "usr_00000000000000000000000000000001",
         issuer: String? = "gateway",
         audience: List<String> = listOf("auth"),
         expiresAt: Instant? = Instant.now().plusSeconds(60),

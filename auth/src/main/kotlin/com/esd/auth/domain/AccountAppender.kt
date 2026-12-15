@@ -13,11 +13,17 @@ class AccountAppender(
     private val accountRepository: AccountRepository,
 ) {
     fun append(email: String, passwordHash: String): AccountId {
-        val entity = AccountEntity(email = email, passwordHash = passwordHash, createdAt = Instant.now())
+        val accountId = AccountId.generate()
+        val entity = AccountEntity(
+            accountId = accountId.value,
+            email = email,
+            passwordHash = passwordHash,
+            createdAt = Instant.now(),
+        )
         try {
             // 유일 제약 위반을 여기서 알아채려고 바로 DB에 보낸다.
-            val saved = accountRepository.saveAndFlush(entity)
-            return AccountId(checkNotNull(saved.id) { "저장한 계정에 id가 없습니다." })
+            accountRepository.saveAndFlush(entity)
+            return accountId
         } catch (e: DataIntegrityViolationException) {
             // 중복 확인을 동시에 통과한 요청은 여기서 걸린다. 같은 "이미 있는 이메일"로 바꾼다.
             if (isUniqueEmailViolation(e)) {

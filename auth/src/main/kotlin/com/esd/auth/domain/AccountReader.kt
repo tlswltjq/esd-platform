@@ -14,7 +14,7 @@ class AccountReader(
     fun findCredentialByEmail(email: String): AccountCredential? =
         accountRepository.findByEmail(email)?.let { account ->
             AccountCredential(
-                accountId = AccountId(checkNotNull(account.id) { "읽은 계정에 id가 없습니다." }),
+                accountId = AccountId(account.accountId),
                 passwordHash = account.passwordHash,
             )
         }

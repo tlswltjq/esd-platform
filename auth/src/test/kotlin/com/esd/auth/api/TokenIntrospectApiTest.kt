@@ -48,7 +48,7 @@ class TokenIntrospectApiTest(
 
         assertEquals(200, response.statusCode(), response.body())
         assertTrue(response.body().contains("\"active\":true"), response.body())
-        assertTrue(response.body().contains("\"accountId\":$accountId"), response.body())
+        assertTrue(response.body().contains("\"accountId\":\"$accountId\""), response.body())
         val expiresAt = Regex(""""expiresAt":"([^"]+)"""").find(response.body())?.groupValues?.get(1)
         val remaining = Duration.between(before, Instant.parse(expiresAt!!))
         assertTrue(remaining > Duration.ofMinutes(59) && remaining <= Duration.ofMinutes(61), "남은 시간: $remaining")
@@ -73,7 +73,7 @@ class TokenIntrospectApiTest(
     @DisplayName("만료된 토큰은 active=false이고, 없는 토큰과 응답이 같다")
     fun answersInactiveForExpiredToken() {
         signupAndLogin("introspect-expired@example.com")
-        val accountId = accountRepository.findByEmail("introspect-expired@example.com")!!.id!!
+        val accountId = accountRepository.findByEmail("introspect-expired@example.com")!!.id
         val expiredToken = "expired-token-for-test"
         val now = Instant.now()
         accessTokenRepository.save(

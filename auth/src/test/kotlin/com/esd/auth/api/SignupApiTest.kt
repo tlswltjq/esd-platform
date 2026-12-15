@@ -42,7 +42,7 @@ class SignupApiTest(
         val response = signup("""{"email":"new@example.com","password":"password-1234"}""")
 
         assertEquals(201, response.statusCode())
-        assertTrue(Regex("""\{"id":\d+}""").matches(response.body()), response.body())
+        assertTrue(Regex("""\{"id":"usr_[0-9a-f]{32}"}""").matches(response.body()), response.body())
     }
 
     @Test
