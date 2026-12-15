@@ -170,7 +170,7 @@ curl -i localhost:8080/projects -H 'Authorization: Bearer <accessToken>' -H 'Con
 | 헤더 | `X-Internal-Token` |
 | 형식과 서명 | JWT, HS256. 키는 뒤 서비스마다 다르다 |
 | `kid` | 서명한 키의 식별자. 확인하는 쪽은 키 둘을 함께 둘 수 있다 |
-| `iss` | `gateway` |
+| `iss` | `gateway`. 서비스가 서비스를 부를 때는 아래 절을 따른다 |
 | `aud` | 받는 서비스의 이름(예: `auth`). 다른 서비스에게 간 토큰은 받지 않는다 |
 | `sub` | 계정 id |
 | `account_type` | 계정 타입(`MEMBER`, `CREATOR`, `REVIEWER`). 가입 뒤에 바뀌지 않는 값이라 토큰에 실어도 낡지 않는다 |
@@ -184,6 +184,30 @@ curl -i localhost:8080/projects -H 'Authorization: Bearer <accessToken>' -H 'Con
 - 뒤 서비스의 포트는 밖에 열지 않는다. 가입, 로그인, 토큰 검사처럼 내부 토큰 없이 부르는 API는 포트에 직접 닿으면 부를 수 있다.
 
 (근거: [#9][issue-9])
+
+### 서비스가 서비스를 부를 때
+
+게이트웨이를 거치지 않고 뒤 서비스가 다른 뒤 서비스를 부르는 호출이 있다(예: 심사를 요청할 때 `studio`가 `review`를 부른다). 사용자의 요청을 넘기는 것이 아니라 서비스 자신의 일이므로, 누구의 요청인지가 아니라 "어느 서비스가 부르는가"를 밝힌다. 위의 내부 토큰 약속을 그대로 쓰고, 아래만 다르다.
+
+| 항목 | 게이트웨이가 넘길 때 | 서비스가 부를 때 |
+|---|---|---|
+| `iss` | `gateway` | 부르는 서비스의 이름(예: `studio`) |
+| `aud` | 받는 서비스의 이름 | 같다 |
+| `sub`, `account_type` | 계정 id와 계정 타입 | 싣지 않는다. 사용자가 아니라 서비스가 부르는 것이다 |
+| 받는 경로 | 밖에 여는 경로 | `/internal/`로 시작하는 경로 |
+| 헤더, 형식과 서명, `kid`, `exp` | 위 표와 같다 | 같다 |
+
+- **키는 부르는 쪽과 받는 쪽의 짝마다 하나다.** `studio`가 `review`를 부를 때 쓰는 키와 `gateway`가 `review`에 넘길 때 쓰는 키는 다르다.
+- **받는 쪽은 키마다 누구의 키인지를 묶어 둔다.** `INTERNAL_TOKEN_KEYS`의 항목을 `발급자:키 식별자:비밀 값`으로 적는다(예: `studio:k1:<base64>`). 발급자를 적지 않은 항목(`키 식별자:비밀 값`)은 `gateway`의 키다.
+- **확인 순서**: `kid`로 키를 찾아 서명을 확인한다. 그 키의 주인과 `iss`가 같은지 본다. `aud`가 자기 이름인지 본다. 만료를 본다. 하나라도 어긋나면 `401`이고, 어느 것이 어긋났는지는 응답에 적지 않는다.
+- 키의 주인과 `iss`를 맞춰 보는 이유: 맞춰 보지 않으면 `gateway`의 키를 가진 쪽이 `iss`에 `studio`라고 적어 `studio`인 척할 수 있다. 키 하나가 새도 그 키의 주인 행세만 할 수 있게 한다.
+- **경로를 나눈다.** `/internal/` 경로는 `iss`가 서비스인 토큰만 받고, 나머지 경로는 `iss`가 `gateway`인 토큰만 받는다. 사용자의 토큰으로 `/internal/`을 부르거나 서비스의 토큰으로 사용자용 경로를 부를 수 없다.
+- `gateway`는 `/internal/` 경로를 넘기지 않는다. 라우팅 목록에 적지 않는 것으로 지킨다.
+- 부르는 쪽은 상대의 주소와 서명 키를 환경 변수로 받는다. 이름은 `gateway`의 것과 같은 모양이다(예: `studio`의 `REVIEW_URL`, `REVIEW_INTERNAL_TOKEN_KID`, `REVIEW_INTERNAL_TOKEN_KEY`).
+- 서비스의 토큰이 밝히는 것은 "어느 서비스인가"까지다. 그 호출이 어느 사용자의 행동에서 나왔는지 받는 쪽이 알아야 하면 요청 본문에 값으로 싣는다. 받는 쪽은 그 값을 부른 서비스의 주장으로 다룬다.
+- 이 약속을 쓰는 코드는 아직 없다. 처음 쓰는 곳은 `review`가 심사 요청을 받는 경로([#330][issue-330])와 `studio`가 그것을 부르는 곳([#331][issue-331])이다.
+
+(근거: [#324][issue-324], [#329][issue-329])
 
 ## 코드 규칙
 
@@ -259,4 +283,7 @@ curl -i localhost:8080/projects -H 'Authorization: Bearer <accessToken>' -H 'Con
 [issue-308]: https://github.com/tlswltjq/esd-platform/issues/308
 [issue-324]: https://github.com/tlswltjq/esd-platform/issues/324
 [issue-326]: https://github.com/tlswltjq/esd-platform/issues/326
+[issue-329]: https://github.com/tlswltjq/esd-platform/issues/329
+[issue-330]: https://github.com/tlswltjq/esd-platform/issues/330
+[issue-331]: https://github.com/tlswltjq/esd-platform/issues/331
 [issues]: https://github.com/tlswltjq/esd/issues?q=is%3Aissue
