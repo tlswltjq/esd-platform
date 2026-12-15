@@ -1,7 +1,7 @@
 package com.esd.auth.api
 
 import com.esd.auth.PostgresTestConfiguration
-import com.esd.auth.domain.AccountService
+import com.esd.auth.application.RegisterAccount
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -24,7 +24,7 @@ import org.springframework.context.annotation.Import
 import org.springframework.test.context.bean.override.mockito.MockitoBean
 
 // 예상하지 못한 예외가 났을 때의 응답과 로그를 본다. 운영 코드에 일부러 실패하는 길을 내지 않고,
-// 테스트에서 AccountService를 실패하는 가짜로 바꾼다.
+// 테스트에서 RegisterAccount를 실패하는 가짜로 바꾼다.
 @Tag("db")
 @ExtendWith(OutputCaptureExtension::class)
 @Import(PostgresTestConfiguration::class)
@@ -33,7 +33,7 @@ class UnexpectedErrorApiTest(
     @param:LocalServerPort private val port: Int,
 ) {
     @MockitoBean
-    private lateinit var accountService: AccountService
+    private lateinit var registerAccount: RegisterAccount
 
     @Test
     @DisplayName("예상하지 못한 예외는 500이고, 원인은 응답에 싣지 않고 로그에 traceId와 함께 남긴다")
@@ -41,7 +41,7 @@ class UnexpectedErrorApiTest(
         val internalDetail = "connection to 10.0.0.5 refused"
         val email = "unexpected@example.com"
         val rawPassword = "unexpected-password"
-        given(accountService.register(anyString(), anyString(), anyString(), anyString())).willThrow(IllegalStateException(internalDetail))
+        given(registerAccount.execute(anyString(), anyString(), anyString(), anyString())).willThrow(IllegalStateException(internalDetail))
 
         val request = HttpRequest.newBuilder(URI("http://localhost:$port/accounts"))
             .header("Content-Type", "application/json")

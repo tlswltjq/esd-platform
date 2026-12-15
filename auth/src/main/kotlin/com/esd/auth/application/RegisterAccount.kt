@@ -1,11 +1,19 @@
-package com.esd.auth.domain
+package com.esd.auth.application
 
+import com.esd.auth.domain.AccountAppender
+import com.esd.auth.domain.AccountId
+import com.esd.auth.domain.AccountReader
+import com.esd.auth.domain.DuplicateEmailException
+import com.esd.auth.domain.DuplicateLoginIdException
+import com.esd.auth.domain.NewAccount
+import com.esd.auth.domain.PasswordHasher
+import com.esd.auth.domain.SignupInputValidator
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 
 // Business 레이어. 가입의 흐름만 적고, 각 단계의 구현은 Implement 클래스가 맡는다.
 @Service
-class AccountService(
+class RegisterAccount(
     private val signupInputValidator: SignupInputValidator,
     private val accountReader: AccountReader,
     private val passwordHasher: PasswordHasher,
@@ -13,7 +21,7 @@ class AccountService(
 ) {
     // 중복 확인과 저장을 한 트랜잭션으로 묶는다.
     @Transactional
-    fun register(rawLoginId: String, rawType: String, rawEmail: String, rawPassword: String): AccountId {
+    fun execute(rawLoginId: String, rawType: String, rawEmail: String, rawPassword: String): AccountId {
         val loginId = signupInputValidator.normalizeLoginId(rawLoginId)
         val type = signupInputValidator.parseType(rawType)
         val email = signupInputValidator.normalizeEmail(rawEmail)
@@ -29,8 +37,4 @@ class AccountService(
 
         return accountAppender.append(NewAccount(loginId, type, email, passwordHasher.hash(rawPassword)))
     }
-
-    // 읽기 한 번이라 트랜잭션을 열지 않는다.
-    fun profile(accountId: AccountId): AccountProfile =
-        accountReader.findProfile(accountId) ?: throw AccountNotFoundException()
 }

@@ -141,7 +141,7 @@ curl -i localhost:8080/accounts/me -H 'Authorization: Bearer <로그인에서 �
 
 ## 코드 규칙
 
-서비스의 코드는 기본으로 네 개의 개념 레이어로 나눈다. 레이어는 역할의 구분이고, 패키지 배치와는 별개로 본다. 이 구분이 맞지 않는 서비스는 다르게 가되, 그 이유를 이슈로 남긴다.
+서비스의 코드는 기본으로 네 개의 개념 레이어로 나눈다. 이 구분이 맞지 않는 서비스는 다르게 가되, 그 이유를 이슈로 남긴다.
 
 | 레이어 | 맡는 일 | 예 |
 |---|---|---|
@@ -162,20 +162,21 @@ curl -i localhost:8080/accounts/me -H 'Authorization: Bearer <로그인에서 �
 
 (근거: [#1][issue-1])
 
-패키지는 셋으로 나눈다. Business와 Implement는 같은 `domain` 패키지에 두고 애너테이션으로 가린다.
+패키지는 넷으로 나눈다. 레이어 하나에 패키지 하나가 대응한다.
 
-| 패키지 | 레이어 | 가리는 기준 |
+| 패키지 | 레이어 | 클래스 이름 |
 |---|---|---|
-| `api` | Presentation | 패키지 |
-| `domain` | Business | `@Service` 클래스 |
-| `domain` | Implement | `@Component` 클래스 |
-| `storage` | Data Access | 패키지 |
+| `api` | Presentation | `...Controller`, 요청·응답 타입 |
+| `application` | Business | 기능 하나에 클래스 하나. 동사로 시작한다 (`RegisterAccount`, `Login`, `GetMyAccount`) |
+| `domain` | Implement | 맡은 일을 이름 끝에 적는다 (`AccountReader`, `AccountAppender`, `PasswordHasher`) |
+| `storage` | Data Access | `...Entity`, `...Repository` |
 
-- `domain`의 나머지 타입(값, 예외)은 레이어 사이를 오가는 타입이다.
+- Business 클래스는 `@Service`이고 공개 메서드는 `execute` 하나다. 그 기능의 흐름만 적는다.
+- Implement 클래스는 `@Component`다. `domain`의 나머지 타입(값, 예외)은 레이어 사이를 오가는 타입이다.
 - 트랜잭션은 Business에서 연다. 여러 DB 작업을 하나로 묶어야 할 때만 연다.
-- 참조 규칙은 테스트(`LayerRulesTest`, ArchUnit)가 검사한다.
+- 참조 규칙과 패키지 배치는 테스트(`LayerRulesTest`, ArchUnit)가 검사한다.
 
-(근거: [#4][issue-4])
+(근거: [#4][issue-4], [#306][issue-306])
 
 ### 오류 응답
 
