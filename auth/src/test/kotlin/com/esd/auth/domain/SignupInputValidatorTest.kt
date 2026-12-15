@@ -29,11 +29,12 @@ class SignupInputValidatorTest {
     }
 
     @Test
-    @DisplayName("계정 타입은 MEMBER와 CREATOR만, 대문자 이름 그대로 받는다")
+    @DisplayName("가입으로 고를 수 있는 계정 타입은 MEMBER와 CREATOR뿐이다. REVIEWER는 있는 타입이지만 받지 않는다")
     fun parsesOnlyPublicAccountTypes() {
         assertEquals(AccountType.MEMBER, validator.parseType("MEMBER"))
         assertEquals(AccountType.CREATOR, validator.parseType("CREATOR"))
-        listOf("", "member", " MEMBER", "ADMIN", "REVIEWER", "0").forEach {
+        assertEquals(listOf(AccountType.MEMBER, AccountType.CREATOR), AccountType.entries.filter { it.openToSignup })
+        listOf("", "member", " MEMBER", "ADMIN", "REVIEWER", "reviewer", "0").forEach {
             val e = assertThrows(InvalidSignupInputException::class.java, { validator.parseType(it) }, "입력: [$it]")
             assertEquals(SignupInputViolation.INVALID_ACCOUNT_TYPE, e.violation)
         }

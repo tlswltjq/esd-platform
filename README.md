@@ -119,7 +119,8 @@ curl -i localhost:8080/projects -H 'Authorization: Bearer <accessToken>' -H 'Con
 
 오류 코드의 목록은 `auth`의 `api/ErrorCode.kt`에 있다.
 
-- 계정에는 타입이 하나 있다. `MEMBER`(구매자)와 `CREATOR`(창작자) 중에서 가입할 때 고르고, 바꿀 수 없다. 둘을 겸하려면 계정을 둘 만든다. 심사자와 운영자 타입은 아직 없다.
+- 계정에는 타입이 하나 있고 바꿀 수 없다. 가입할 때는 `MEMBER`(구매자)와 `CREATOR`(창작자) 중에서 고른다. 둘을 겸하려면 계정을 둘 만든다.
+- `REVIEWER`(심사자) 타입도 있지만 가입으로는 고를 수 없다. 가입 요청에 적으면 없는 타입과 똑같이 `400`이다. 심사자 계정을 만드는 방법은 아직 없다([#326][issue-326]). 운영자 타입은 없다.
 - 로그인 아이디는 사람이 로그인할 때 치는 값이다. 영문 소문자, 숫자, 밑줄로 4~20자이고 전체에서 유일하다. 대문자로 보내면 소문자로 바꿔 저장한다.
 - 이메일은 로그인에 쓰지 않는다. 같은 타입 안에서만 유일해서, 한 이메일로 구매자 계정과 창작자 계정을 따로 가질 수 있다. 이메일이 본인 것인지 확인하는 절차는 아직 없다.
 - 비밀번호는 12자 이상이고 UTF-8로 72바이트 이하다. 하한은 원본과 같고, 상한은 BCrypt가 앞 72바이트만 쓰기 때문이다.
@@ -130,7 +131,7 @@ curl -i localhost:8080/projects -H 'Authorization: Bearer <accessToken>' -H 'Con
 - `GET /accounts/me`는 액세스 토큰을 직접 받지 않는다. 게이트웨이가 액세스 토큰을 검사한 뒤 서명해 넘기는 내부 토큰(`X-Internal-Token` 헤더)에서 계정을 읽는다.
 - 로그인 시도 횟수를 제한하지 않는다. 무차별 대입을 막는 장치가 아직 없다.
 
-(근거: [#7][issue-7], [#9][issue-9], [esd-platform #306][issue-306])
+(근거: [#7][issue-7], [#9][issue-9], [esd-platform #306][issue-306], [esd-platform #324][issue-324])
 
 ## studio
 
@@ -170,7 +171,7 @@ curl -i localhost:8080/projects -H 'Authorization: Bearer <accessToken>' -H 'Con
 | `iss` | `gateway` |
 | `aud` | 받는 서비스의 이름(예: `auth`). 다른 서비스에게 간 토큰은 받지 않는다 |
 | `sub` | 계정 id |
-| `account_type` | 계정 타입(`MEMBER`, `CREATOR`). 가입 뒤에 바뀌지 않는 값이라 토큰에 실어도 낡지 않는다 |
+| `account_type` | 계정 타입(`MEMBER`, `CREATOR`, `REVIEWER`). 가입 뒤에 바뀌지 않는 값이라 토큰에 실어도 낡지 않는다 |
 | `exp` | 발급 뒤 60초 |
 
 - 확인하는 코드는 서비스마다 다시 쓴다. 공유하는 것은 위의 약속이다.
@@ -254,4 +255,6 @@ curl -i localhost:8080/projects -H 'Authorization: Bearer <accessToken>' -H 'Con
 [issue-9]: https://github.com/tlswltjq/esd/issues/9
 [issue-306]: https://github.com/tlswltjq/esd-platform/issues/306
 [issue-308]: https://github.com/tlswltjq/esd-platform/issues/308
+[issue-324]: https://github.com/tlswltjq/esd-platform/issues/324
+[issue-326]: https://github.com/tlswltjq/esd-platform/issues/326
 [issues]: https://github.com/tlswltjq/esd/issues?q=is%3Aissue
