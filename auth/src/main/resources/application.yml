@@ -15,6 +15,14 @@ spring:
 internal-token:
   keys: ${INTERNAL_TOKEN_KEYS:}
 
+# 기동할 때 만들 심사자 계정. 셋 다 비우면 만들지 않는다. 일부만 적거나 가입 규칙에 맞지 않으면 뜨지 않는다.
+# 이미 있는 아이디면 그대로 둔다(비밀번호를 덮어쓰지 않는다).
+bootstrap:
+  reviewer:
+    login-id: ${REVIEWER_LOGIN_ID:}
+    email: ${REVIEWER_EMAIL:}
+    password: ${REVIEWER_PASSWORD:}
+
 server:
   port: 8091
   error:
