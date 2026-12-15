@@ -36,10 +36,10 @@ class SignupInputValidatorTest {
     }
 
     @Test
-    @DisplayName("8자 미만 비밀번호는 거절한다")
+    @DisplayName("12자 미만 비밀번호는 거절한다")
     fun rejectsShortPassword() {
-        assertThrows(InvalidSignupInputException::class.java) { validator.validatePassword("1234567") }
-        assertDoesNotThrow { validator.validatePassword("12345678") }
+        assertThrows(InvalidSignupInputException::class.java) { validator.validatePassword("12345678901") }
+        assertDoesNotThrow { validator.validatePassword("123456789012") }
     }
 
     @Test

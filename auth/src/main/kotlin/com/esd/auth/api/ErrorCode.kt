@@ -10,7 +10,7 @@ enum class ErrorCode(
     val detail: String,
 ) {
     INVALID_EMAIL("AUTH-001", HttpStatus.BAD_REQUEST, "이메일 형식이 올바르지 않습니다."),
-    PASSWORD_TOO_SHORT("AUTH-002", HttpStatus.BAD_REQUEST, "비밀번호는 8자 이상이어야 합니다."),
+    PASSWORD_TOO_SHORT("AUTH-002", HttpStatus.BAD_REQUEST, "비밀번호는 12자 이상이어야 합니다."),
     PASSWORD_TOO_LONG("AUTH-003", HttpStatus.BAD_REQUEST, "비밀번호는 UTF-8 기준 72바이트 이하여야 합니다."),
     DUPLICATE_EMAIL("AUTH-004", HttpStatus.CONFLICT, "이미 가입된 이메일입니다."),
 

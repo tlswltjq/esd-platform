@@ -89,7 +89,7 @@ class SignupApiTest(
         val before = accountRepository.count()
         val cases = listOf(
             """{"email":"not-an-email","password":"password-1234"}""" to "AUTH-001",
-            """{"email":"short@example.com","password":"1234567"}""" to "AUTH-002",
+            """{"email":"short@example.com","password":"12345678901"}""" to "AUTH-002",
             """{"email":"long@example.com","password":"${"a".repeat(73)}"}""" to "AUTH-003",
             // 아래는 Spring이 컨트롤러에 닿기 전에 거절한다.
             """{"email":"missing-password@example.com"}""" to "AUTH-900",

@@ -28,7 +28,8 @@ class SignupInputValidator(
     companion object {
         // account.email 컬럼 길이와 같다.
         const val MAX_EMAIL_LENGTH = 254
-        const val MIN_PASSWORD_LENGTH = 8
+        // 원본 esd-platform의 가입 규칙(12자 이상)과 같다.
+        const val MIN_PASSWORD_LENGTH = 12
 
         // BCrypt는 입력의 앞 72바이트만 쓴다. 그보다 긴 비밀번호는 받지 않는다.
         const val MAX_PASSWORD_BYTES = 72
