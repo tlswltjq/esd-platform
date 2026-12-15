@@ -20,15 +20,15 @@ class InternalTokenVerifierTest {
     @Test
     @DisplayName("게이트웨이가 서명한 토큰에서 계정 id를 꺼낸다")
     fun acceptsValidToken() {
-        assertEquals(AccountId(42), verifier.verify(InternalTokens.sign(subject = "42")))
+        assertEquals(AccountId("usr_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"), verifier.verify(InternalTokens.sign(subject = "usr_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")))
     }
 
     @Test
     @DisplayName("등록한 키 둘 중 어느 것으로 서명해도 받는다 (키를 바꾸는 동안)")
     fun acceptsEitherRegisteredKey() {
-        val token = InternalTokens.sign(subject = "7", kid = InternalTokens.KID_2, key = InternalTokens.KEY_2)
+        val token = InternalTokens.sign(subject = "usr_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", kid = InternalTokens.KID_2, key = InternalTokens.KEY_2)
 
-        assertEquals(AccountId(7), verifier.verify(token))
+        assertEquals(AccountId("usr_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"), verifier.verify(token))
     }
 
     @Test
@@ -42,8 +42,8 @@ class InternalTokenVerifierTest {
     @Test
     @DisplayName("내용을 바꾼 토큰은 거절한다")
     fun rejectsTamperedPayload() {
-        val (header, _, signature) = InternalTokens.sign(subject = "1").split(".")
-        val forgedPayload = InternalTokens.sign(subject = "2").split(".")[1]
+        val (header, _, signature) = InternalTokens.sign(subject = "usr_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa").split(".")
+        val forgedPayload = InternalTokens.sign(subject = "usr_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb").split(".")[1]
         // 남의 계정 id가 든 내용에 원래 서명을 붙인다.
         val forged = "$header.$forgedPayload.$signature"
 
@@ -118,7 +118,7 @@ class InternalTokenVerifierTest {
     @Test
     @DisplayName("계정 id가 없거나 숫자가 아닌 토큰은 거절한다")
     fun rejectsBadSubject() {
-        listOf(null, "", "abc", "1.5").forEach { subject ->
+        listOf(null, "", "abc", "42", "usr_", "usr_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0", "USR_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa").forEach { subject ->
             val token = InternalTokens.sign(subject = subject)
 
             assertThrows(UnauthenticatedException::class.java, { verifier.verify(token) }, "sub: $subject")

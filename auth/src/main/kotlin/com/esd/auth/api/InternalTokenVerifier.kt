@@ -80,8 +80,7 @@ class InternalTokenVerifier(
         if (claims.audience != listOf(AUDIENCE)) {
             throw UnauthenticatedException("대상이 auth가 아니다")
         }
-        val accountId = claims.subject?.toLongOrNull() ?: throw UnauthenticatedException("계정 id가 없다")
-        return AccountId(accountId)
+        return AccountId.parse(claims.subject) ?: throw UnauthenticatedException("계정 id가 없거나 모양이 틀리다")
     }
 
     companion object {

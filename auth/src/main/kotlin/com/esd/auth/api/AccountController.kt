@@ -16,7 +16,7 @@ class AccountController(
     @PostMapping("/accounts")
     @ResponseStatus(HttpStatus.CREATED)
     fun signup(@RequestBody request: SignupRequest): SignupResponse {
-        val accountId = accountService.register(request.email, request.password)
+        val accountId = accountService.register(request.loginId, request.type, request.email, request.password)
         return SignupResponse(id = accountId.value)
     }
 
@@ -24,6 +24,11 @@ class AccountController(
     @GetMapping("/accounts/me")
     fun me(caller: AuthenticatedAccount): AccountResponse {
         val profile = accountService.profile(caller.accountId)
-        return AccountResponse(id = profile.accountId.value, email = profile.email)
+        return AccountResponse(
+            id = profile.accountId.value,
+            loginId = profile.loginId,
+            type = profile.type.name,
+            email = profile.email,
+        )
     }
 }

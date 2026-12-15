@@ -39,10 +39,21 @@ class SignupApiTest(
     @Test
     @DisplayName("가입하면 201과 계정 id를 돌려준다")
     fun signsUp() {
-        val response = signup("""{"email":"new@example.com","password":"password-1234"}""")
+        val response = signup(body(loginId = "new_user", email = "new@example.com"))
 
         assertEquals(201, response.statusCode())
-        assertTrue(Regex("""\{"id":\d+}""").matches(response.body()), response.body())
+        assertTrue(Regex("""\{"id":"usr_[0-9a-f]{32}"}""").matches(response.body()), response.body())
+    }
+
+    @Test
+    @DisplayName("로그인 아이디, 타입, 이메일을 저장한다. 아이디와 이메일은 정규화한다")
+    fun storesNormalizedInput() {
+        val response = signup(body(loginId = "  Mixed_Case1 ", type = "CREATOR", email = "  Mixed.Case@Example.COM "))
+
+        assertEquals(201, response.statusCode(), response.body())
+        val stored = accountRepository.findByLoginId("mixed_case1")!!
+        assertEquals("CREATOR", stored.type)
+        assertEquals("mixed.case@example.com", stored.email)
     }
 
     @Test
@@ -50,9 +61,9 @@ class SignupApiTest(
     fun storesHashOnly() {
         val rawPassword = "plain-password-1234"
 
-        val response = signup("""{"email":"hash@example.com","password":"$rawPassword"}""")
+        val response = signup(body(loginId = "hash_user", email = "hash@example.com", password = rawPassword))
 
-        val stored = accountRepository.findAll().single { it.email == "hash@example.com" }
+        val stored = accountRepository.findByLoginId("hash_user")!!
         assertEquals(201, response.statusCode())
         assertFalse(stored.passwordHash.contains(rawPassword))
         assertTrue(BCryptPasswordEncoder().matches(rawPassword, stored.passwordHash))
@@ -61,21 +72,27 @@ class SignupApiTest(
     }
 
     @Test
-    @DisplayName("이메일은 정규화해서 저장한다")
-    fun storesNormalizedEmail() {
-        val response = signup("""{"email":"  Mixed.Case@Example.COM ","password":"password-1234"}""")
+    @DisplayName("이미 쓰이는 로그인 아이디는 409로 거절한다. 타입과 이메일이 달라도, 대소문자와 공백만 달라도 같다")
+    fun rejectsDuplicateLoginId() {
+        assertEquals(201, signup(body(loginId = "dup_login", email = "dup-login-1@example.com")).statusCode())
 
-        assertEquals(201, response.statusCode())
-        assertEquals(1, accountRepository.findAll().count { it.email == "mixed.case@example.com" })
+        val same = signup(body(loginId = "dup_login", type = "CREATOR", email = "dup-login-2@example.com"))
+        val variant = signup(body(loginId = " DUP_Login ", email = "dup-login-3@example.com"))
+
+        assertEquals(409, same.statusCode())
+        assertTrue(same.body().contains("\"code\":\"AUTH-009\""), same.body())
+        assertEquals(409, variant.statusCode())
+        assertTrue(variant.body().contains("\"code\":\"AUTH-009\""), variant.body())
+        assertEquals(1, accountRepository.findAll().count { it.loginId == "dup_login" })
     }
 
     @Test
-    @DisplayName("이미 가입된 이메일은 409로 거절한다. 대소문자와 공백만 다른 이메일도 같다")
-    fun rejectsDuplicateEmail() {
-        assertEquals(201, signup("""{"email":"dup@example.com","password":"password-1234"}""").statusCode())
+    @DisplayName("같은 타입으로 이미 가입된 이메일은 409로 거절한다. 대소문자와 공백만 다른 이메일도 같다")
+    fun rejectsDuplicateEmailWithinType() {
+        assertEquals(201, signup(body(loginId = "dup_email_1", email = "dup@example.com")).statusCode())
 
-        val same = signup("""{"email":"dup@example.com","password":"another-password"}""")
-        val variant = signup("""{"email":" DUP@Example.com ","password":"another-password"}""")
+        val same = signup(body(loginId = "dup_email_2", email = "dup@example.com"))
+        val variant = signup(body(loginId = "dup_email_3", email = " DUP@Example.com "))
 
         assertEquals(409, same.statusCode())
         assertTrue(same.body().contains("\"code\":\"AUTH-004\""), same.body())
@@ -84,18 +101,42 @@ class SignupApiTest(
     }
 
     @Test
+    @DisplayName("같은 이메일이라도 타입이 다르면 계정을 따로 만들 수 있다")
+    fun allowsSameEmailAcrossTypes() {
+        val member = signup(body(loginId = "both_member", type = "MEMBER", email = "both@example.com"))
+        val creator = signup(body(loginId = "both_creator", type = "CREATOR", email = "both@example.com"))
+
+        assertEquals(201, member.statusCode(), member.body())
+        assertEquals(201, creator.statusCode(), creator.body())
+        assertEquals(
+            setOf("MEMBER", "CREATOR"),
+            accountRepository.findAll().filter { it.email == "both@example.com" }.map { it.type }.toSet(),
+        )
+    }
+
+    @Test
     @DisplayName("규칙에 맞지 않는 입력은 400과 어긴 규칙의 코드로 거절하고 저장하지 않는다")
     fun rejectsInvalidInput() {
         val before = accountRepository.count()
         val cases = listOf(
-            """{"email":"not-an-email","password":"password-1234"}""" to "AUTH-001",
-            """{"email":"short@example.com","password":"1234567"}""" to "AUTH-002",
-            """{"email":"long@example.com","password":"${"a".repeat(73)}"}""" to "AUTH-003",
+            body(loginId = "bad_email", email = "not-an-email") to "AUTH-001",
+            body(loginId = "short_pw", email = "short@example.com", password = "12345678901") to "AUTH-002",
+            body(loginId = "long_pw", email = "long@example.com", password = "a".repeat(73)) to "AUTH-003",
+            body(loginId = "abc", email = "short-id@example.com") to "AUTH-008",
+            body(loginId = "a".repeat(21), email = "long-id@example.com") to "AUTH-008",
+            body(loginId = "has-dash", email = "dash-id@example.com") to "AUTH-008",
+            body(loginId = "has space", email = "space-id@example.com") to "AUTH-008",
+            body(loginId = "한글아이디", email = "korean-id@example.com") to "AUTH-008",
+            body(loginId = "bad_type_1", type = "ADMIN", email = "admin-type@example.com") to "AUTH-010",
+            body(loginId = "bad_type_2", type = "REVIEWER", email = "reviewer-type@example.com") to "AUTH-010",
+            body(loginId = "bad_type_3", type = "member", email = "lower-type@example.com") to "AUTH-010",
+            body(loginId = "bad_type_4", type = "", email = "empty-type@example.com") to "AUTH-010",
             // 아래는 Spring이 컨트롤러에 닿기 전에 거절한다.
-            """{"email":"missing-password@example.com"}""" to "AUTH-900",
-            """{"password":"password-1234"}""" to "AUTH-900",
-            """{"email":null,"password":"password-1234"}""" to "AUTH-900",
-            """{"email":"broken@example.com","password":""" to "AUTH-900",
+            """{"loginId":"missing_pw","type":"MEMBER","email":"missing-password@example.com"}""" to "AUTH-900",
+            """{"type":"MEMBER","email":"missing-id@example.com","password":"password-1234"}""" to "AUTH-900",
+            """{"loginId":"missing_type","email":"missing-type@example.com","password":"password-1234"}""" to "AUTH-900",
+            """{"loginId":"null_email","type":"MEMBER","email":null,"password":"password-1234"}""" to "AUTH-900",
+            """{"loginId":"broken","type":"MEMBER","email":"broken@example.com","password":""" to "AUTH-900",
             "" to "AUTH-900",
         )
 
@@ -109,20 +150,24 @@ class SignupApiTest(
     }
 
     @Test
-    @DisplayName("오류 응답은 모두 같은 모양이고, 보낸 이메일과 비밀번호를 싣지 않는다")
+    @DisplayName("오류 응답은 모두 같은 모양이고, 보낸 아이디와 이메일과 비밀번호를 싣지 않는다")
     fun errorsShareOneShapeWithoutInput() {
+        val loginId = "shape_check_login"
         val email = "shape-check@example.com"
         val rawPassword = "shape-check-password"
-        signup("""{"email":"$email","password":"$rawPassword"}""")
+        val valid = body(loginId = loginId, email = email, password = rawPassword)
+        signup(valid)
 
         val responses = listOf(
-            409 to signup("""{"email":"$email","password":"$rawPassword"}"""),
-            400 to signup("""{"email":"$email","password":"short"}"""),
+            409 to signup(valid),
+            409 to signup(body(loginId = "${loginId}_2", email = email, password = rawPassword)),
+            400 to signup(body(loginId = loginId, email = email, password = "short")),
+            400 to signup(body(loginId = "$loginId-too-long-and-dashed", email = email, password = rawPassword)),
             // Spring 내장 오류: 깨진 JSON, 지원하지 않는 미디어 타입, 지원하지 않는 메서드, 없는 경로
-            400 to signup("""{"email":"$email","password":"$rawPassword""""),
-            415 to send("POST", "/accounts", """{"email":"$email","password":"$rawPassword"}""", "text/plain"),
-            405 to send("DELETE", "/accounts?email=$email", null, null),
-            404 to send("GET", "/no-such-path/$email", null, null),
+            400 to signup(valid.dropLast(1)),
+            415 to send("POST", "/accounts", valid, "text/plain"),
+            405 to send("DELETE", "/accounts?email=$email&loginId=$loginId", null, null),
+            404 to send("GET", "/no-such-path/$email/$loginId", null, null),
         )
 
         responses.forEach { (status, response) ->
@@ -136,6 +181,7 @@ class SignupApiTest(
             assertTrue(Regex(""""code":"AUTH-\d{3}"""").containsMatchIn(body), body)
             assertTrue(Regex(""""traceId":"[0-9a-f]{16,32}"""").containsMatchIn(body), body)
             assertFalse(body.contains("instance"), body)
+            assertFalse(body.contains(loginId), body)
             assertFalse(body.contains(email), body)
             assertFalse(body.contains(rawPassword), body)
         }
@@ -145,39 +191,62 @@ class SignupApiTest(
     @DisplayName("가입이 성공하든 실패하든 로그에 비밀번호를 남기지 않는다")
     fun doesNotLogPassword(output: CapturedOutput) {
         val rawPassword = "log-check-password"
+        val valid = body(loginId = "log_check", email = "log-check@example.com", password = rawPassword)
 
-        signup("""{"email":"log-check@example.com","password":"$rawPassword"}""")
-        signup("""{"email":"log-check@example.com","password":"$rawPassword"}""")
-        signup("""{"email":"bad-email","password":"$rawPassword"}""")
-        signup("""{"email":"log-check-2@example.com","password":"$rawPassword"""")
-        send("POST", "/accounts", """{"email":"log-check-3@example.com","password":"$rawPassword"}""", "text/plain")
+        signup(valid)
+        signup(valid)
+        signup(body(loginId = "log_check_2", email = "bad-email", password = rawPassword))
+        signup(body(loginId = "log_check_3", email = "log-check-3@example.com", password = rawPassword).dropLast(1))
+        send("POST", "/accounts", body(loginId = "log_check_4", email = "log-check-4@example.com", password = rawPassword), "text/plain")
 
         assertFalse(output.all.contains(rawPassword))
     }
 
     @Test
-    @DisplayName("같은 이메일로 동시에 가입하면 하나만 201이고 나머지는 409다")
-    fun allowsOnlyOneOfConcurrentSignups() {
+    @DisplayName("같은 로그인 아이디로 동시에 가입하면 하나만 201이고 나머지는 409다")
+    fun allowsOnlyOneOfConcurrentSignupsWithSameLoginId() {
+        val statuses = signupConcurrently { n -> body(loginId = "race_login", email = "race-login-$n@example.com") }
+
+        assertEquals(1, statuses.count { it == 201 }, "응답: $statuses")
+        assertEquals(statuses.size - 1, statuses.count { it == 409 }, "응답: $statuses")
+        assertEquals(1, accountRepository.findAll().count { it.loginId == "race_login" })
+    }
+
+    @Test
+    @DisplayName("같은 타입과 이메일로 동시에 가입하면 아이디가 달라도 하나만 201이고 나머지는 409다")
+    fun allowsOnlyOneOfConcurrentSignupsWithSameEmail() {
+        val statuses = signupConcurrently { n -> body(loginId = "race_email_$n", email = "race@example.com") }
+
+        assertEquals(1, statuses.count { it == 201 }, "응답: $statuses")
+        assertEquals(statuses.size - 1, statuses.count { it == 409 }, "응답: $statuses")
+        assertEquals(1, accountRepository.findAll().count { it.email == "race@example.com" })
+    }
+
+    // 요청 여덟 개를 한꺼번에 보내고 상태 코드를 모은다. 본문은 요청 번호로 만든다.
+    private fun signupConcurrently(bodyOf: (Int) -> String): List<Int> {
         val requests = 8
         val pool = Executors.newFixedThreadPool(requests)
         val start = CountDownLatch(1)
         try {
-            val futures = (1..requests).map {
+            val futures = (1..requests).map { n ->
                 pool.submit(Callable {
                     start.await()
-                    signup("""{"email":"race@example.com","password":"password-1234"}""").statusCode()
+                    signup(bodyOf(n)).statusCode()
                 })
             }
             start.countDown()
-            val statuses = futures.map { it.get() }
-
-            assertEquals(1, statuses.count { it == 201 }, "응답: $statuses")
-            assertEquals(requests - 1, statuses.count { it == 409 }, "응답: $statuses")
-            assertEquals(1, accountRepository.findAll().count { it.email == "race@example.com" })
+            return futures.map { it.get() }
         } finally {
             pool.shutdownNow()
         }
     }
+
+    private fun body(
+        loginId: String,
+        email: String,
+        type: String = "MEMBER",
+        password: String = "password-1234",
+    ): String = """{"loginId":"$loginId","type":"$type","email":"$email","password":"$password"}"""
 
     private fun signup(body: String): HttpResponse<String> = send("POST", "/accounts", body, "application/json")
 

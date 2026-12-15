@@ -54,9 +54,9 @@ class LoginApiTest(
     @Test
     @DisplayName("로그인하면 200과 토큰, 유효 시간(초)을 돌려준다")
     fun logsIn() {
-        signup("login@example.com", "password-1234")
+        signup("login_user", "password-1234")
 
-        val response = login("login@example.com", "password-1234")
+        val response = login("login_user", "password-1234")
 
         assertEquals(200, response.statusCode(), response.body())
         assertNotNull(tokenOf(response), response.body())
@@ -66,11 +66,11 @@ class LoginApiTest(
     @Test
     @DisplayName("토큰은 해시로만 저장하고, 가입한 계정과 한 시간 뒤 만료 시각을 함께 둔다")
     fun storesTokenHashOnly() {
-        signup("token-hash@example.com", "password-1234")
-        val accountId = accountRepository.findAll().single { it.email == "token-hash@example.com" }.id
+        signup("token_hash", "password-1234")
+        val accountId = accountRepository.findAll().single { it.loginId == "token_hash" }.id
         val before = Instant.now()
 
-        val token = tokenOf(login("token-hash@example.com", "password-1234"))!!
+        val token = tokenOf(login("token_hash", "password-1234"))!!
 
         val all = accessTokenRepository.findAll()
         assertTrue(all.none { it.tokenHash == token }, "토큰 원문이 저장됐다")
@@ -84,10 +84,10 @@ class LoginApiTest(
     @Test
     @DisplayName("로그인할 때마다 다른 토큰을 발급한다")
     fun issuesDifferentTokenEachTime() {
-        signup("twice@example.com", "password-1234")
+        signup("twice_user", "password-1234")
 
-        val first = tokenOf(login("twice@example.com", "password-1234"))
-        val second = tokenOf(login("twice@example.com", "password-1234"))
+        val first = tokenOf(login("twice_user", "password-1234"))
+        val second = tokenOf(login("twice_user", "password-1234"))
 
         assertNotNull(first)
         assertNotNull(second)
@@ -97,33 +97,33 @@ class LoginApiTest(
     }
 
     @Test
-    @DisplayName("대소문자와 앞뒤 공백만 다른 이메일로도 로그인한다")
-    fun logsInWithEmailVariant() {
-        signup("variant@example.com", "password-1234")
+    @DisplayName("대소문자와 앞뒤 공백만 다른 아이디로도 로그인한다")
+    fun logsInWithLoginIdVariant() {
+        signup("variant_user", "password-1234")
 
-        val response = login("  Variant@Example.COM ", "password-1234")
+        val response = login("  Variant_User ", "password-1234")
 
         assertEquals(200, response.statusCode(), response.body())
     }
 
     @Test
-    @DisplayName("없는 이메일과 틀린 비밀번호는 상태, 헤더, 본문이 같은 401이다")
-    fun failsTheSameWayForUnknownEmailAndWrongPassword() {
-        signup("known@example.com", "password-1234")
+    @DisplayName("없는 아이디와 틀린 비밀번호는 상태, 헤더, 본문이 같은 401이다")
+    fun failsTheSameWayForUnknownLoginIdAndWrongPassword() {
+        signup("known_user", "password-1234")
         val tokensBefore = accessTokenRepository.count()
 
-        val wrongPassword = login("known@example.com", "wrong-password")
-        val unknownEmail = login("unknown@example.com", "password-1234")
+        val wrongPassword = login("known_user", "wrong-password")
+        val unknownLoginId = login("unknown_user", "password-1234")
         // 가입 규칙에 맞지 않는 입력도 같은 응답이다. 로그인에서 가입 규칙을 알려 주지 않는다.
-        val malformedEmail = login("not-an-email", "password-1234")
-        val shortPassword = login("known@example.com", "short")
-        val emptyPassword = login("known@example.com", "")
-        val tooLongPassword = login("known@example.com", "a".repeat(73))
+        val malformedLoginId = login("not a login id!", "password-1234")
+        val shortPassword = login("known_user", "short")
+        val emptyPassword = login("known_user", "")
+        val tooLongPassword = login("known_user", "a".repeat(73))
 
         assertEquals(401, wrongPassword.statusCode(), wrongPassword.body())
         assertEquals("application/problem+json", wrongPassword.headers().firstValue("Content-Type").orElse(""))
         assertTrue(wrongPassword.body().contains("\"code\":\"AUTH-005\""), wrongPassword.body())
-        listOf(unknownEmail, malformedEmail, shortPassword, emptyPassword, tooLongPassword).forEach { other ->
+        listOf(unknownLoginId, malformedLoginId, shortPassword, emptyPassword, tooLongPassword).forEach { other ->
             assertEquals(wrongPassword.statusCode(), other.statusCode(), other.body())
             assertEquals(
                 wrongPassword.headers().firstValue("Content-Type"),
@@ -135,11 +135,11 @@ class LoginApiTest(
     }
 
     @Test
-    @DisplayName("없는 이메일이어도 비밀번호 검증을 한 번 돌린다")
-    fun verifiesPasswordEvenForUnknownEmail() {
+    @DisplayName("없는 아이디여도 비밀번호 검증을 한 번 돌린다")
+    fun verifiesPasswordEvenForUnknownLoginId() {
         clearInvocations(passwordHasher)
 
-        login("nobody@example.com", "password-1234")
+        login("nobody_user", "password-1234")
 
         // 해시 자리에 null이 들어간 호출이다. PasswordHasher가 이때 가짜 해시로 BCrypt를 돌리는 것은 PasswordHasherTest가 본다.
         verify(passwordHasher, times(1)).matches(anyString(), isNull())
@@ -148,7 +148,7 @@ class LoginApiTest(
     @Test
     @DisplayName("필드가 빠졌거나 JSON이 깨진 요청은 400이다")
     fun rejectsUnreadableBody() {
-        listOf("""{"email":"a@example.com"}""", """{"password":"password-1234"}""", """{"email":""", "").forEach { body ->
+        listOf("""{"loginId":"some_user"}""", """{"password":"password-1234"}""", """{"loginId":""", "").forEach { body ->
             val response = send("/login", body)
 
             assertEquals(400, response.statusCode(), "본문: $body")
@@ -160,29 +160,31 @@ class LoginApiTest(
     @DisplayName("응답과 로그에 비밀번호를 남기지 않고, 로그에 토큰을 남기지 않는다")
     fun doesNotLeakPasswordOrToken(output: CapturedOutput) {
         val rawPassword = "leak-check-password"
-        signup("leak@example.com", rawPassword)
+        signup("leak_user", rawPassword)
 
-        val success = login("leak@example.com", rawPassword)
-        val failure = login("leak@example.com", "$rawPassword-wrong")
-        val broken = send("/login", """{"email":"leak@example.com","password":"$rawPassword"""")
+        val success = login("leak_user", rawPassword)
+        val failure = login("leak_user", "$rawPassword-wrong")
+        val broken = send("/login", """{"loginId":"leak_user","password":"$rawPassword"""")
         val token = tokenOf(success)!!
 
         assertFalse(success.body().contains(rawPassword))
         assertFalse(failure.body().contains(rawPassword))
-        assertFalse(failure.body().contains("leak@example.com"))
+        assertFalse(failure.body().contains("leak_user"))
         assertFalse(broken.body().contains(rawPassword))
         assertFalse(output.all.contains(rawPassword))
         assertFalse(output.all.contains(token))
         assertFalse(output.all.contains(sha256Hex(token)))
     }
 
-    private fun signup(email: String, password: String) {
-        val response = send("/accounts", """{"email":"$email","password":"$password"}""")
+    // 이메일은 로그인에 쓰이지 않는다. 아이디마다 다른 값으로 채운다.
+    private fun signup(loginId: String, password: String) {
+        val body = """{"loginId":"$loginId","type":"MEMBER","email":"$loginId@example.com","password":"$password"}"""
+        val response = send("/accounts", body)
         assertEquals(201, response.statusCode(), response.body())
     }
 
-    private fun login(email: String, password: String): HttpResponse<String> =
-        send("/login", """{"email":"$email","password":"$password"}""")
+    private fun login(loginId: String, password: String): HttpResponse<String> =
+        send("/login", """{"loginId":"$loginId","password":"$password"}""")
 
     private fun send(path: String, body: String): HttpResponse<String> {
         val request = HttpRequest.newBuilder(URI("http://localhost:$port$path"))

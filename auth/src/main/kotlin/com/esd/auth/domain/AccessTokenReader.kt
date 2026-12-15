@@ -8,6 +8,7 @@ import org.springframework.stereotype.Component
 @Component
 class AccessTokenReader(
     private val accessTokenRepository: AccessTokenRepository,
+    private val accountReader: AccountReader,
 ) {
     // 유효하지 않으면 null이다. 없는 토큰, 만료된 토큰, 형식이 틀린 토큰을 구분하지 않는다.
     fun findActive(token: String): ActiveToken? {
@@ -19,7 +20,10 @@ class AccessTokenReader(
         if (!stored.expiresAt.isAfter(Instant.now())) {
             return null
         }
-        return ActiveToken(accountId = AccountId(stored.accountId), expiresAt = stored.expiresAt)
+        val accountId = AccountId(stored.accountId)
+        // 타입은 토큰이 아니라 계정에 있다. 토큰 행은 계정을 가리키기만 한다.
+        val accountType = accountReader.findType(accountId) ?: return null
+        return ActiveToken(accountId = accountId, accountType = accountType, expiresAt = stored.expiresAt)
     }
 
     companion object {

@@ -16,6 +16,11 @@ class TokenController(
     @PostMapping("/tokens/introspect")
     fun introspect(@RequestBody request: IntrospectRequest): IntrospectResponse {
         val active = tokenService.introspect(request.token) ?: return IntrospectResponse(active = false)
-        return IntrospectResponse(active = true, accountId = active.accountId.value, expiresAt = active.expiresAt)
+        return IntrospectResponse(
+            active = true,
+            accountId = active.accountId.value,
+            accountType = active.accountType.name,
+            expiresAt = active.expiresAt,
+        )
     }
 }

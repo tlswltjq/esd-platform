@@ -18,8 +18,9 @@ class InternalTokenSignerTest {
     @Test
     @DisplayName("받는 서비스마다 대상(aud)과 키가 다르다. 한 서비스의 키로는 다른 서비스에게 간 토큰이 확인되지 않는다")
     fun signsPerService() {
-        val forAuth = SignedJWT.parse(InternalTokenSigner("auth", "k-auth", keyA).sign(1))
-        val forOrder = SignedJWT.parse(InternalTokenSigner("order", "k-order", keyB).sign(1))
+        val caller = Caller(accountId = "usr_00000000000000000000000000000001", accountType = "MEMBER")
+        val forAuth = SignedJWT.parse(InternalTokenSigner("auth", "k-auth", keyA).sign(caller))
+        val forOrder = SignedJWT.parse(InternalTokenSigner("order", "k-order", keyB).sign(caller))
 
         assertEquals(listOf("auth"), forAuth.jwtClaimsSet.audience)
         assertEquals("k-auth", forAuth.header.keyID)

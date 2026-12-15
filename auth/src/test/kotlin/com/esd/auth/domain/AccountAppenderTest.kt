@@ -17,12 +17,22 @@ class AccountAppenderTest(
 ) {
     // 중복 확인(AccountReader)을 거치지 않고 바로 저장한다. 동시에 들어온 두 요청 중 늦은 쪽이 겪는 상황이다.
     @Test
-    @DisplayName("DB 유일 제약에 걸린 저장은 DuplicateEmailException으로 바뀐다")
-    fun translatesUniqueViolation() {
-        accountAppender.append("appender-dup@example.com", "hash-1")
+    @DisplayName("로그인 아이디의 유일 제약에 걸린 저장은 DuplicateLoginIdException으로 바뀐다")
+    fun translatesLoginIdViolation() {
+        accountAppender.append(NewAccount("appender_dup", AccountType.MEMBER, "appender-1@example.com", "hash-1"))
+
+        assertThrows(DuplicateLoginIdException::class.java) {
+            accountAppender.append(NewAccount("appender_dup", AccountType.CREATOR, "appender-2@example.com", "hash-2"))
+        }
+    }
+
+    @Test
+    @DisplayName("타입과 이메일의 유일 제약에 걸린 저장은 DuplicateEmailException으로 바뀐다")
+    fun translatesTypeEmailViolation() {
+        accountAppender.append(NewAccount("appender_a", AccountType.MEMBER, "appender-dup@example.com", "hash-1"))
 
         assertThrows(DuplicateEmailException::class.java) {
-            accountAppender.append("appender-dup@example.com", "hash-2")
+            accountAppender.append(NewAccount("appender_b", AccountType.MEMBER, "appender-dup@example.com", "hash-2"))
         }
     }
 }

@@ -8,20 +8,29 @@ import org.springframework.stereotype.Component
 class AccountReader(
     private val accountRepository: AccountRepository,
 ) {
-    fun existsByEmail(email: String): Boolean = accountRepository.existsByEmail(email)
+    fun existsByLoginId(loginId: String): Boolean = accountRepository.existsByLoginId(loginId)
 
-    // 로그인에 필요한 값만 꺼낸다. 없는 이메일이면 null이다.
-    fun findCredentialByEmail(email: String): AccountCredential? =
-        accountRepository.findByEmail(email)?.let { account ->
-            AccountCredential(
-                accountId = AccountId(checkNotNull(account.id) { "읽은 계정에 id가 없습니다." }),
-                passwordHash = account.passwordHash,
-            )
+    fun existsByTypeAndEmail(type: AccountType, email: String): Boolean =
+        accountRepository.existsByTypeAndEmail(type.name, email)
+
+    // 로그인에 필요한 값만 꺼낸다. 없는 아이디면 null이다.
+    fun findCredentialByLoginId(loginId: String): AccountCredential? =
+        accountRepository.findByLoginId(loginId)?.let { account ->
+            AccountCredential(accountId = AccountId(account.accountId), passwordHash = account.passwordHash)
         }
 
     // 없는 id면 null이다.
     fun findProfile(accountId: AccountId): AccountProfile? =
         accountRepository.findById(accountId.value).orElse(null)?.let { account ->
-            AccountProfile(accountId = accountId, email = account.email)
+            AccountProfile(
+                accountId = accountId,
+                loginId = account.loginId,
+                type = AccountType.valueOf(account.type),
+                email = account.email,
+            )
         }
+
+    // 없는 id면 null이다.
+    fun findType(accountId: AccountId): AccountType? =
+        accountRepository.findById(accountId.value).orElse(null)?.let { AccountType.valueOf(it.type) }
 }

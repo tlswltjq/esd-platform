@@ -41,11 +41,11 @@ class UnexpectedErrorApiTest(
         val internalDetail = "connection to 10.0.0.5 refused"
         val email = "unexpected@example.com"
         val rawPassword = "unexpected-password"
-        given(accountService.register(anyString(), anyString())).willThrow(IllegalStateException(internalDetail))
+        given(accountService.register(anyString(), anyString(), anyString(), anyString())).willThrow(IllegalStateException(internalDetail))
 
         val request = HttpRequest.newBuilder(URI("http://localhost:$port/accounts"))
             .header("Content-Type", "application/json")
-            .POST(HttpRequest.BodyPublishers.ofString("""{"email":"$email","password":"$rawPassword"}"""))
+            .POST(HttpRequest.BodyPublishers.ofString("""{"loginId":"unexpected","type":"MEMBER","email":"$email","password":"$rawPassword"}"""))
             .build()
         val response = HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString())
         val body = response.body()

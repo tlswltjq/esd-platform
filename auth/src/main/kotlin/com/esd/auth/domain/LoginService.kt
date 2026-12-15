@@ -7,15 +7,15 @@ import org.springframework.stereotype.Service
 // 묶으면 비밀번호를 검증하는 동안(수십 ms) DB 커넥션을 잡고 있게 된다.
 @Service
 class LoginService(
-    private val emailNormalizer: EmailNormalizer,
+    private val loginIdNormalizer: LoginIdNormalizer,
     private val accountReader: AccountReader,
     private val passwordHasher: PasswordHasher,
     private val accessTokenIssuer: AccessTokenIssuer,
 ) {
-    fun login(rawEmail: String, rawPassword: String): IssuedToken {
-        val credential = accountReader.findCredentialByEmail(emailNormalizer.normalize(rawEmail))
+    fun login(rawLoginId: String, rawPassword: String): IssuedToken {
+        val credential = accountReader.findCredentialByLoginId(loginIdNormalizer.normalize(rawLoginId))
 
-        // 계정이 없어도 검증은 돌린다. 없는 이메일과 틀린 비밀번호를 밖에서 구분할 수 없게 한다.
+        // 계정이 없어도 검증은 돌린다. 없는 아이디와 틀린 비밀번호를 밖에서 구분할 수 없게 한다.
         val matched = passwordHasher.matches(rawPassword, credential?.passwordHash)
         if (credential == null || !matched) {
             throw LoginFailedException()

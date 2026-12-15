@@ -51,9 +51,9 @@ cd gateway && AUTH_URL=http://localhost:8091 AUTH_INTERNAL_TOKEN_KID=k1 AUTH_INT
 # 요청은 게이트웨이(8080)로 보낸다
 curl localhost:8080/actuator/health
 curl -i localhost:8080/accounts -H 'Content-Type: application/json' \
-  -d '{"email":"user@example.com","password":"password-1234"}'
+  -d '{"loginId":"user_01","type":"MEMBER","email":"user@example.com","password":"password-1234"}'
 curl -i localhost:8080/login -H 'Content-Type: application/json' \
-  -d '{"email":"user@example.com","password":"password-1234"}'
+  -d '{"loginId":"user_01","password":"password-1234"}'
 curl -i localhost:8080/accounts/me -H 'Authorization: Bearer <로그인에서 받은 accessToken>'
 ```
 
@@ -95,24 +95,29 @@ curl -i localhost:8080/accounts/me -H 'Authorization: Bearer <로그인에서 �
 
 | 요청 | 성공 | 실패 |
 |---|---|---|
-| `POST /accounts` 가입 | `201`과 계정 id | 입력이 규칙에 맞지 않으면 `400`, 이미 가입된 이메일이면 `409` |
-| `POST /login` 로그인 | `200`과 액세스 토큰, 유효 시간(초) | 이메일이 없거나 비밀번호가 틀리면 `401`. 둘을 구분하지 않는다 |
-| `GET /accounts/me` 내 계정 | `200`과 계정 id, 이메일 | 내부 토큰이 없거나 확인에 실패하면 `401` |
-| `POST /tokens/introspect` 토큰 검사 | 항상 `200`. 유효하면 `active: true`와 계정 id, 만료 시각. 아니면 `active: false` | |
+| `POST /accounts` 가입. 로그인 아이디, 타입, 이메일, 비밀번호를 받는다 | `201`과 계정 id | 입력이 규칙에 맞지 않으면 `400`, 이미 쓰이는 아이디이거나 같은 타입으로 이미 가입된 이메일이면 `409` |
+| `POST /login` 로그인. 로그인 아이디와 비밀번호를 받는다 | `200`과 액세스 토큰, 유효 시간(초) | 아이디가 없거나 비밀번호가 틀리면 `401`. 둘을 구분하지 않는다 |
+| `GET /accounts/me` 내 계정 | `200`과 계정 id, 로그인 아이디, 타입, 이메일 | 내부 토큰이 없거나 확인에 실패하면 `401` |
+| `POST /tokens/introspect` 토큰 검사 | 항상 `200`. 유효하면 `active: true`와 계정 id, 계정 타입, 만료 시각. 아니면 `active: false` | |
 
 오류 코드의 목록은 `auth`의 `api/ErrorCode.kt`에 있다.
 
+- 계정에는 타입이 하나 있다. `MEMBER`(구매자)와 `CREATOR`(창작자) 중에서 가입할 때 고르고, 바꿀 수 없다. 둘을 겸하려면 계정을 둘 만든다. 심사자와 운영자 타입은 아직 없다.
+- 로그인 아이디는 사람이 로그인할 때 치는 값이다. 영문 소문자, 숫자, 밑줄로 4~20자이고 전체에서 유일하다. 대문자로 보내면 소문자로 바꿔 저장한다.
+- 이메일은 로그인에 쓰지 않는다. 같은 타입 안에서만 유일해서, 한 이메일로 구매자 계정과 창작자 계정을 따로 가질 수 있다. 이메일이 본인 것인지 확인하는 절차는 아직 없다.
+- 비밀번호는 12자 이상이고 UTF-8로 72바이트 이하다. 하한은 원본과 같고, 상한은 BCrypt가 앞 72바이트만 쓰기 때문이다.
+- 계정 id는 `usr_` 뒤에 무작위 16진수 32자가 붙은 문자열이다. 가입할 때 한 번 정하고 바꾸지 않는다. 다른 서비스는 이 값으로 계정을 가리킨다. 식별자는 이것 하나다.
 - 액세스 토큰은 뜻이 없는 무작위 값이고 한 시간 동안 유효하다. DB에는 해시만 저장한다.
 - 토큰 갱신과 로그아웃은 아직 없다.
 - `POST /tokens/introspect`는 게이트웨이만 부르는 API다. 밖에 열지 않는다. 없는 토큰과 만료된 토큰을 구분하지 않는다.
 - `GET /accounts/me`는 액세스 토큰을 직접 받지 않는다. 게이트웨이가 액세스 토큰을 검사한 뒤 서명해 넘기는 내부 토큰(`X-Internal-Token` 헤더)에서 계정을 읽는다.
 - 로그인 시도 횟수를 제한하지 않는다. 무차별 대입을 막는 장치가 아직 없다.
 
-(근거: [#7][issue-7], [#9][issue-9])
+(근거: [#7][issue-7], [#9][issue-9], [esd-platform #306][issue-306])
 
 ### 내부 토큰
 
-게이트웨이는 액세스 토큰을 검사한 뒤, 누구의 요청인지를 서명한 내부 토큰에 담아 뒤 서비스로 넘긴다. 뒤 서비스는 서명을 확인한 뒤에만 그 계정 id를 쓴다.
+게이트웨이는 액세스 토큰을 검사한 뒤, 누구의 요청인지를 서명한 내부 토큰에 담아 뒤 서비스로 넘긴다. 뒤 서비스는 서명을 확인한 뒤에만 그 계정 id와 계정 타입을 쓴다.
 
 | 항목 | 값 |
 |---|---|
@@ -122,11 +127,13 @@ curl -i localhost:8080/accounts/me -H 'Authorization: Bearer <로그인에서 �
 | `iss` | `gateway` |
 | `aud` | 받는 서비스의 이름(예: `auth`). 다른 서비스에게 간 토큰은 받지 않는다 |
 | `sub` | 계정 id |
+| `account_type` | 계정 타입(`MEMBER`, `CREATOR`). 가입 뒤에 바뀌지 않는 값이라 토큰에 실어도 낡지 않는다 |
 | `exp` | 발급 뒤 60초 |
 
 - 확인하는 코드는 서비스마다 다시 쓴다. 공유하는 것은 위의 약속이다.
 - 키를 바꾸는 순서: 뒤 서비스에 새 키를 더한다 → 게이트웨이가 새 키로 서명한다 → 뒤 서비스에서 옛 키를 뺀다.
-- 내부 토큰이 확인해 주는 것은 "누구인가"까지다. 그 계정이 무엇을 할 수 있는지는 자원을 가진 서비스가 확인한다.
+- 내부 토큰이 확인해 주는 것은 "누구이고 어떤 타입의 계정인가"까지다. 그 계정이 무엇을 할 수 있는지는 자원을 가진 서비스가 확인한다. 창작자만 쓰는 API라면 그 서비스가 `account_type`을 본다.
+- `auth`는 자기 DB에 타입이 있어서 `account_type`을 읽지 않는다.
 - 서명은 위조를 막는다. 내부 통신을 엿본 사람이 60초 안에 그대로 다시 보내는 것은 막지 못한다.
 - 뒤 서비스의 포트는 밖에 열지 않는다. 가입, 로그인, 토큰 검사처럼 내부 토큰 없이 부르는 API는 포트에 직접 닿으면 부를 수 있다.
 
@@ -179,7 +186,7 @@ curl -i localhost:8080/accounts/me -H 'Authorization: Bearer <로그인에서 �
   "type": "about:blank",
   "title": "Conflict",
   "status": 409,
-  "detail": "이미 가입된 이메일입니다.",
+  "detail": "같은 계정 타입으로 이미 가입된 이메일입니다.",
   "code": "AUTH-004",
   "traceId": "6756f1a2b3c4d5e6"
 }
@@ -201,4 +208,5 @@ curl -i localhost:8080/accounts/me -H 'Authorization: Bearer <로그인에서 �
 [issue-4]: https://github.com/tlswltjq/esd/issues/4
 [issue-7]: https://github.com/tlswltjq/esd/issues/7
 [issue-9]: https://github.com/tlswltjq/esd/issues/9
+[issue-306]: https://github.com/tlswltjq/esd-platform/issues/306
 [issues]: https://github.com/tlswltjq/esd/issues?q=is%3Aissue

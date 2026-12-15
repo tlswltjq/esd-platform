@@ -12,23 +12,28 @@ import org.springframework.stereotype.Component
 class AccountAppender(
     private val accountRepository: AccountRepository,
 ) {
-    fun append(email: String, passwordHash: String): AccountId {
-        val entity = AccountEntity(email = email, passwordHash = passwordHash, createdAt = Instant.now())
+    fun append(account: NewAccount): AccountId {
+        val accountId = AccountId.generate()
+        val entity = AccountEntity(
+            accountId = accountId.value,
+            loginId = account.loginId,
+            type = account.type.name,
+            email = account.email,
+            passwordHash = account.passwordHash,
+            createdAt = Instant.now(),
+        )
         try {
             // 유일 제약 위반을 여기서 알아채려고 바로 DB에 보낸다.
-            val saved = accountRepository.saveAndFlush(entity)
-            return AccountId(checkNotNull(saved.id) { "저장한 계정에 id가 없습니다." })
+            accountRepository.saveAndFlush(entity)
+            return accountId
         } catch (e: DataIntegrityViolationException) {
-            // 중복 확인을 동시에 통과한 요청은 여기서 걸린다. 같은 "이미 있는 이메일"로 바꾼다.
-            if (isUniqueEmailViolation(e)) {
-                throw DuplicateEmailException()
+            // 중복 확인을 동시에 통과한 요청은 여기서 걸린다. 중복 확인이 던지는 것과 같은 예외로 바꾼다.
+            val violated = (e.cause as? ConstraintViolationException)?.constraintName.orEmpty()
+            when {
+                violated.contains(AccountEntity.UNIQUE_LOGIN_ID_CONSTRAINT) -> throw DuplicateLoginIdException()
+                violated.contains(AccountEntity.UNIQUE_TYPE_EMAIL_CONSTRAINT) -> throw DuplicateEmailException()
+                else -> throw e
             }
-            throw e
         }
-    }
-
-    private fun isUniqueEmailViolation(e: DataIntegrityViolationException): Boolean {
-        val cause = e.cause as? ConstraintViolationException ?: return false
-        return cause.constraintName?.contains(AccountEntity.UNIQUE_EMAIL_CONSTRAINT) == true
     }
 }
