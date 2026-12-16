@@ -271,6 +271,25 @@ curl -i localhost:8080/projects -H 'Authorization: Bearer <accessToken>' -H 'Con
 
 (근거: [#4][issue-4], [#306][issue-306])
 
+### 인증과 권한
+
+"누가 불렀는가"(인증)와 "이 경로를 써도 되는가"(권한)는 Spring Security로 한다. 직접 만들지 않는다.
+
+| 맡는 일 | 두는 곳 |
+|---|---|
+| 내부 토큰을 확인해 부른 쪽과 그 역할을 Security에 알린다 | `api/InternalTokenAuthenticationFilter` |
+| 경로마다 어떤 역할이 쓸 수 있는지 적는다 | `api/SecurityConfiguration` 한곳 |
+| 거절한 요청에 `401`, `403`으로 답한다. 모양은 다른 오류와 같다 | `api/SecurityProblemHandler` |
+
+- 역할의 이름은 서비스가 부를 때 `SERVICE_` + 서비스 이름(예: `SERVICE_STUDIO`)이다.
+- 규칙에 적지 않은 경로는 아무도 쓰지 못한다. 경로를 더하고 규칙을 빠뜨리면 열리는 것이 아니라 막힌다. 그래서 없는 경로도 `404`가 아니라 `401`이나 `403`으로 답한다.
+- 토큰이 없으면 아무도 아닌 채로 경로 규칙에 넘기고, 토큰이 틀렸으면 열린 경로라도 `401`이다.
+- 세션, CSRF, 로그인 화면, 기본 사용자는 끈다. 요청마다 토큰으로 확인한다.
+- 토큰의 형식과 확인 규칙은 "내부 토큰" 절 그대로다. Security는 확인한 결과를 어디에 두고 어떻게 쓰는지를 맡는다.
+- 지금은 `review`만 이렇게 한다. `studio`([#341][issue-341])와 `auth`([#342][issue-342])는 아직 컨트롤러 파라미터를 채우는 방식(`HandlerMethodArgumentResolver`)이다.
+
+(근거: [#340][issue-340])
+
 ### 오류 응답
 
 오류는 모두 같은 모양으로 돌려준다. RFC 9457(Problem Details)의 필드에 `code`와 `traceId`를 더하고, `application/problem+json`으로 보낸다.
@@ -309,4 +328,7 @@ curl -i localhost:8080/projects -H 'Authorization: Bearer <accessToken>' -H 'Con
 [issue-329]: https://github.com/tlswltjq/esd-platform/issues/329
 [issue-330]: https://github.com/tlswltjq/esd-platform/issues/330
 [issue-331]: https://github.com/tlswltjq/esd-platform/issues/331
+[issue-340]: https://github.com/tlswltjq/esd-platform/issues/340
+[issue-341]: https://github.com/tlswltjq/esd-platform/issues/341
+[issue-342]: https://github.com/tlswltjq/esd-platform/issues/342
 [issues]: https://github.com/tlswltjq/esd/issues?q=is%3Aissue

@@ -116,4 +116,12 @@ class InternalTokenVerifier(
 // 내부 토큰에서 읽은, 이 요청을 보낸 서비스.
 data class ServiceCaller(
     val name: String,
-)
+) {
+    // Security에서 이 서비스를 가리키는 역할 이름. 설정에서는 hasRole(ServiceCaller.role("studio"))처럼 쓴다.
+    // 앞에 SERVICE_를 붙여, 나중에 더할 사용자의 역할(계정 타입)과 이름이 겹치지 않게 한다.
+    val role: String get() = role(name)
+
+    companion object {
+        fun role(serviceName: String): String = "SERVICE_" + serviceName.uppercase()
+    }
+}
