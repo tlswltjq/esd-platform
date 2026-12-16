@@ -16,6 +16,8 @@
 
 밖에는 `gateway`의 포트만 연다. 뒤 서비스의 포트는 열지 않는다.
 
+저장소의 맨 위에도 `settings.gradle.kts`가 있다. 네 빌드를 나란히 불러오는 묶음(composite build)이고, 저장소를 통째로 IDE로 열면 서비스가 각각 모듈로 보이게 하려는 것이다. 빌드를 하나로 합친 것이 아니어서 맨 위에는 `build.gradle.kts`가 없고, 공통 플러그인이나 의존성도 두지 않는다.
+
 ## 실행
 
 ```bash
@@ -23,6 +25,8 @@ cd auth      # 또는 cd gateway, cd studio, cd review
 ./gradlew build      # 컴파일과 전체 테스트
 ./gradlew unitTest   # auth, studio, review만. DB가 필요 없는 테스트만 돌린다. Docker가 없어도 된다
 ```
+
+맨 위에서 돌릴 때는 서비스 이름을 앞에 붙인다(예: `./gradlew :auth:build`). CI는 서비스 폴더에서 돌린다.
 
 JDK 21이 없으면 Gradle이 내려받는다. `auth`, `studio`, `review`의 DB를 쓰는 테스트는 PostgreSQL을 Docker 컨테이너로 띄운다. `gateway`의 테스트는 Docker가 필요 없다. PR마다 CI가 전체 테스트를 돌린다.
 
