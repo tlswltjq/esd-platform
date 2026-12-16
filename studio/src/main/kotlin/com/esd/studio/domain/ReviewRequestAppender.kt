@@ -13,7 +13,8 @@ class ReviewRequestAppender(
     private val reviewRequestRepository: ReviewRequestRepository,
     private val jsonMapper: JsonMapper,
 ) {
-    fun append(project: Project, build: Build): ReviewRequest {
+    // 저장한 심사 요청과, 함께 저장한 스냅샷(JSON)을 돌려준다. review에 넘길 때 같은 글자를 보내려고 스냅샷도 돌려준다.
+    fun append(project: Project, build: Build): AppendedReviewRequest {
         val reviewRequest = ReviewRequest(
             id = ReviewRequestId.generate(),
             projectId = project.id,
@@ -23,17 +24,23 @@ class ReviewRequestAppender(
             // DB(timestamptz)는 마이크로초까지 담는다. 처음 돌려주는 값과 다시 읽은 값이 같도록 미리 맞춘다.
             createdAt = Instant.now().truncatedTo(ChronoUnit.MICROS),
         )
+        val snapshotJson = jsonMapper.writeValueAsString(ReviewSnapshot.of(project, build))
         reviewRequestRepository.save(
             ReviewRequestEntity(
                 reviewRequestId = reviewRequest.id.value,
                 projectId = project.id.value,
                 contentVersion = reviewRequest.contentVersion,
                 buildId = build.id.value,
-                snapshot = jsonMapper.writeValueAsString(ReviewSnapshot.of(project, build)),
+                snapshot = snapshotJson,
                 status = reviewRequest.status.name,
                 createdAt = reviewRequest.createdAt,
             ),
         )
-        return reviewRequest
+        return AppendedReviewRequest(reviewRequest, snapshotJson)
     }
 }
+
+class AppendedReviewRequest(
+    val reviewRequest: ReviewRequest,
+    val snapshotJson: String,
+)

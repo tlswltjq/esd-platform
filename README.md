@@ -46,6 +46,8 @@ JDK 21이 없으면 Gradle이 내려받는다. `auth`, `studio`, `review`의 DB�
 | `gateway` | `AUTH_INTERNAL_TOKEN_KEY` | 그 키의 비밀 값 | `<base64>` |
 | `studio` | `SPRING_DATASOURCE_URL`, `..._USERNAME`, `..._PASSWORD` | `auth`와 같은 뜻. 데이터베이스는 따로 둔다 | `jdbc:postgresql://localhost:5432/studio` |
 | `studio` | `INTERNAL_TOKEN_KEYS` | `auth`와 같은 뜻. 값은 `auth`의 것과 다르게 둔다 | `k1:<base64>` |
+| `studio` | `REVIEW_URL` | `review`의 주소. 없으면 뜨지 않는다 | `http://localhost:8093` |
+| `studio` | `REVIEW_INTERNAL_TOKEN_KID`, `REVIEW_INTERNAL_TOKEN_KEY` | `review`를 부를 때 내부 토큰에 서명하는 키. `review`의 `INTERNAL_TOKEN_KEYS`에 `studio:`로 적힌 짝과 같아야 한다. 없으면 뜨지 않는다 | `k1`, `<base64>` |
 | `review` | `SPRING_DATASOURCE_URL`, `..._USERNAME`, `..._PASSWORD` | `auth`와 같은 뜻. 데이터베이스는 따로 둔다 | `jdbc:postgresql://localhost:5432/review` |
 | `review` | `INTERNAL_TOKEN_KEYS` | 내부 토큰을 확인하는 키. `발급자:키 식별자:비밀 값`을 쉼표로 잇는다. 없으면 뜨지 않는다 | `studio:k1:<base64>` |
 | `gateway` | `STUDIO_URL` | `studio`의 주소 | `http://localhost:8092` |
@@ -56,12 +58,16 @@ JDK 21이 없으면 Gradle이 내려받는다. `auth`, `studio`, `review`의 DB�
 ```bash
 AUTH_KEY=$(openssl rand -base64 32)
 STUDIO_KEY=$(openssl rand -base64 32)
+STUDIO_REVIEW_KEY=$(openssl rand -base64 32)   # studio가 review를 부를 때 쓰는 키
 
 # 터미널 1
 cd auth && INTERNAL_TOKEN_KEYS="k1:$AUTH_KEY" ./gradlew bootRun      # auth의 DB 환경 변수도 함께 준다
 # 터미널 2
-cd studio && INTERNAL_TOKEN_KEYS="k1:$STUDIO_KEY" ./gradlew bootRun  # studio의 DB 환경 변수도 함께 준다
+cd studio && INTERNAL_TOKEN_KEYS="k1:$STUDIO_KEY" REVIEW_URL=http://localhost:8093 \
+  REVIEW_INTERNAL_TOKEN_KID=k1 REVIEW_INTERNAL_TOKEN_KEY="$STUDIO_REVIEW_KEY" ./gradlew bootRun  # studio의 DB 환경 변수도 함께 준다
 # 터미널 3
+cd review && INTERNAL_TOKEN_KEYS="studio:k1:$STUDIO_REVIEW_KEY" ./gradlew bootRun  # review의 DB 환경 변수도 함께 준다
+# 터미널 4
 cd gateway && AUTH_URL=http://localhost:8091 AUTH_INTERNAL_TOKEN_KID=k1 AUTH_INTERNAL_TOKEN_KEY="$AUTH_KEY" \
   STUDIO_URL=http://localhost:8092 STUDIO_INTERNAL_TOKEN_KID=k1 STUDIO_INTERNAL_TOKEN_KEY="$STUDIO_KEY" ./gradlew bootRun
 
@@ -152,7 +158,7 @@ curl -i localhost:8080/projects -H 'Authorization: Bearer <accessToken>' -H 'Con
 | `GET /projects/{id}` 내 프로젝트 | `200`과 프로젝트, 현재 빌드, 최근 심사 요청 | |
 | `PUT /projects/{id}/store-page` 스토어 페이지를 통째로 바꾼다. 내가 본 `contentVersion`을 함께 보낸다 | `200`과 프로젝트 | 입력이 규칙에 맞지 않으면 `400`, 버전이 다르면 `409` |
 | `POST /projects/{id}/builds` 빌드 기록 더하기. 버전, 파일 이름, 크기, 체크섬을 받는다 | `201`과 프로젝트 | 입력이 규칙에 맞지 않으면 `400`, 이미 있는 빌드 버전이면 `409` |
-| `POST /projects/{id}/review-requests` 심사 요청. 내가 본 `contentVersion`을 보낸다 | 새로 만들면 `201`, 같은 내용의 요청이 이미 있으면 그것과 `200` | 버전이 다르거나, 준비가 덜 됐거나, 이전 내용의 심사가 진행 중이면 `409` |
+| `POST /projects/{id}/review-requests` 심사 요청. 내가 본 `contentVersion`을 보낸다 | 새로 만들면 `201`, 같은 내용의 요청이 이미 있으면 그것과 `200` | 버전이 다르거나, 준비가 덜 됐거나, 이전 내용의 심사가 진행 중이면 `409`. `review`에 전하지 못하면 `502` |
 
 모든 요청에 공통으로, 내부 토큰이 없거나 확인에 실패하면 `401`, `CREATOR` 계정이 아니면 `403`, 없는 프로젝트면 `404`, 남의 프로젝트면 `403`이다. 오류 코드의 목록은 `studio`의 `api/ErrorCode.kt`에 있다.
 
@@ -163,6 +169,8 @@ curl -i localhost:8080/projects -H 'Authorization: Bearer <accessToken>' -H 'Con
 - 빌드는 기록만 받는다. 파일 자체를 올리는 일은 아직 없고, 크기와 체크섬은 창작자가 적은 값이다. 실제 파일과 맞는지는 확인하지 못한다. 썸네일도 주소 문자열만 받는다.
 - 심사를 요청하려면 제목, 짧은 소개, 본문, 썸네일, 빌드, 장르 1개 이상이 있어야 한다. 요청 시점의 내용은 스냅샷(JSON)으로 저장되어, 그 뒤에 프로젝트를 고쳐도 심사 대상은 바뀌지 않는다.
 - 프로젝트 하나에 진행 중인 심사 요청은 하나뿐이다. 심사 결과를 받는 일, 철회, 출시 요청은 아직 없다. 그래서 한번 요청하면 그 요청은 `REQUESTED`로 남고, 그 뒤에 내용을 고치면 새로 요청하지 못한다. review 단계에서 풀린다.
+- 새 심사 요청은 저장하면서 `review`에 스냅샷을 넘긴다([#331][issue-331]). `review`가 받았다고 답해야 요청이 저장된다. `review`가 꺼져 있거나 거절하면 `502`(`STUDIO-019`)로 답하고 요청은 남지 않으므로, 같은 요청을 다시 보내면 된다. 이미 있는 요청을 답하는 `200`에서는 다시 넘기지 않는다.
+- 넘기는 호출은 프로젝트 행을 잠근 채로 한다(연결 1초, 응답 5초까지 기다린다). `review`는 받았는데 `studio`의 저장이 실패하면 `review`에만 심사가 남고, 다시 요청하면 새 id로 하나 더 생긴다. 이 틈은 넘기는 일을 요청과 떼어 내는 10단계에서 메운다.
 - 수정, 빌드 등록, 심사 요청은 프로젝트 행을 잠그고 한다. 같은 프로젝트에 동시에 들어온 요청은 차례로 처리된다.
 
 (근거: [esd-platform #308][issue-308])
@@ -228,7 +236,7 @@ curl -i localhost:8080/projects -H 'Authorization: Bearer <accessToken>' -H 'Con
 - `gateway`는 `/internal/` 경로를 넘기지 않는다. 라우팅 목록에 적지 않는 것으로 지킨다.
 - 부르는 쪽은 상대의 주소와 서명 키를 환경 변수로 받는다. 이름은 `gateway`의 것과 같은 모양이다(예: `studio`의 `REVIEW_URL`, `REVIEW_INTERNAL_TOKEN_KID`, `REVIEW_INTERNAL_TOKEN_KEY`).
 - 서비스의 토큰이 밝히는 것은 "어느 서비스인가"까지다. 그 호출이 어느 사용자의 행동에서 나왔는지 받는 쪽이 알아야 하면 요청 본문에 값으로 싣는다. 받는 쪽은 그 값을 부른 서비스의 주장으로 다룬다.
-- 이 약속을 처음 쓰는 곳은 `review`가 심사 요청을 받는 경로다([#330][issue-330]). 부르는 쪽인 `studio`의 코드는 아직 없다([#331][issue-331]).
+- 이 약속을 처음 쓰는 곳은 `review`가 심사 요청을 받는 경로다([#330][issue-330]). 부르는 쪽은 심사를 요청받은 `studio`다([#331][issue-331]).
 
 (근거: [#324][issue-324], [#329][issue-329])
 

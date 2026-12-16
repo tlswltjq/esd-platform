@@ -8,6 +8,7 @@ import com.esd.studio.domain.NotProjectOwnerException
 import com.esd.studio.domain.NotReadyForReviewException
 import com.esd.studio.domain.ProjectNotFoundException
 import com.esd.studio.domain.ReviewInProgressException
+import com.esd.studio.domain.ReviewUnavailableException
 import com.esd.studio.domain.StaleContentVersionException
 import org.slf4j.LoggerFactory
 import org.springframework.http.HttpHeaders
@@ -65,6 +66,10 @@ class ApiExceptionHandler(
 
     @ExceptionHandler(ReviewInProgressException::class)
     fun reviewInProgress(e: ReviewInProgressException): ResponseEntity<Any> = respond(ErrorCode.REVIEW_IN_PROGRESS)
+
+    // 원인은 ReviewClient가 이미 로그에 남겼다.
+    @ExceptionHandler(ReviewUnavailableException::class)
+    fun reviewUnavailable(e: ReviewUnavailableException): ResponseEntity<Any> = respond(ErrorCode.REVIEW_UNAVAILABLE)
 
     // 위에서 잡지 않은 모든 예외. 원인은 로그에만 남기고, 응답과는 traceId로 잇는다.
     @ExceptionHandler(Exception::class)
