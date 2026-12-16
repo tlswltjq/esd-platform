@@ -39,3 +39,12 @@ class ReviewInProgressException : RuntimeException("REVIEW_IN_PROGRESS")
 
 // 심사 서비스(review)가 심사 요청을 받지 못했다. 닿지 못함, 시간 초과, 거절을 구분하지 않는다.
 class ReviewUnavailableException(cause: Throwable) : RuntimeException("REVIEW_UNAVAILABLE", cause)
+
+// review가 알린 결과의 심사 요청이 없다. id의 모양이 틀린 경우도 같다.
+class ReviewRequestNotFoundException : RuntimeException("REVIEW_REQUEST_NOT_FOUND")
+
+// 이미 다른 결과가 남아 있다. 한번 남은 결과는 바뀌지 않는다.
+class ReviewAlreadyDecidedException : RuntimeException("REVIEW_ALREADY_DECIDED")
+
+// review가 알린 결과의 값이 맞지 않는다. 입력값은 담지 않는다.
+class InvalidReviewResultException : RuntimeException("INVALID_REVIEW_RESULT")

@@ -12,7 +12,8 @@ enum class ErrorCode(
     // 게이트웨이가 서명한 내부 토큰이 없거나 확인에 실패했다. 이유(서명, 만료, 대상)는 구분하지 않는다.
     // 게이트웨이를 거친 요청에서는 나오지 않는다. studio에 직접 닿은 요청이 받는다.
     UNAUTHENTICATED("STUDIO-001", HttpStatus.UNAUTHORIZED, "인증 정보가 없거나 올바르지 않습니다."),
-    CREATOR_ONLY("STUDIO-002", HttpStatus.FORBIDDEN, "창작자 계정만 쓸 수 있습니다."),
+    // 누구인지는 확인됐지만 이 경로를 쓸 수 있는 쪽이 아니다(창작자가 아닌 계정, 다른 서비스).
+    FORBIDDEN("STUDIO-002", HttpStatus.FORBIDDEN, "이 경로를 쓸 권한이 없습니다."),
     PROJECT_NOT_FOUND("STUDIO-003", HttpStatus.NOT_FOUND, "프로젝트를 찾을 수 없습니다."),
     NOT_PROJECT_OWNER("STUDIO-004", HttpStatus.FORBIDDEN, "내 프로젝트가 아닙니다."),
 
@@ -34,6 +35,11 @@ enum class ErrorCode(
     // 심사 서비스(review)가 심사 요청을 받지 못했다. 요청은 저장되지 않았다. 같은 요청을 다시 보내면 된다.
     REVIEW_UNAVAILABLE("STUDIO-019", HttpStatus.BAD_GATEWAY, "심사 서비스에 요청을 전하지 못했습니다. 잠시 뒤 다시 요청해 주세요."),
     INVALID_PAGE("STUDIO-018", HttpStatus.BAD_REQUEST, "page는 0~10000, size는 1~100이어야 합니다."),
+
+    // review가 알린 심사 결과에 관한 오류. review에게 답한다.
+    REVIEW_REQUEST_NOT_FOUND("STUDIO-020", HttpStatus.NOT_FOUND, "심사 요청을 찾을 수 없습니다."),
+    REVIEW_ALREADY_DECIDED("STUDIO-021", HttpStatus.CONFLICT, "이미 다른 결과가 남은 심사 요청입니다."),
+    INVALID_REVIEW_RESULT("STUDIO-022", HttpStatus.BAD_REQUEST, "심사 결과의 값이 올바르지 않습니다."),
 
     // Spring이 컨트롤러에 닿기 전에 거절한 요청(깨진 JSON, 없는 경로, 지원하지 않는 메서드 등). 상태 코드는 Spring이 정한 것을 쓴다.
     REQUEST_REJECTED("STUDIO-900", HttpStatus.BAD_REQUEST, "요청을 처리할 수 없습니다. 주소, 메서드, 본문 형식을 확인해 주세요."),

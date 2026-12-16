@@ -18,6 +18,10 @@ class ReviewRequestReader(
     fun findLatest(projectId: ProjectId): ReviewRequest? =
         reviewRequestRepository.findFirstByProjectIdOrderByCreatedAtDesc(projectId.value)?.toReviewRequest()
 
+    // 결과를 적은 직후에 그 요청을 읽는다. 없으면 흐름이 잘못된 것이라 예외다.
+    fun get(reviewRequestId: ReviewRequestId): ReviewRequest =
+        reviewRequestRepository.findById(reviewRequestId.value).orElseThrow { IllegalStateException("심사 요청이 없다") }.toReviewRequest()
+
     private fun ReviewRequestEntity.toReviewRequest(): ReviewRequest = ReviewRequest(
         id = ReviewRequestId(reviewRequestId),
         projectId = ProjectId(projectId),
@@ -25,5 +29,7 @@ class ReviewRequestReader(
         buildId = BuildId(buildId),
         status = ReviewStatus.valueOf(status),
         createdAt = createdAt,
+        decidedAt = decidedAt,
+        rejectionReason = rejectionReason,
     )
 }

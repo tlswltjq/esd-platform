@@ -24,7 +24,7 @@ class SecurityProblemHandler(
     }
 
     override fun handle(request: HttpServletRequest, response: HttpServletResponse, accessDeniedException: AccessDeniedException) {
-        write(response, ErrorCode.CREATOR_ONLY)
+        write(response, ErrorCode.FORBIDDEN)
     }
 
     private fun write(response: HttpServletResponse, errorCode: ErrorCode) {

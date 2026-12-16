@@ -10,9 +10,7 @@ import org.junit.jupiter.api.Test
 
 // DB도 Spring도 쓰지 않는다.
 class InternalTokenVerifierTest {
-    private val verifier = InternalTokenVerifier(
-        InternalTokenProperties("${InternalTokens.KID_1}:${InternalTokens.KEY_1}, ${InternalTokens.KID_2}:${InternalTokens.KEY_2}"),
-    )
+    private val verifier = InternalTokenVerifier(InternalTokenProperties(InternalTokens.KEYS))
     private val subject = "usr_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 
     @Test
@@ -20,7 +18,33 @@ class InternalTokenVerifierTest {
     fun acceptsValidToken() {
         val caller = verifier.verify(InternalTokens.sign(subject = subject, accountType = "MEMBER"))
 
-        assertEquals(InternalCaller(AccountId(subject), "MEMBER"), caller)
+        assertEquals(AccountCaller(AccountId(subject), "MEMBER"), caller)
+        assertEquals("MEMBER", caller.role)
+    }
+
+    @Test
+    @DisplayName("다른 서비스가 자기 키로 서명한 토큰에서 서비스 이름을 꺼낸다")
+    fun acceptsServiceToken() {
+        val caller = verifier.verify(InternalTokens.signService())
+
+        assertEquals(ServiceCaller("review"), caller)
+        assertEquals("SERVICE_REVIEW", caller.role)
+    }
+
+    @Test
+    @DisplayName("키의 주인이 아닌 이름을 적은 토큰은 서명이 맞아도 거절한다")
+    fun rejectsIssuerOtherThanKeyOwner() {
+        val tokens = mapOf(
+            "gateway의 키로 review라고 적음" to InternalTokens.signService(kid = InternalTokens.KID_1, key = InternalTokens.KEY_1),
+            "catalog의 키로 review라고 적음" to
+                InternalTokens.signService(kid = InternalTokens.CATALOG_KID, key = InternalTokens.CATALOG_KEY),
+            "review의 키로 gateway라고 적음" to
+                InternalTokens.sign(subject = subject, kid = InternalTokens.REVIEW_KID, key = InternalTokens.REVIEW_KEY),
+            "서비스의 역할 이름을 계정 타입으로 적음" to InternalTokens.sign(subject = subject, accountType = "SERVICE_REVIEW"),
+        )
+        tokens.forEach { (name, token) ->
+            assertThrows(UnauthenticatedException::class.java, { verifier.verify(token) }, name)
+        }
     }
 
     @Test
@@ -28,7 +52,7 @@ class InternalTokenVerifierTest {
     fun acceptsEitherRegisteredKey() {
         val token = InternalTokens.sign(subject = subject, kid = InternalTokens.KID_2, key = InternalTokens.KEY_2)
 
-        assertEquals(AccountId(subject), verifier.verify(token).accountId)
+        assertEquals(AccountCaller(AccountId(subject), "CREATOR"), verifier.verify(token))
     }
 
     @Test

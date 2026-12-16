@@ -45,7 +45,7 @@ JDK 21이 없으면 Gradle이 내려받는다. `auth`, `studio`, `review`의 DB�
 | `gateway` | `AUTH_INTERNAL_TOKEN_KID` | `auth`에게 보낼 내부 토큰에 서명하는 키의 식별자 | `k1` |
 | `gateway` | `AUTH_INTERNAL_TOKEN_KEY` | 그 키의 비밀 값 | `<base64>` |
 | `studio` | `SPRING_DATASOURCE_URL`, `..._USERNAME`, `..._PASSWORD` | `auth`와 같은 뜻. 데이터베이스는 따로 둔다 | `jdbc:postgresql://localhost:5432/studio` |
-| `studio` | `INTERNAL_TOKEN_KEYS` | `auth`와 같은 뜻. 값은 `auth`의 것과 다르게 둔다 | `k1:<base64>` |
+| `studio` | `INTERNAL_TOKEN_KEYS` | 내부 토큰을 확인하는 키. `발급자:키 식별자:비밀 값`을 쉼표로 잇는다. 발급자를 적지 않은 항목은 `gateway`의 키다. `review`가 결과를 알릴 때 쓰는 키는 `review:`로 적는다 | `k1:<base64>,review:k2:<base64>` |
 | `studio` | `REVIEW_URL` | `review`의 주소. 없으면 뜨지 않는다 | `http://localhost:8093` |
 | `studio` | `REVIEW_INTERNAL_TOKEN_KID`, `REVIEW_INTERNAL_TOKEN_KEY` | `review`를 부를 때 내부 토큰에 서명하는 키. `review`의 `INTERNAL_TOKEN_KEYS`에 `studio:`로 적힌 짝과 같아야 한다. 없으면 뜨지 않는다 | `k1`, `<base64>` |
 | `review` | `SPRING_DATASOURCE_URL`, `..._USERNAME`, `..._PASSWORD` | `auth`와 같은 뜻. 데이터베이스는 따로 둔다 | `jdbc:postgresql://localhost:5432/review` |
@@ -168,7 +168,10 @@ curl -i localhost:8080/projects -H 'Authorization: Bearer <accessToken>' -H 'Con
 - 스토어 페이지: 제목 1~200자, 짧은 소개 500자 이하, 본문 100000자 이하, 가격은 0 이상의 정수(원), 썸네일과 영상은 http 또는 https 주소, 장르는 10개 코드(`domain/Genre.kt`) 중 중복 없이 최대 3개다. 소개, 본문, 썸네일, 장르는 비운 채로 저장할 수 있다.
 - 빌드는 기록만 받는다. 파일 자체를 올리는 일은 아직 없고, 크기와 체크섬은 창작자가 적은 값이다. 실제 파일과 맞는지는 확인하지 못한다. 썸네일도 주소 문자열만 받는다.
 - 심사를 요청하려면 제목, 짧은 소개, 본문, 썸네일, 빌드, 장르 1개 이상이 있어야 한다. 요청 시점의 내용은 스냅샷(JSON)으로 저장되어, 그 뒤에 프로젝트를 고쳐도 심사 대상은 바뀌지 않는다.
-- 프로젝트 하나에 진행 중인 심사 요청은 하나뿐이다. 심사 결과를 받는 일, 철회, 출시 요청은 아직 없다. 그래서 한번 요청하면 그 요청은 `REQUESTED`로 남고, 그 뒤에 내용을 고치면 새로 요청하지 못한다. review 단계에서 풀린다.
+- 프로젝트 하나에 진행 중인(`REQUESTED`) 심사 요청은 하나뿐이다. 진행 중에 내용을 고치면 새로 요청하지 못한다. 철회와 출시 요청은 아직 없다.
+- 심사 결과는 `review`가 `POST /internal/review-results`로 알린다([#321][issue-321]). 본문은 심사 요청 id, `status`(`APPROVED` 또는 `REJECTED`), `decidedAt`, `rejectionReason`(반려에만)이다. 결과가 적히면 그 요청은 진행 중이 아니라서, 내용을 고쳐 다시 요청할 수 있다. 창작자는 프로젝트를 읽을 때 `reviewRequest`의 `status`, `decidedAt`, `rejectionReason`으로 결과를 본다.
+- 결과는 한 번만 적힌다. 같은 결과를 다시 받으면 처음 것을 그대로 둔 채 `200`, 다른 결과면 `409`, 없는 요청이면 `404`, 값이 틀리면 `400`이다. `review`가 아닌 서비스나 계정이 부르면 `403`이다. 게이트웨이는 `/internal/`을 밖으로 넘기지 않는다.
+- 아직 `review`가 이 경로를 부르지 않는다([#334][issue-334]). 그때까지 심사자가 판정해도 `studio`의 요청은 `REQUESTED`로 남는다.
 - 새 심사 요청은 저장하면서 `review`에 스냅샷을 넘긴다([#331][issue-331]). `review`가 받았다고 답해야 요청이 저장된다. `review`가 꺼져 있거나 거절하면 `502`(`STUDIO-019`)로 답하고 요청은 남지 않으므로, 같은 요청을 다시 보내면 된다. 이미 있는 요청을 답하는 `200`에서는 다시 넘기지 않는다.
 - 넘기는 호출은 프로젝트 행을 잠근 채로 한다(연결 1초, 응답 5초까지 기다린다). `review`는 받았는데 `studio`의 저장이 실패하면 `review`에만 심사가 남고, 다시 요청하면 새 id로 하나 더 생긴다. 이 틈은 넘기는 일을 요청과 떼어 내는 10단계에서 메운다.
 - 수정, 빌드 등록, 심사 요청은 프로젝트 행을 잠그고 한다. 같은 프로젝트에 동시에 들어온 요청은 차례로 처리된다.
@@ -346,6 +349,7 @@ curl -i localhost:8080/projects -H 'Authorization: Bearer <accessToken>' -H 'Con
 [issue-326]: https://github.com/tlswltjq/esd-platform/issues/326
 [issue-329]: https://github.com/tlswltjq/esd-platform/issues/329
 [issue-330]: https://github.com/tlswltjq/esd-platform/issues/330
+[issue-321]: https://github.com/tlswltjq/esd-platform/issues/321
 [issue-331]: https://github.com/tlswltjq/esd-platform/issues/331
 [issue-332]: https://github.com/tlswltjq/esd-platform/issues/332
 [issue-333]: https://github.com/tlswltjq/esd-platform/issues/333
