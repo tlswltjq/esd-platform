@@ -45,6 +45,9 @@ dependencies {
     // 요청 JSON을 Kotlin 클래스로 읽는 데 필요하다.
     implementation("tools.jackson.module:jackson-module-kotlin")
 
+    // 다른 서비스(review)를 HTTP로 부른다(RestClient).
+    implementation("org.springframework.boot:spring-boot-starter-restclient")
+
     // DB 접근(Spring Data JPA + Hibernate)
     implementation("org.springframework.boot:spring-boot-starter-data-jpa")
     // 테이블은 Flyway 마이그레이션으로 만든다.

@@ -36,3 +36,6 @@ class NotReadyForReviewException : RuntimeException("NOT_READY_FOR_REVIEW")
 
 // 다른 버전의 심사가 진행 중이다.
 class ReviewInProgressException : RuntimeException("REVIEW_IN_PROGRESS")
+
+// 심사 서비스(review)가 심사 요청을 받지 못했다. 닿지 못함, 시간 초과, 거절을 구분하지 않는다.
+class ReviewUnavailableException(cause: Throwable) : RuntimeException("REVIEW_UNAVAILABLE", cause)

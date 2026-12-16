@@ -2,3 +2,11 @@
 internal-token:
   # 테스트용 키 둘. 비밀 값은 base64로 적은 32바이트다. 운영 키가 아니다.
   keys: "test-key-1:dGVzdC1rZXktMS10ZXN0LWtleS0xLXRlc3Qta2V5LTE=,test-key-2:dGVzdC1rZXktMi10ZXN0LWtleS0yLXRlc3Qta2V5LTI="
+
+review:
+  # 기본값은 아무도 듣지 않는 주소다. review를 부르는 테스트만 가짜 서버의 주소로 바꾼다(FakeReview).
+  url: http://127.0.0.1:1
+  internal-token:
+    # 테스트용 키. 운영 키가 아니다.
+    kid: studio-test-key
+    key: c3R1ZGlvLXRvLXJldmlldy10ZXN0LWtleS0zMmJ5dGU=
