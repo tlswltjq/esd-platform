@@ -1,7 +1,9 @@
 package com.esd.review.api
 
 import com.esd.review.domain.InvalidPageException
+import com.esd.review.domain.InvalidRejectionReasonException
 import com.esd.review.domain.InvalidReviewRequestException
+import com.esd.review.domain.ReviewAlreadyDecidedException
 import com.esd.review.domain.ReviewNotFoundException
 import org.slf4j.LoggerFactory
 import org.springframework.http.HttpHeaders
@@ -31,6 +33,12 @@ class ApiExceptionHandler(
 
     @ExceptionHandler(InvalidPageException::class)
     fun invalidPage(e: InvalidPageException): ResponseEntity<Any> = respond(ErrorCode.INVALID_PAGE)
+
+    @ExceptionHandler(ReviewAlreadyDecidedException::class)
+    fun reviewAlreadyDecided(e: ReviewAlreadyDecidedException): ResponseEntity<Any> = respond(ErrorCode.REVIEW_ALREADY_DECIDED)
+
+    @ExceptionHandler(InvalidRejectionReasonException::class)
+    fun invalidRejectionReason(e: InvalidRejectionReasonException): ResponseEntity<Any> = respond(ErrorCode.INVALID_REJECTION_REASON)
 
     // 위에서 잡지 않은 모든 예외. 원인은 로그에만 남기고, 응답과는 traceId로 잇는다.
     @ExceptionHandler(Exception::class)

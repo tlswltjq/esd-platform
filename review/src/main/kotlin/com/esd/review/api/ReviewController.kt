@@ -1,14 +1,19 @@
 package com.esd.review.api
 
+import com.esd.review.application.ApproveReview
 import com.esd.review.application.GetReview
 import com.esd.review.application.ListPendingReviews
+import com.esd.review.application.RejectReview
 import com.esd.review.domain.Review
 import com.esd.review.domain.ReviewDetail
 import com.esd.review.domain.ReviewPage
 import com.esd.review.domain.ReviewSnapshot
 import java.time.Instant
+import org.springframework.security.core.annotation.AuthenticationPrincipal
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
+import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 
@@ -18,6 +23,8 @@ import org.springframework.web.bind.annotation.RestController
 class ReviewController(
     private val listPendingReviews: ListPendingReviews,
     private val getReview: GetReview,
+    private val approveReview: ApproveReview,
+    private val rejectReview: RejectReview,
 ) {
     // 판정을 기다리는 심사의 목록. 먼저 요청한 것부터다.
     @GetMapping("/reviews")
@@ -28,7 +35,27 @@ class ReviewController(
 
     @GetMapping("/reviews/{reviewId}")
     fun get(@PathVariable reviewId: String): ReviewDetailResponse = ReviewDetailResponse.from(getReview.execute(reviewId))
+
+    // 승인. 본문을 받지 않는다. 이미 승인된 심사면 그대로 200으로 답한다.
+    @PostMapping("/reviews/{reviewId}/approval")
+    fun approve(
+        @AuthenticationPrincipal reviewer: AccountCaller,
+        @PathVariable reviewId: String,
+    ): ReviewDetailResponse = ReviewDetailResponse.from(approveReview.execute(reviewer.accountId, reviewId))
+
+    // 반려. 사유가 있어야 한다. 이미 반려된 심사면 처음 사유를 그대로 둔 채 200으로 답한다.
+    @PostMapping("/reviews/{reviewId}/rejection")
+    fun reject(
+        @AuthenticationPrincipal reviewer: AccountCaller,
+        @PathVariable reviewId: String,
+        @RequestBody request: RejectReviewRequest,
+    ): ReviewDetailResponse = ReviewDetailResponse.from(rejectReview.execute(reviewer.accountId, reviewId, request.reason))
 }
+
+// 길이와 빈 값은 RejectionReasonValidator가 본다. 여기서 null을 받아야 빠진 사유도 같은 오류 코드로 답한다.
+class RejectReviewRequest(
+    val reason: String?,
+)
 
 data class ReviewListResponse(
     val items: List<ReviewSummaryResponse>,
@@ -74,6 +101,10 @@ data class ReviewDetailResponse(
     val status: String,
     val requestedAt: Instant,
     val receivedAt: Instant,
+    // 아래 셋은 판정 전(REQUESTED)에는 null이다. rejectionReason은 반려에만 있다.
+    val decidedBy: String?,
+    val decidedAt: Instant?,
+    val rejectionReason: String?,
     // 요청 시점의 프로젝트 내용. 그 뒤에 창작자가 프로젝트를 고쳐도 바뀌지 않는다.
     val snapshot: ReviewSnapshot,
 ) {
@@ -87,6 +118,9 @@ data class ReviewDetailResponse(
             status = detail.review.status.name,
             requestedAt = detail.review.requestedAt,
             receivedAt = detail.review.receivedAt,
+            decidedBy = detail.review.decision?.decidedBy,
+            decidedAt = detail.review.decision?.decidedAt,
+            rejectionReason = detail.review.decision?.rejectionReason,
             snapshot = detail.snapshot,
         )
     }

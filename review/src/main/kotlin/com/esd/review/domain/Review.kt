@@ -16,11 +16,24 @@ data class Review(
     val requestedAt: Instant,
     // review가 받아 저장한 시각.
     val receivedAt: Instant,
+    // 판정. 판정 전(REQUESTED)에는 null이다.
+    val decision: Decision? = null,
 )
 
-// 지금은 REQUESTED뿐이다. 승인과 반려는 판정 기능과 함께 더한다.
+// 심사자가 남긴 판정. 한번 남기면 바뀌지 않는다.
+data class Decision(
+    // 판정한 심사자의 계정 id.
+    val decidedBy: String,
+    val decidedAt: Instant,
+    // 반려한 까닭. 승인이면 null이다.
+    val rejectionReason: String?,
+)
+
+// REQUESTED에서 APPROVED나 REJECTED로 한 번만 바뀐다.
 enum class ReviewStatus {
     REQUESTED,
+    APPROVED,
+    REJECTED,
 }
 
 // 심사 요청을 받은 결과. 이미 받은 요청이라 그대로 두었으면 created가 false다.
@@ -57,3 +70,9 @@ class ReviewNotFoundException : RuntimeException("REVIEW_NOT_FOUND")
 
 // page나 size가 범위를 벗어났다.
 class InvalidPageException : RuntimeException("INVALID_PAGE")
+
+// 이미 다른 판정이 남아 있다. 확정된 판정은 바꿀 수 없다.
+class ReviewAlreadyDecidedException : RuntimeException("REVIEW_ALREADY_DECIDED")
+
+// 반려 사유가 비었거나 너무 길다. 입력값은 담지 않는다.
+class InvalidRejectionReasonException : RuntimeException("INVALID_REJECTION_REASON")

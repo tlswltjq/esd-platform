@@ -42,6 +42,8 @@ class SecurityConfiguration {
                 it.requestMatchers(HttpMethod.POST, "/internal/review-requests").hasRole(ServiceCaller.role("studio"))
                 // 심사는 심사자 계정만 본다. 창작자나 일반 회원, 다른 서비스는 403이다.
                 it.requestMatchers(HttpMethod.GET, "/reviews", "/reviews/*").hasRole(REVIEWER)
+                // 판정도 심사자만 한다.
+                it.requestMatchers(HttpMethod.POST, "/reviews/*/approval", "/reviews/*/rejection").hasRole(REVIEWER)
                 // 여기에 적지 않은 경로는 아무도 쓰지 못한다. 경로를 더하고 규칙을 빠뜨리면 열리는 것이 아니라 막힌다.
                 it.anyRequest().denyAll()
             }

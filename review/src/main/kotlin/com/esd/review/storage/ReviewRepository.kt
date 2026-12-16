@@ -34,6 +34,26 @@ interface ReviewRepository : JpaRepository<ReviewEntity, String> {
         @Param("requestedAt") requestedAt: Instant,
         @Param("receivedAt") receivedAt: Instant,
     ): Int
+
+    // 아직 판정하지 않은(REQUESTED) 심사에만 판정을 적는다. 바꾼 행의 수(1 또는 0)를 돌려준다.
+    // "판정 전인지 보고 적는다"를 DB의 한 문장으로 해서, 두 심사자가 동시에 판정해도 먼저 닿은 하나만 적힌다.
+    // 늦은 쪽은 앞의 트랜잭션이 끝날 때까지 기다렸다가 0을 받는다.
+    @Modifying
+    @Query(
+        value = """
+            update review
+            set status = :status, decided_by = :decidedBy, decided_at = :decidedAt, rejection_reason = :rejectionReason
+            where id = :id and status = 'REQUESTED'
+        """,
+        nativeQuery = true,
+    )
+    fun decideIfRequested(
+        @Param("id") id: String,
+        @Param("status") status: String,
+        @Param("decidedBy") decidedBy: String,
+        @Param("decidedAt") decidedAt: Instant,
+        @Param("rejectionReason") rejectionReason: String?,
+    ): Int
 }
 
 // 목록에서 읽는 컬럼. 이름은 ReviewEntity의 필드와 같아야 한다.
