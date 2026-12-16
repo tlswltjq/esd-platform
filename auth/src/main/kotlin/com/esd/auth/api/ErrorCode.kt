@@ -26,6 +26,9 @@ enum class ErrorCode(
     DUPLICATE_LOGIN_ID("AUTH-009", HttpStatus.CONFLICT, "이미 쓰이는 아이디입니다."),
     INVALID_ACCOUNT_TYPE("AUTH-010", HttpStatus.BAD_REQUEST, "계정 타입은 MEMBER 또는 CREATOR여야 합니다."),
 
+    // 누구인지는 확인됐지만 이 경로를 쓸 수 없다. 지금은 규칙에 적지 않은 경로를 부를 때만 나온다.
+    FORBIDDEN("AUTH-011", HttpStatus.FORBIDDEN, "이 경로를 쓸 권한이 없습니다."),
+
     // Spring이 컨트롤러에 닿기 전에 거절한 요청(깨진 JSON, 없는 경로, 지원하지 않는 메서드 등). 상태 코드는 Spring이 정한 것을 쓴다.
     REQUEST_REJECTED("AUTH-900", HttpStatus.BAD_REQUEST, "요청을 처리할 수 없습니다. 주소, 메서드, 본문 형식을 확인해 주세요."),
 

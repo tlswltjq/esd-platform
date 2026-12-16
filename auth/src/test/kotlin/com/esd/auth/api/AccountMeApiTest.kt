@@ -90,6 +90,50 @@ class AccountMeApiTest(
         assertTrue(response.body().contains("\"code\":\"AUTH-007\""), response.body())
     }
 
+    @Test
+    @DisplayName("규칙에 적지 않은 경로는 아무도 쓰지 못한다. 토큰이 없으면 401, 확인된 계정이라도 403 AUTH-011이다")
+    fun deniesPathsWithoutRule() {
+        val account = signup("me_norule")
+        val token = InternalTokens.sign(subject = account.id)
+
+        assertUnauthenticated(get("/accounts", emptyMap()))
+        val forbidden = get("/accounts", mapOf("X-Internal-Token" to token))
+        assertEquals(403, forbidden.statusCode(), forbidden.body())
+        assertEquals("application/problem+json", forbidden.headers().firstValue("Content-Type").orElse(""))
+        assertTrue(forbidden.body().contains("\"code\":\"AUTH-011\""), forbidden.body())
+    }
+
+    @Test
+    @DisplayName("Security가 거절한 응답은 세션 쿠키나 로그인 안내를 싣지 않는다")
+    fun securityRejectionsAreStateless() {
+        val response = me(emptyMap())
+
+        assertUnauthenticated(response)
+        assertTrue(response.body().contains("\"traceId\":\""), response.body())
+        assertTrue(response.headers().firstValue("Set-Cookie").isEmpty)
+        assertTrue(response.headers().firstValue("WWW-Authenticate").isEmpty)
+    }
+
+    @Test
+    @DisplayName("가입과 로그인은 내부 토큰 없이 받지만, 틀린 내부 토큰을 들고 오면 401이다")
+    fun openPathsRejectBadInternalToken() {
+        val body = """{"loginId":"me_open","type":"MEMBER","email":"me_open@example.com","password":"password-1234"}"""
+        val request = HttpRequest.newBuilder(URI("http://localhost:$port/accounts"))
+            .header("Content-Type", "application/json")
+            .header("X-Internal-Token", "not-a-jwt")
+            .POST(HttpRequest.BodyPublishers.ofString(body))
+            .build()
+
+        assertUnauthenticated(client.send(request, HttpResponse.BodyHandlers.ofString()))
+        assertEquals(201, post("/accounts", body).statusCode())
+    }
+
+    private fun get(path: String, headers: Map<String, String>): HttpResponse<String> {
+        val builder = HttpRequest.newBuilder(URI("http://localhost:$port$path")).GET()
+        headers.forEach { (name, value) -> builder.header(name, value) }
+        return client.send(builder.build(), HttpResponse.BodyHandlers.ofString())
+    }
+
     private fun assertUnauthenticated(response: HttpResponse<String>) {
         assertEquals(401, response.statusCode(), response.body())
         assertEquals("application/problem+json", response.headers().firstValue("Content-Type").orElse(""))

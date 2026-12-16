@@ -163,11 +163,12 @@ class SignupApiTest(
             409 to signup(body(loginId = "${loginId}_2", email = email, password = rawPassword)),
             400 to signup(body(loginId = loginId, email = email, password = "short")),
             400 to signup(body(loginId = "$loginId-too-long-and-dashed", email = email, password = rawPassword)),
-            // Spring 내장 오류: 깨진 JSON, 지원하지 않는 미디어 타입, 지원하지 않는 메서드, 없는 경로
+            // Spring 내장 오류: 깨진 JSON, 지원하지 않는 미디어 타입
             400 to signup(valid.dropLast(1)),
             415 to send("POST", "/accounts", valid, "text/plain"),
-            405 to send("DELETE", "/accounts?email=$email&loginId=$loginId", null, null),
-            404 to send("GET", "/no-such-path/$email/$loginId", null, null),
+            // Security가 거절한 요청: 규칙에 적지 않은 메서드와 경로. 로그인하지 않았으므로 401이다.
+            401 to send("DELETE", "/accounts?email=$email&loginId=$loginId", null, null),
+            401 to send("GET", "/no-such-path/$email/$loginId", null, null),
         )
 
         responses.forEach { (status, response) ->
