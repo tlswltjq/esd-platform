@@ -104,6 +104,6 @@ class InternalTokenVerifier(
 // 내부 토큰에서 읽은, 이 요청을 보낸 계정.
 data class InternalCaller(
     val accountId: AccountId,
-    // auth가 정한 계정 타입의 이름. 무엇을 허용할지는 받는 쪽(AuthenticatedCreatorResolver)이 정한다.
+    // auth가 정한 계정 타입의 이름. Security에서 이 계정의 역할로 쓴다. 무엇을 허용할지는 SecurityConfiguration이 정한다.
     val accountType: String,
 )
