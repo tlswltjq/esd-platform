@@ -3,6 +3,7 @@ package com.esd.auth.api
 import com.esd.auth.application.GetMyAccount
 import com.esd.auth.application.RegisterAccount
 import org.springframework.http.HttpStatus
+import org.springframework.security.core.annotation.AuthenticationPrincipal
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
@@ -23,9 +24,9 @@ class AccountController(
         return SignupResponse(id = accountId.value)
     }
 
-    // 로그인한 계정 자신의 정보. 누구의 요청인지는 게이트웨이가 서명한 내부 토큰에서 읽는다(AuthenticatedAccountResolver).
+    // 로그인한 계정 자신의 정보. 누구의 요청인지는 Security가 내부 토큰에서 확인해 둔 계정을 받는다(InternalTokenAuthenticationFilter).
     @GetMapping("/accounts/me")
-    fun me(caller: AuthenticatedAccount): AccountResponse {
+    fun me(@AuthenticationPrincipal caller: AuthenticatedAccount): AccountResponse {
         val profile = getMyAccount.execute(caller.accountId)
         return AccountResponse(
             id = profile.accountId.value,

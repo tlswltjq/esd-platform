@@ -287,9 +287,9 @@ curl -i localhost:8080/projects -H 'Authorization: Bearer <accessToken>' -H 'Con
 - 토큰이 없으면 아무도 아닌 채로 경로 규칙에 넘기고, 토큰이 틀렸으면 열린 경로라도 `401`이다.
 - 세션, CSRF, 로그인 화면, 기본 사용자는 끈다. 요청마다 토큰으로 확인한다.
 - 토큰의 형식과 확인 규칙은 "내부 토큰" 절 그대로다. Security는 확인한 결과를 어디에 두고 어떻게 쓰는지를 맡는다.
-- `review`와 `studio`가 이렇게 한다. `auth`([#342][issue-342])는 아직 컨트롤러 파라미터를 채우는 방식(`HandlerMethodArgumentResolver`)이다.
+- `auth`, `studio`, `review`가 모두 이렇게 한다. `auth`의 가입, 로그인, 토큰 검사는 규칙에 "누구나"로 적혀 있다. `gateway`는 다르다. 밖의 액세스 토큰을 `auth`에 물어 확인하는 일이라 자기 필터로 한다.
 
-(근거: [#340][issue-340], [#341][issue-341])
+(근거: [#340][issue-340], [#341][issue-341], [#342][issue-342])
 
 ### 오류 응답
 

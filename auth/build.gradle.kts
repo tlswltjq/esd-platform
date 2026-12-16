@@ -50,7 +50,9 @@ dependencies {
     runtimeOnly("org.flywaydb:flyway-database-postgresql")
     runtimeOnly("org.postgresql:postgresql")
     // 비밀번호 해시(BCrypt)만 쓴다. Spring Security의 필터와 자동 설정은 들이지 않는다.
-    implementation("org.springframework.security:spring-security-crypto")
+    // 인증(누가 불렀는가)과 권한(이 경로를 써도 되는가). 내부 토큰을 확인하는 필터를 여기에 건다.
+    // 비밀번호 해시(BCrypt)에 쓰는 spring-security-crypto도 여기에 들어 있다.
+    implementation("org.springframework.boot:spring-boot-starter-security")
     // 게이트웨이가 서명한 내부 토큰(JWT, HS256)을 확인한다. Spring Boot BOM 밖이라 버전을 직접 적는다.
     // Spring Security 7.1.3(oauth2-jose)이 쓰는 버전과 맞췄다.
     implementation("com.nimbusds:nimbus-jose-jwt:10.9.1")
