@@ -12,7 +12,7 @@
 | `gateway/` | 밖에서 들어오는 요청의 입구 | 8080 | 4단계: 라우팅, 토큰 검사, 오류 응답 정책, traceId |
 | `auth/` | 계정·역할·로그인 | 8091 | 3단계: 계정 가입, 로그인, 토큰 검사, 내 계정 조회 |
 | `studio/` | 창작자의 프로젝트·심사 요청 | 8092 | 4단계: 프로젝트, 스토어 페이지, 빌드 기록, 심사 요청 |
-| `review/` | 심사자의 심사 | 8093 | 5단계 진행 중: `studio`가 넘기는 심사 요청을 받아 저장한다. 심사자가 목록과 상세를 본다. 판정은 아직 없다 |
+| `review/` | 심사자의 심사 | 8093 | 5단계 진행 중: `studio`가 넘기는 심사 요청을 받아 저장한다. 심사자가 목록과 상세를 보고 승인하거나 반려한다. 판정을 `studio`에 알리는 일은 아직 없다 |
 
 밖에는 `gateway`의 포트만 연다. 뒤 서비스의 포트는 열지 않는다.
 
@@ -177,13 +177,15 @@ curl -i localhost:8080/projects -H 'Authorization: Bearer <accessToken>' -H 'Con
 
 ## review
 
-심사자가 창작자의 심사 요청을 보고 승인하거나 반려한다. 지금은 `studio`가 넘기는 심사 요청을 받아 저장하고, 심사자가 대기 중인 심사를 보는 것까지 있다. 판정은 아직 없다. 게이트웨이가 심사자의 경로를 넘기는 일도 아직 없다([#335][issue-335]).
+심사자가 창작자의 심사 요청을 보고 승인하거나 반려한다. 지금은 `studio`가 넘기는 심사 요청을 받아 저장하고, 심사자가 대기 중인 심사를 보고 판정하는 것까지 있다. 판정은 `review` 안에만 남고, `studio`에 알리는 일은 아직 없다([#334][issue-334]). 게이트웨이가 심사자의 경로를 넘기는 일도 아직 없다([#335][issue-335]).
 
 | 요청 | 부르는 쪽 | 성공 | 실패 |
 |---|---|---|---|
 | `POST /internal/review-requests` 심사 요청 넘기기. 심사 요청 id, 요청 시각, 스냅샷을 받는다 | `studio` | 새로 저장하면 `201`, 이미 받은 요청이면 `200`. 둘 다 저장된 심사를 답한다 | 토큰이 없거나 확인에 실패하면 `401`, `studio`가 아닌 서비스면 `403`, id 모양이나 값이 틀리면 `400` |
 | `GET /reviews?page=0&size=20` 대기 중인 심사의 목록. 먼저 요청한 것부터다 | 심사자(`REVIEWER`) | `200`과 `items`, `page`, `size`, `total` | `page`가 0~10000, `size`가 1~100을 벗어나면 `400` |
 | `GET /reviews/{id}` 심사 하나. 스냅샷을 포함한다 | 심사자(`REVIEWER`) | `200`과 심사 | 없는 심사(id 모양이 틀린 경우 포함)면 `404` |
+| `POST /reviews/{id}/approval` 승인. 본문을 받지 않는다 | 심사자(`REVIEWER`) | `200`과 심사 | 없는 심사면 `404`, 이미 반려된 심사면 `409` |
+| `POST /reviews/{id}/rejection` 반려. `reason`(1~2000자)을 받는다 | 심사자(`REVIEWER`) | `200`과 심사 | 사유가 없거나 길면 `400`, 없는 심사면 `404`, 이미 승인된 심사면 `409` |
 
 심사자의 경로에 공통으로, 내부 토큰이 없거나 확인에 실패하면 `401`, `REVIEWER` 계정이 아니면(다른 서비스 포함) `403`이다.
 
@@ -191,6 +193,8 @@ curl -i localhost:8080/projects -H 'Authorization: Bearer <accessToken>' -H 'Con
 - 같은 요청을 다시 받아도 심사는 하나다. 다시 받은 내용이 처음과 달라도 처음 저장한 것을 그대로 둔다. 동시에 와도 하나만 저장한다(`insert ... on conflict do nothing`).
 - 스냅샷은 받은 그대로 JSON으로 저장한다. 목록에서 쓸 값(프로젝트 id, 상품 코드, 소유자, 버전, 제목)만 컬럼으로 꺼내 둔다.
 - 심사자는 누구나 모든 심사를 본다. 담당자를 나누지 않는다. 목록은 `REQUESTED`인 것만 싣고, 스냅샷은 싣지 않는다(DB에서도 읽지 않는다)([#332][issue-332]).
+- 판정은 한 번이다. `REQUESTED`에서 `APPROVED`나 `REJECTED`로 바뀌고, 누가 언제 했는지와 반려 사유가 남는다. 확정된 판정은 바꿀 수 없다. 같은 판정을 다시 보내면 처음 것(사람, 시각, 사유)을 그대로 둔 채 `200`으로 답한다([#333][issue-333]).
+- 두 심사자가 동시에 판정해도 하나만 남는다. "판정 전일 때만 적는다"를 DB의 한 문장(`update ... where status = 'REQUESTED'`)으로 한다.
 - `review`는 부르는 쪽을 둘 받는다. `studio`의 토큰은 `/internal/`만, `gateway`가 넘긴 계정의 토큰은 계정 타입에 따라 `/reviews`만 쓴다. 어느 쪽인지는 토큰의 `iss`와 키의 주인으로 가리고, 경로 규칙은 `api/SecurityConfiguration.kt`에 있다.
 - 내용의 규칙(제목 길이, 장르 등)은 `studio`가 확인한 것을 믿는다. `review`는 열쇠로 쓰는 값의 모양만 본다.
 - `review`는 `studio`의 DB를 읽지 않고, 프로젝트를 가리키는 외래 키도 없다.
@@ -344,6 +348,8 @@ curl -i localhost:8080/projects -H 'Authorization: Bearer <accessToken>' -H 'Con
 [issue-330]: https://github.com/tlswltjq/esd-platform/issues/330
 [issue-331]: https://github.com/tlswltjq/esd-platform/issues/331
 [issue-332]: https://github.com/tlswltjq/esd-platform/issues/332
+[issue-333]: https://github.com/tlswltjq/esd-platform/issues/333
+[issue-334]: https://github.com/tlswltjq/esd-platform/issues/334
 [issue-335]: https://github.com/tlswltjq/esd-platform/issues/335
 [issue-340]: https://github.com/tlswltjq/esd-platform/issues/340
 [issue-341]: https://github.com/tlswltjq/esd-platform/issues/341

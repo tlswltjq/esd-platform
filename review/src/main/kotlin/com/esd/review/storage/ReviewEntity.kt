@@ -6,7 +6,7 @@ import jakarta.persistence.Id
 import jakarta.persistence.Table
 import java.time.Instant
 
-// 읽기에만 쓴다. 저장은 ReviewRepository.insertIfAbsent가 한다.
+// 읽기에만 쓴다. 저장은 ReviewRepository.insertIfAbsent가, 판정은 decideIfRequested가 한다.
 @Entity
 @Table(name = "review")
 class ReviewEntity(
@@ -41,4 +41,13 @@ class ReviewEntity(
 
     @Column(name = "received_at", nullable = false)
     val receivedAt: Instant,
+    // 아래 셋은 판정 전에는 비어 있다. 판정은 ReviewRepository.decideIfRequested가 쓴다.
+    @Column(name = "decided_by", length = 36)
+    val decidedBy: String?,
+
+    @Column(name = "decided_at")
+    val decidedAt: Instant?,
+
+    @Column(name = "rejection_reason", length = 2000)
+    val rejectionReason: String?,
 )

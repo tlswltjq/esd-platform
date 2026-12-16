@@ -3,6 +3,7 @@ package com.esd.review.domain
 import com.esd.review.storage.ReviewEntity
 import com.esd.review.storage.ReviewRepository
 import com.esd.review.storage.ReviewSummaryRow
+import java.time.Instant
 import org.springframework.data.domain.PageRequest
 import org.springframework.data.domain.Sort
 import org.springframework.stereotype.Component
@@ -47,8 +48,10 @@ class ReviewReader(
         status = ReviewStatus.valueOf(status),
         requestedAt = requestedAt,
         receivedAt = receivedAt,
+        decision = decision(decidedBy, decidedAt, rejectionReason),
     )
 
+    // 목록은 판정 전인 것만 읽으므로 판정이 없다.
     private fun ReviewSummaryRow.toReview(): Review = Review(
         id = ReviewId(reviewId),
         projectId = projectId,
@@ -59,4 +62,8 @@ class ReviewReader(
         requestedAt = requestedAt,
         receivedAt = receivedAt,
     )
+
+    // 판정 전에는 판정한 사람과 시각이 비어 있다(DB의 ck_review_decision이 함께 있거나 함께 없게 한다).
+    private fun decision(decidedBy: String?, decidedAt: Instant?, rejectionReason: String?): Decision? =
+        if (decidedBy != null && decidedAt != null) Decision(decidedBy, decidedAt, rejectionReason) else null
 }

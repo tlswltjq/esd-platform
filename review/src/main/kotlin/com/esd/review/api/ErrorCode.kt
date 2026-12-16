@@ -18,6 +18,10 @@ enum class ErrorCode(
     REVIEW_NOT_FOUND("REVIEW-004", HttpStatus.NOT_FOUND, "심사를 찾을 수 없습니다."),
     INVALID_PAGE("REVIEW-005", HttpStatus.BAD_REQUEST, "page는 0~10000, size는 1~100이어야 합니다."),
 
+    // 이미 다른 판정이 남아 있다. 같은 판정을 다시 보낸 것은 오류가 아니다.
+    REVIEW_ALREADY_DECIDED("REVIEW-006", HttpStatus.CONFLICT, "이미 판정이 끝난 심사입니다."),
+    INVALID_REJECTION_REASON("REVIEW-007", HttpStatus.BAD_REQUEST, "반려 사유는 1~2000자여야 합니다."),
+
     // Spring이 컨트롤러에 닿기 전에 거절한 요청(깨진 JSON, 빠진 필드, 없는 경로, 지원하지 않는 메서드 등). 상태 코드는 Spring이 정한 것을 쓴다.
     REQUEST_REJECTED("REVIEW-900", HttpStatus.BAD_REQUEST, "요청을 처리할 수 없습니다. 주소, 메서드, 본문 형식을 확인해 주세요."),
 
