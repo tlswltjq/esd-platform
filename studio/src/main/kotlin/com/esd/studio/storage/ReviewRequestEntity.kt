@@ -35,6 +35,13 @@ class ReviewRequestEntity(
 
     @Column(name = "created_at", nullable = false)
     val createdAt: Instant,
+
+    // 아래 둘은 review가 결과를 알린 뒤에 있다. ReviewRequestRepository.applyResultIfRequested가 쓴다.
+    @Column(name = "decided_at")
+    val decidedAt: Instant? = null,
+
+    @Column(name = "rejection_reason", length = 2000)
+    val rejectionReason: String? = null,
 ) : Persistable<String> {
     // ProjectEntity와 같은 이유다.
     @Transient

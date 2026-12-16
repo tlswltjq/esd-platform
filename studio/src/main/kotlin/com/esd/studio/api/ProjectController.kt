@@ -34,23 +34,23 @@ class ProjectController(
 ) {
     @PostMapping("/projects")
     @ResponseStatus(HttpStatus.CREATED)
-    fun create(@AuthenticationPrincipal creator: InternalCaller, @RequestBody request: CreateProjectRequest): ProjectResponse =
+    fun create(@AuthenticationPrincipal creator: AccountCaller, @RequestBody request: CreateProjectRequest): ProjectResponse =
         ProjectResponse.from(createProject.execute(creator.accountId, request.productCode, request.title))
 
     @GetMapping("/projects")
     fun list(
-        @AuthenticationPrincipal creator: InternalCaller,
+        @AuthenticationPrincipal creator: AccountCaller,
         @RequestParam(defaultValue = "0") page: Int,
         @RequestParam(defaultValue = "20") size: Int,
     ): ProjectListResponse = ProjectListResponse.from(listMyProjects.execute(creator.accountId, page, size))
 
     @GetMapping("/projects/{projectId}")
-    fun get(@AuthenticationPrincipal creator: InternalCaller, @PathVariable projectId: String): ProjectResponse =
+    fun get(@AuthenticationPrincipal creator: AccountCaller, @PathVariable projectId: String): ProjectResponse =
         ProjectResponse.from(getMyProject.execute(creator.accountId, projectId))
 
     @PutMapping("/projects/{projectId}/store-page")
     fun updateStorePage(
-        @AuthenticationPrincipal creator: InternalCaller,
+        @AuthenticationPrincipal creator: AccountCaller,
         @PathVariable projectId: String,
         @RequestBody request: UpdateStorePageRequest,
     ): ProjectResponse {
@@ -70,7 +70,7 @@ class ProjectController(
     @PostMapping("/projects/{projectId}/builds")
     @ResponseStatus(HttpStatus.CREATED)
     fun registerBuild(
-        @AuthenticationPrincipal creator: InternalCaller,
+        @AuthenticationPrincipal creator: AccountCaller,
         @PathVariable projectId: String,
         @RequestBody request: RegisterBuildRequest,
     ): ProjectResponse {
@@ -81,7 +81,7 @@ class ProjectController(
     // 새로 만들었으면 201, 같은 내용으로 이미 요청해 둔 것을 돌려줬으면 200이다.
     @PostMapping("/projects/{projectId}/review-requests")
     fun requestReview(
-        @AuthenticationPrincipal creator: InternalCaller,
+        @AuthenticationPrincipal creator: AccountCaller,
         @PathVariable projectId: String,
         @RequestBody request: RequestReviewRequest,
     ): ResponseEntity<ReviewRequestResponse> {

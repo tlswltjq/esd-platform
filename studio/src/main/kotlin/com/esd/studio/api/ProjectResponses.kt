@@ -64,6 +64,9 @@ data class ReviewRequestResponse(
     // 심사 대상인 버전. 프로젝트의 지금 버전과 다르면 요청 뒤에 내용을 고친 것이다.
     val contentVersion: Long,
     val createdAt: Instant,
+    // 아래 둘은 결과가 나오기 전(REQUESTED)에는 null이다. 반려 사유는 반려에만 있다.
+    val decidedAt: Instant?,
+    val rejectionReason: String?,
 ) {
     companion object {
         fun from(reviewRequest: ReviewRequest): ReviewRequestResponse = ReviewRequestResponse(
@@ -71,6 +74,8 @@ data class ReviewRequestResponse(
             status = reviewRequest.status.name,
             contentVersion = reviewRequest.contentVersion,
             createdAt = reviewRequest.createdAt,
+            decidedAt = reviewRequest.decidedAt,
+            rejectionReason = reviewRequest.rejectionReason,
         )
     }
 }

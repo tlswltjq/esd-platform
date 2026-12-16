@@ -11,12 +11,27 @@ data class ReviewRequest(
     val buildId: BuildId,
     val status: ReviewStatus,
     val createdAt: Instant,
+    // 아래 둘은 review가 결과를 알린 뒤에 있다. 반려 사유는 반려에만 있다.
+    val decidedAt: Instant? = null,
+    val rejectionReason: String? = null,
 )
 
-// 지금은 REQUESTED뿐이다. 결과(승인, 반려)는 review 단계에서 더한다.
+// REQUESTED에서 review가 알린 결과(APPROVED, REJECTED)로 한 번만 바뀐다.
 enum class ReviewStatus {
     REQUESTED,
+    APPROVED,
+    REJECTED,
 }
+
+// review가 알린 심사 결과. 검증을 거친 값이다(ReviewResultValidator).
+data class ReviewResult(
+    val reviewRequestId: ReviewRequestId,
+    // APPROVED 또는 REJECTED.
+    val status: ReviewStatus,
+    // review에서 심사자가 판정한 시각.
+    val decidedAt: Instant,
+    val rejectionReason: String?,
+)
 
 // 심사 요청의 결과. 진행 중인 요청이 이미 있어 그것을 돌려줬으면 created가 false다.
 data class RequestedReview(

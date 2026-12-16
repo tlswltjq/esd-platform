@@ -1,7 +1,8 @@
 # 테스트에서만 쓰는 설정. main의 application.yml에 더해진다.
 internal-token:
-  # 테스트용 키 둘. 비밀 값은 base64로 적은 32바이트다. 운영 키가 아니다.
-  keys: "test-key-1:dGVzdC1rZXktMS10ZXN0LWtleS0xLXRlc3Qta2V5LTE=,test-key-2:dGVzdC1rZXktMi10ZXN0LWtleS0yLXRlc3Qta2V5LTI="
+  # 테스트용 키. 비밀 값은 base64로 적은 32바이트다. 운영 키가 아니다.
+  # 발급자를 적지 않은 gateway의 키 둘, review의 키 하나, 다른 서비스의 키 하나.
+  keys: "test-key-1:dGVzdC1rZXktMS10ZXN0LWtleS0xLXRlc3Qta2V5LTE=,test-key-2:dGVzdC1rZXktMi10ZXN0LWtleS0yLXRlc3Qta2V5LTI=,review:review-key-1:cmV2aWV3LWtleS1yZXZpZXcta2V5LXJldmlldy1rZXk=,catalog:catalog-key-1:Y2F0YWxvZy1rZXktY2F0YWxvZy1rZXktY2F0YWxvZy0="
 
 review:
   # 기본값은 아무도 듣지 않는 주소다. review를 부르는 테스트만 가짜 서버의 주소로 바꾼다(FakeReview).
