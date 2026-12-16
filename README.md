@@ -12,23 +12,27 @@
 | `gateway/` | 밖에서 들어오는 요청의 입구 | 8080 | 4단계: 라우팅, 토큰 검사, 오류 응답 정책, traceId |
 | `auth/` | 계정·역할·로그인 | 8091 | 3단계: 계정 가입, 로그인, 토큰 검사, 내 계정 조회 |
 | `studio/` | 창작자의 프로젝트·심사 요청 | 8092 | 4단계: 프로젝트, 스토어 페이지, 빌드 기록, 심사 요청 |
-| `review/` | 심사자의 심사 | 8093 | 5단계 시작: 뼈대만 있다. 떠서 health에 답한다 |
+| `review/` | 심사자의 심사 | 8093 | 5단계 진행 중: `studio`가 넘기는 심사 요청을 받아 저장한다. 심사자용 API는 아직 없다 |
 
 밖에는 `gateway`의 포트만 연다. 뒤 서비스의 포트는 열지 않는다.
+
+저장소의 맨 위에도 `settings.gradle.kts`가 있다. 네 빌드를 나란히 불러오는 묶음(composite build)이고, 저장소를 통째로 IDE로 열면 서비스가 각각 모듈로 보이게 하려는 것이다. 빌드를 하나로 합친 것이 아니어서 맨 위에는 `build.gradle.kts`가 없고, 공통 플러그인이나 의존성도 두지 않는다.
 
 ## 실행
 
 ```bash
 cd auth      # 또는 cd gateway, cd studio, cd review
 ./gradlew build      # 컴파일과 전체 테스트
-./gradlew unitTest   # auth와 studio만. DB가 필요 없는 테스트만 돌린다. Docker가 없어도 된다
+./gradlew unitTest   # auth, studio, review만. DB가 필요 없는 테스트만 돌린다. Docker가 없어도 된다
 ```
 
-JDK 21이 없으면 Gradle이 내려받는다. `auth`와 `studio`의 DB를 쓰는 테스트는 PostgreSQL을 Docker 컨테이너로 띄운다. `gateway`와 `review`의 테스트는 Docker가 필요 없다. PR마다 CI가 전체 테스트를 돌린다.
+맨 위에서 돌릴 때는 서비스 이름을 앞에 붙인다(예: `./gradlew :auth:build`). CI는 서비스 폴더에서 돌린다.
+
+JDK 21이 없으면 Gradle이 내려받는다. `auth`, `studio`, `review`의 DB를 쓰는 테스트는 PostgreSQL을 Docker 컨테이너로 띄운다. `gateway`의 테스트는 Docker가 필요 없다. PR마다 CI가 전체 테스트를 돌린다.
 
 ### 함께 띄우기
 
-`auth`와 `studio`가 기동하려면 PostgreSQL이 있어야 한다. 서비스마다 데이터베이스를 따로 둔다. 테이블은 기동할 때 Flyway가 만든다. 설정은 환경 변수로 준다.
+`auth`, `studio`, `review`가 기동하려면 PostgreSQL이 있어야 한다. 서비스마다 데이터베이스를 따로 둔다. 테이블은 기동할 때 Flyway가 만든다. 설정은 환경 변수로 준다.
 
 | 서비스 | 환경 변수 | 뜻 | 예 |
 |---|---|---|---|
@@ -42,6 +46,8 @@ JDK 21이 없으면 Gradle이 내려받는다. `auth`와 `studio`의 DB를 쓰�
 | `gateway` | `AUTH_INTERNAL_TOKEN_KEY` | 그 키의 비밀 값 | `<base64>` |
 | `studio` | `SPRING_DATASOURCE_URL`, `..._USERNAME`, `..._PASSWORD` | `auth`와 같은 뜻. 데이터베이스는 따로 둔다 | `jdbc:postgresql://localhost:5432/studio` |
 | `studio` | `INTERNAL_TOKEN_KEYS` | `auth`와 같은 뜻. 값은 `auth`의 것과 다르게 둔다 | `k1:<base64>` |
+| `review` | `SPRING_DATASOURCE_URL`, `..._USERNAME`, `..._PASSWORD` | `auth`와 같은 뜻. 데이터베이스는 따로 둔다 | `jdbc:postgresql://localhost:5432/review` |
+| `review` | `INTERNAL_TOKEN_KEYS` | 내부 토큰을 확인하는 키. `발급자:키 식별자:비밀 값`을 쉼표로 잇는다. 없으면 뜨지 않는다 | `studio:k1:<base64>` |
 | `gateway` | `STUDIO_URL` | `studio`의 주소 | `http://localhost:8092` |
 | `gateway` | `STUDIO_INTERNAL_TOKEN_KID`, `STUDIO_INTERNAL_TOKEN_KEY` | `studio`에게 보낼 내부 토큰에 서명하는 키 | `k1`, `<base64>` |
 
@@ -161,6 +167,23 @@ curl -i localhost:8080/projects -H 'Authorization: Bearer <accessToken>' -H 'Con
 
 (근거: [esd-platform #308][issue-308])
 
+## review
+
+심사자가 창작자의 심사 요청을 보고 승인하거나 반려한다. 지금은 `studio`가 넘기는 심사 요청을 받아 저장하는 것까지 있다. 밖에서 부를 수 있는 경로는 아직 없다.
+
+| 요청 | 부르는 쪽 | 성공 | 실패 |
+|---|---|---|---|
+| `POST /internal/review-requests` 심사 요청 넘기기. 심사 요청 id, 요청 시각, 스냅샷을 받는다 | `studio` | 새로 저장하면 `201`, 이미 받은 요청이면 `200`. 둘 다 저장된 심사를 답한다 | 토큰이 없거나 확인에 실패하면 `401`, `studio`가 아닌 서비스면 `403`, id 모양이나 값이 틀리면 `400` |
+
+- 심사의 id는 `studio`가 만든 심사 요청 id(`rvw_`)를 그대로 쓴다. 두 서비스가 같은 값으로 같은 심사를 가리킨다.
+- 같은 요청을 다시 받아도 심사는 하나다. 다시 받은 내용이 처음과 달라도 처음 저장한 것을 그대로 둔다. 동시에 와도 하나만 저장한다(`insert ... on conflict do nothing`).
+- 스냅샷은 받은 그대로 JSON으로 저장한다. 목록에서 쓸 값(프로젝트 id, 상품 코드, 소유자, 버전, 제목)만 컬럼으로 꺼내 둔다.
+- 내용의 규칙(제목 길이, 장르 등)은 `studio`가 확인한 것을 믿는다. `review`는 열쇠로 쓰는 값의 모양만 본다.
+- `review`는 `studio`의 DB를 읽지 않고, 프로젝트를 가리키는 외래 키도 없다.
+- 오류 코드의 목록은 `review`의 `api/ErrorCode.kt`에 있다.
+
+(근거: [#324][issue-324], [#330][issue-330])
+
 ### 내부 토큰
 
 게이트웨이는 액세스 토큰을 검사한 뒤, 누구의 요청인지를 서명한 내부 토큰에 담아 뒤 서비스로 넘긴다. 뒤 서비스는 서명을 확인한 뒤에만 그 계정 id와 계정 타입을 쓴다.
@@ -205,7 +228,7 @@ curl -i localhost:8080/projects -H 'Authorization: Bearer <accessToken>' -H 'Con
 - `gateway`는 `/internal/` 경로를 넘기지 않는다. 라우팅 목록에 적지 않는 것으로 지킨다.
 - 부르는 쪽은 상대의 주소와 서명 키를 환경 변수로 받는다. 이름은 `gateway`의 것과 같은 모양이다(예: `studio`의 `REVIEW_URL`, `REVIEW_INTERNAL_TOKEN_KID`, `REVIEW_INTERNAL_TOKEN_KEY`).
 - 서비스의 토큰이 밝히는 것은 "어느 서비스인가"까지다. 그 호출이 어느 사용자의 행동에서 나왔는지 받는 쪽이 알아야 하면 요청 본문에 값으로 싣는다. 받는 쪽은 그 값을 부른 서비스의 주장으로 다룬다.
-- 이 약속을 쓰는 코드는 아직 없다. 처음 쓰는 곳은 `review`가 심사 요청을 받는 경로([#330][issue-330])와 `studio`가 그것을 부르는 곳([#331][issue-331])이다.
+- 이 약속을 처음 쓰는 곳은 `review`가 심사 요청을 받는 경로다([#330][issue-330]). 부르는 쪽인 `studio`의 코드는 아직 없다([#331][issue-331]).
 
 (근거: [#324][issue-324], [#329][issue-329])
 
