@@ -12,7 +12,7 @@
 | `gateway/` | 밖에서 들어오는 요청의 입구 | 8080 | 4단계: 라우팅, 토큰 검사, 오류 응답 정책, traceId |
 | `auth/` | 계정·역할·로그인 | 8091 | 3단계: 계정 가입, 로그인, 토큰 검사, 내 계정 조회 |
 | `studio/` | 창작자의 프로젝트·심사 요청 | 8092 | 4단계: 프로젝트, 스토어 페이지, 빌드 기록, 심사 요청 |
-| `review/` | 심사자의 심사 | 8093 | 5단계 진행 중: `studio`가 넘기는 심사 요청을 받아 저장한다. 심사자용 API는 아직 없다 |
+| `review/` | 심사자의 심사 | 8093 | 5단계 진행 중: `studio`가 넘기는 심사 요청을 받아 저장한다. 심사자가 목록과 상세를 본다. 판정은 아직 없다 |
 
 밖에는 `gateway`의 포트만 연다. 뒤 서비스의 포트는 열지 않는다.
 
@@ -49,7 +49,7 @@ JDK 21이 없으면 Gradle이 내려받는다. `auth`, `studio`, `review`의 DB�
 | `studio` | `REVIEW_URL` | `review`의 주소. 없으면 뜨지 않는다 | `http://localhost:8093` |
 | `studio` | `REVIEW_INTERNAL_TOKEN_KID`, `REVIEW_INTERNAL_TOKEN_KEY` | `review`를 부를 때 내부 토큰에 서명하는 키. `review`의 `INTERNAL_TOKEN_KEYS`에 `studio:`로 적힌 짝과 같아야 한다. 없으면 뜨지 않는다 | `k1`, `<base64>` |
 | `review` | `SPRING_DATASOURCE_URL`, `..._USERNAME`, `..._PASSWORD` | `auth`와 같은 뜻. 데이터베이스는 따로 둔다 | `jdbc:postgresql://localhost:5432/review` |
-| `review` | `INTERNAL_TOKEN_KEYS` | 내부 토큰을 확인하는 키. `발급자:키 식별자:비밀 값`을 쉼표로 잇는다. 없으면 뜨지 않는다 | `studio:k1:<base64>` |
+| `review` | `INTERNAL_TOKEN_KEYS` | 내부 토큰을 확인하는 키. `발급자:키 식별자:비밀 값`을 쉼표로 잇는다. 발급자를 적지 않은 항목은 `gateway`의 키다. 없으면 뜨지 않는다 | `studio:k1:<base64>,k2:<base64>` |
 | `gateway` | `STUDIO_URL` | `studio`의 주소 | `http://localhost:8092` |
 | `gateway` | `STUDIO_INTERNAL_TOKEN_KID`, `STUDIO_INTERNAL_TOKEN_KEY` | `studio`에게 보낼 내부 토큰에 서명하는 키 | `k1`, `<base64>` |
 
@@ -177,15 +177,21 @@ curl -i localhost:8080/projects -H 'Authorization: Bearer <accessToken>' -H 'Con
 
 ## review
 
-심사자가 창작자의 심사 요청을 보고 승인하거나 반려한다. 지금은 `studio`가 넘기는 심사 요청을 받아 저장하는 것까지 있다. 밖에서 부를 수 있는 경로는 아직 없다.
+심사자가 창작자의 심사 요청을 보고 승인하거나 반려한다. 지금은 `studio`가 넘기는 심사 요청을 받아 저장하고, 심사자가 대기 중인 심사를 보는 것까지 있다. 판정은 아직 없다. 게이트웨이가 심사자의 경로를 넘기는 일도 아직 없다([#335][issue-335]).
 
 | 요청 | 부르는 쪽 | 성공 | 실패 |
 |---|---|---|---|
 | `POST /internal/review-requests` 심사 요청 넘기기. 심사 요청 id, 요청 시각, 스냅샷을 받는다 | `studio` | 새로 저장하면 `201`, 이미 받은 요청이면 `200`. 둘 다 저장된 심사를 답한다 | 토큰이 없거나 확인에 실패하면 `401`, `studio`가 아닌 서비스면 `403`, id 모양이나 값이 틀리면 `400` |
+| `GET /reviews?page=0&size=20` 대기 중인 심사의 목록. 먼저 요청한 것부터다 | 심사자(`REVIEWER`) | `200`과 `items`, `page`, `size`, `total` | `page`가 0~10000, `size`가 1~100을 벗어나면 `400` |
+| `GET /reviews/{id}` 심사 하나. 스냅샷을 포함한다 | 심사자(`REVIEWER`) | `200`과 심사 | 없는 심사(id 모양이 틀린 경우 포함)면 `404` |
+
+심사자의 경로에 공통으로, 내부 토큰이 없거나 확인에 실패하면 `401`, `REVIEWER` 계정이 아니면(다른 서비스 포함) `403`이다.
 
 - 심사의 id는 `studio`가 만든 심사 요청 id(`rvw_`)를 그대로 쓴다. 두 서비스가 같은 값으로 같은 심사를 가리킨다.
 - 같은 요청을 다시 받아도 심사는 하나다. 다시 받은 내용이 처음과 달라도 처음 저장한 것을 그대로 둔다. 동시에 와도 하나만 저장한다(`insert ... on conflict do nothing`).
 - 스냅샷은 받은 그대로 JSON으로 저장한다. 목록에서 쓸 값(프로젝트 id, 상품 코드, 소유자, 버전, 제목)만 컬럼으로 꺼내 둔다.
+- 심사자는 누구나 모든 심사를 본다. 담당자를 나누지 않는다. 목록은 `REQUESTED`인 것만 싣고, 스냅샷은 싣지 않는다(DB에서도 읽지 않는다)([#332][issue-332]).
+- `review`는 부르는 쪽을 둘 받는다. `studio`의 토큰은 `/internal/`만, `gateway`가 넘긴 계정의 토큰은 계정 타입에 따라 `/reviews`만 쓴다. 어느 쪽인지는 토큰의 `iss`와 키의 주인으로 가리고, 경로 규칙은 `api/SecurityConfiguration.kt`에 있다.
 - 내용의 규칙(제목 길이, 장르 등)은 `studio`가 확인한 것을 믿는다. `review`는 열쇠로 쓰는 값의 모양만 본다.
 - `review`는 `studio`의 DB를 읽지 않고, 프로젝트를 가리키는 외래 키도 없다.
 - 오류 코드의 목록은 `review`의 `api/ErrorCode.kt`에 있다.
@@ -337,6 +343,8 @@ curl -i localhost:8080/projects -H 'Authorization: Bearer <accessToken>' -H 'Con
 [issue-329]: https://github.com/tlswltjq/esd-platform/issues/329
 [issue-330]: https://github.com/tlswltjq/esd-platform/issues/330
 [issue-331]: https://github.com/tlswltjq/esd-platform/issues/331
+[issue-332]: https://github.com/tlswltjq/esd-platform/issues/332
+[issue-335]: https://github.com/tlswltjq/esd-platform/issues/335
 [issue-340]: https://github.com/tlswltjq/esd-platform/issues/340
 [issue-341]: https://github.com/tlswltjq/esd-platform/issues/341
 [issue-342]: https://github.com/tlswltjq/esd-platform/issues/342

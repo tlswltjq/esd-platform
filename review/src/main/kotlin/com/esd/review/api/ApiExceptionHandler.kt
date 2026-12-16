@@ -1,6 +1,8 @@
 package com.esd.review.api
 
+import com.esd.review.domain.InvalidPageException
 import com.esd.review.domain.InvalidReviewRequestException
+import com.esd.review.domain.ReviewNotFoundException
 import org.slf4j.LoggerFactory
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatusCode
@@ -23,6 +25,12 @@ class ApiExceptionHandler(
 
     @ExceptionHandler(InvalidReviewRequestException::class)
     fun invalidReviewRequest(e: InvalidReviewRequestException): ResponseEntity<Any> = respond(ErrorCode.INVALID_REVIEW_REQUEST)
+
+    @ExceptionHandler(ReviewNotFoundException::class)
+    fun reviewNotFound(e: ReviewNotFoundException): ResponseEntity<Any> = respond(ErrorCode.REVIEW_NOT_FOUND)
+
+    @ExceptionHandler(InvalidPageException::class)
+    fun invalidPage(e: InvalidPageException): ResponseEntity<Any> = respond(ErrorCode.INVALID_PAGE)
 
     // 위에서 잡지 않은 모든 예외. 원인은 로그에만 남기고, 응답과는 traceId로 잇는다.
     @ExceptionHandler(Exception::class)

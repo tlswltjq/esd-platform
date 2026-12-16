@@ -30,7 +30,6 @@ class SecurityProblemHandler(
     private fun write(response: HttpServletResponse, errorCode: ErrorCode) {
         response.status = errorCode.status.value()
         response.contentType = MediaType.APPLICATION_PROBLEM_JSON_VALUE
-        response.characterEncoding = Charsets.UTF_8.name()
         jsonMapper.writeValue(response.outputStream, problems.body(errorCode))
     }
 }

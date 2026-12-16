@@ -15,7 +15,7 @@ class InternalTokenVerifierTest {
     @Test
     @DisplayName("studio가 자기 키로 서명한 토큰에서 서비스 이름을 꺼낸다")
     fun acceptsServiceToken() {
-        assertEquals(ServiceCaller("studio"), verifier.verifyService(InternalTokens.sign()))
+        assertEquals(ServiceCaller("studio"), verifier.verify(InternalTokens.sign()))
     }
 
     @Test
@@ -23,7 +23,7 @@ class InternalTokenVerifierTest {
     fun acceptsEitherKeyOfIssuer() {
         val token = InternalTokens.sign(kid = InternalTokens.STUDIO_KID_2, key = InternalTokens.STUDIO_KEY_2)
 
-        assertEquals(ServiceCaller("studio"), verifier.verifyService(token))
+        assertEquals(ServiceCaller("studio"), verifier.verify(token))
     }
 
     @Test
@@ -31,7 +31,7 @@ class InternalTokenVerifierTest {
     fun identifiesOtherService() {
         val token = InternalTokens.sign(issuer = "catalog", kid = InternalTokens.CATALOG_KID, key = InternalTokens.CATALOG_KEY)
 
-        assertEquals(ServiceCaller("catalog"), verifier.verifyService(token))
+        assertEquals(ServiceCaller("catalog"), verifier.verify(token))
     }
 
     @Test
@@ -46,28 +46,39 @@ class InternalTokenVerifierTest {
             "발급자 없음" to InternalTokens.sign(issuer = null),
         )
         tokens.forEach { (case, token) ->
-            assertThrows(UnauthenticatedException::class.java, { verifier.verifyService(token) }, case)
+            assertThrows(UnauthenticatedException::class.java, { verifier.verify(token) }, case)
         }
     }
 
     @Test
-    @DisplayName("게이트웨이의 토큰은 서비스용으로 받지 않는다")
-    fun rejectsGatewayToken() {
-        val token = InternalTokens.sign(
-            issuer = "gateway",
-            kid = InternalTokens.GATEWAY_KID,
-            key = InternalTokens.GATEWAY_KEY,
-            subject = "usr_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-        )
+    @DisplayName("게이트웨이가 넘긴 토큰에서 계정 id와 계정 타입을 꺼낸다")
+    fun acceptsGatewayToken() {
+        val caller = verifier.verify(InternalTokens.signAccount())
 
-        assertThrows(UnauthenticatedException::class.java) { verifier.verifyService(token) }
+        assertEquals(AccountCaller("usr_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "REVIEWER"), caller)
+        assertEquals("REVIEWER", caller.role)
+    }
+
+    @Test
+    @DisplayName("게이트웨이의 토큰에 계정 id나 계정 타입이 없거나 틀리면 거절한다")
+    fun rejectsGatewayTokenWithoutAccount() {
+        val tokens = mapOf(
+            "계정 id 없음" to InternalTokens.signAccount(subject = null),
+            "계정 id 모양" to InternalTokens.signAccount(subject = "someone"),
+            "계정 타입 없음" to InternalTokens.signAccount(accountType = null),
+            "빈 계정 타입" to InternalTokens.signAccount(accountType = ""),
+            "서비스의 역할 이름을 계정 타입으로 적음" to InternalTokens.signAccount(accountType = "SERVICE_STUDIO"),
+        )
+        tokens.forEach { (case, token) ->
+            assertThrows(UnauthenticatedException::class.java, { verifier.verify(token) }, case)
+        }
     }
 
     @Test
     @DisplayName("토큰이 없거나 JWT가 아니면 거절한다")
     fun rejectsMissingOrMalformed() {
         listOf(null, "", "1", "not-a-jwt", "a.b.c").forEach { token ->
-            assertThrows(UnauthenticatedException::class.java, { verifier.verifyService(token) }, "토큰: $token")
+            assertThrows(UnauthenticatedException::class.java, { verifier.verify(token) }, "토큰: $token")
         }
     }
 
@@ -86,7 +97,7 @@ class InternalTokenVerifierTest {
             "HS384로 서명" to InternalTokens.sign(key = InternalTokens.UNKNOWN_KEY, algorithm = JWSAlgorithm.HS384),
         )
         tokens.forEach { (case, token) ->
-            assertThrows(UnauthenticatedException::class.java, { verifier.verifyService(token) }, case)
+            assertThrows(UnauthenticatedException::class.java, { verifier.verify(token) }, case)
         }
     }
 

@@ -8,6 +8,9 @@ data class Review(
     // studio의 프로젝트 id와 그 요청 시점의 버전. review는 프로젝트를 갖지 않고 값으로만 안다.
     val projectId: String,
     val contentVersion: Long,
+    // 목록에서 무엇인지 알아보는 값. 요청 시점의 것이다.
+    val productCode: String,
+    val title: String,
     val status: ReviewStatus,
     // studio가 요청을 저장한 시각.
     val requestedAt: Instant,
@@ -28,3 +31,29 @@ data class ReceivedReview(
 
 // 심사 요청의 id 모양이나 값이 맞지 않는다. 입력값은 담지 않는다.
 class InvalidReviewRequestException : RuntimeException("INVALID_REVIEW_REQUEST")
+
+// 스냅샷까지 읽은 심사 하나. 심사자가 판정할 때 보는 내용이다.
+data class ReviewDetail(
+    val review: Review,
+    val snapshot: ReviewSnapshot,
+)
+
+// 목록의 한 쪽. total은 조건에 맞는 전체 수다.
+data class ReviewPage(
+    val items: List<Review>,
+    val page: Int,
+    val size: Int,
+    val total: Long,
+)
+
+// 검증을 거친 목록 조회 조건(PageValidator).
+data class PageQuery(
+    val page: Int,
+    val size: Int,
+)
+
+// 그 id의 심사가 없다. id의 모양이 틀린 경우도 같다.
+class ReviewNotFoundException : RuntimeException("REVIEW_NOT_FOUND")
+
+// page나 size가 범위를 벗어났다.
+class InvalidPageException : RuntimeException("INVALID_PAGE")
