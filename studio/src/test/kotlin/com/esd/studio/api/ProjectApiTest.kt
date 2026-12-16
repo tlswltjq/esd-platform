@@ -82,6 +82,27 @@ class ProjectApiTest(
     }
 
     @Test
+    @DisplayName("규칙에 적지 않은 경로는 아무도 쓰지 못한다. 토큰이 없으면 401, 창작자라도 403이다")
+    fun deniesPathsWithoutRule() {
+        assertProblem(studio.get("/nope", token = null), 401, "STUDIO-001")
+        assertProblem(studio.get("/nope"), 403, "STUDIO-002")
+        assertProblem(studio.post("/internal/review-results", "{}"), 403, "STUDIO-002")
+    }
+
+    @Test
+    @DisplayName("Security가 거절한 응답은 세션 쿠키나 로그인 안내를 싣지 않고, health는 틀린 토큰을 받지 않는다")
+    fun securityRejectionsAreStateless() {
+        val response = studio.get("/projects", token = null)
+
+        assertProblem(response, 401, "STUDIO-001")
+        assertTrue(response.body().contains("\"traceId\":\""), response.body())
+        assertTrue(response.headers().firstValue("Set-Cookie").isEmpty)
+        assertTrue(response.headers().firstValue("WWW-Authenticate").isEmpty)
+        assertEquals(200, studio.get("/actuator/health", token = null).statusCode())
+        assertProblem(studio.get("/actuator/health", token = "not-a-jwt"), 401, "STUDIO-001")
+    }
+
+    @Test
     @DisplayName("상품 코드나 제목이 규칙에 맞지 않으면 400이다")
     fun rejectsInvalidInput() {
         assertProblem(studio.post("/projects", """{"productCode":"bad code","title":"제목"}"""), 400, "STUDIO-005")

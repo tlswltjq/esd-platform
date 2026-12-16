@@ -281,14 +281,15 @@ curl -i localhost:8080/projects -H 'Authorization: Bearer <accessToken>' -H 'Con
 | 경로마다 어떤 역할이 쓸 수 있는지 적는다 | `api/SecurityConfiguration` 한곳 |
 | 거절한 요청에 `401`, `403`으로 답한다. 모양은 다른 오류와 같다 | `api/SecurityProblemHandler` |
 
-- 역할의 이름은 서비스가 부를 때 `SERVICE_` + 서비스 이름(예: `SERVICE_STUDIO`)이다.
+- 역할의 이름은 게이트웨이가 넘긴 사용자의 요청이면 계정 타입(예: `CREATOR`), 서비스가 부를 때는 `SERVICE_` + 서비스 이름(예: `SERVICE_STUDIO`)이다.
+- 컨트롤러가 요청한 계정을 알아야 하면 `@AuthenticationPrincipal`로 받는다(예: `studio`가 소유자를 확인할 때의 계정 id).
 - 규칙에 적지 않은 경로는 아무도 쓰지 못한다. 경로를 더하고 규칙을 빠뜨리면 열리는 것이 아니라 막힌다. 그래서 없는 경로도 `404`가 아니라 `401`이나 `403`으로 답한다.
 - 토큰이 없으면 아무도 아닌 채로 경로 규칙에 넘기고, 토큰이 틀렸으면 열린 경로라도 `401`이다.
 - 세션, CSRF, 로그인 화면, 기본 사용자는 끈다. 요청마다 토큰으로 확인한다.
 - 토큰의 형식과 확인 규칙은 "내부 토큰" 절 그대로다. Security는 확인한 결과를 어디에 두고 어떻게 쓰는지를 맡는다.
-- 지금은 `review`만 이렇게 한다. `studio`([#341][issue-341])와 `auth`([#342][issue-342])는 아직 컨트롤러 파라미터를 채우는 방식(`HandlerMethodArgumentResolver`)이다.
+- `review`와 `studio`가 이렇게 한다. `auth`([#342][issue-342])는 아직 컨트롤러 파라미터를 채우는 방식(`HandlerMethodArgumentResolver`)이다.
 
-(근거: [#340][issue-340])
+(근거: [#340][issue-340], [#341][issue-341])
 
 ### 오류 응답
 
