@@ -11,13 +11,14 @@ import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RestController
 
 // Presentation 레이어. 다른 서비스가 부르는 경로(/internal/)다. 게이트웨이는 이 경로를 밖으로 넘기지 않는다.
+// 누가 부를 수 있는지는 여기에 적지 않는다. SecurityConfiguration에 경로별로 모여 있다.
 @RestController
 class InternalReviewRequestController(
     private val receiveReviewRequest: ReceiveReviewRequest,
 ) {
     // studio가 심사 요청을 넘긴다. 새로 저장했으면 201, 이미 받은 요청이면 200이다. 두 경우 모두 저장된 값을 답한다.
     @PostMapping("/internal/review-requests")
-    fun receive(studio: AuthenticatedStudio, @RequestBody request: ReceiveReviewRequestBody): ResponseEntity<ReceivedReviewResponse> {
+    fun receive(@RequestBody request: ReceiveReviewRequestBody): ResponseEntity<ReceivedReviewResponse> {
         val received = receiveReviewRequest.execute(request.reviewRequestId, request.requestedAt, request.snapshot)
         val status = if (received.created) HttpStatus.CREATED else HttpStatus.OK
         return ResponseEntity.status(status).body(ReceivedReviewResponse.from(received.review))

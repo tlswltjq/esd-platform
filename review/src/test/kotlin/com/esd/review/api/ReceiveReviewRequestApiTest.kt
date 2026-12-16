@@ -158,15 +158,43 @@ class ReceiveReviewRequestApiTest(
     }
 
     @Test
-    @DisplayName("없는 경로도 같은 모양의 오류로 답한다")
-    fun answersProblemForUnknownPath() {
-        val request = HttpRequest.newBuilder(URI("http://localhost:$port/internal/nope")).GET().build()
+    @DisplayName("규칙에 적지 않은 경로는 아무도 쓰지 못한다. 토큰이 없으면 401, studio라도 403이다")
+    fun deniesPathsWithoutRule() {
+        val anonymous = get("/internal/nope", token = null)
+        val studio = get("/internal/nope", token = InternalTokens.sign())
 
-        val response = client.send(request, HttpResponse.BodyHandlers.ofString())
+        assertEquals(401, anonymous.statusCode())
+        assertTrue(anonymous.body().contains("\"code\":\"REVIEW-001\""), anonymous.body())
+        assertEquals(403, studio.statusCode())
+        assertTrue(studio.body().contains("\"code\":\"REVIEW-002\""), studio.body())
+    }
 
-        assertEquals(404, response.statusCode())
+    @Test
+    @DisplayName("Security가 거절한 응답도 다른 오류와 같은 모양이고, 세션 쿠키나 로그인 안내를 싣지 않는다")
+    fun answersProblemWhenSecurityRejects() {
+        val response = post(body(newId("rvw")), token = null)
+
+        assertEquals(401, response.statusCode())
         assertTrue(response.headers().firstValue("Content-Type").orElse("").startsWith("application/problem+json"))
-        assertTrue(response.body().contains("\"code\":\"REVIEW-900\""), response.body())
+        assertTrue(response.body().contains("\"type\":\"about:blank\""), response.body())
+        assertTrue(response.body().contains("\"traceId\":\""), response.body())
+        assertFalse(response.headers().firstValue("Set-Cookie").isPresent)
+        assertFalse(response.headers().firstValue("WWW-Authenticate").isPresent)
+    }
+
+    @Test
+    @DisplayName("health는 토큰 없이 답하지만, 틀린 토큰을 들고 오면 401이다")
+    fun healthIsOpenButRejectsBadToken() {
+        assertEquals(200, get("/actuator/health", token = null).statusCode())
+        assertEquals(401, get("/actuator/health", token = "not-a-jwt").statusCode())
+    }
+
+    private fun get(path: String, token: String?): HttpResponse<String> {
+        val builder = HttpRequest.newBuilder(URI("http://localhost:$port$path")).GET()
+        if (token != null) {
+            builder.header("X-Internal-Token", token)
+        }
+        return client.send(builder.build(), HttpResponse.BodyHandlers.ofString())
     }
 
     private fun post(body: String, token: String? = InternalTokens.sign()): HttpResponse<String> {

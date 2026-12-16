@@ -36,6 +36,8 @@ dependencies {
 
     // HTTP 서버(Spring MVC + 내장 Tomcat)
     implementation("org.springframework.boot:spring-boot-starter-webmvc")
+    // 인증(누가 불렀는가)과 권한(이 경로를 써도 되는가). 내부 토큰을 확인하는 필터를 여기에 건다.
+    implementation("org.springframework.boot:spring-boot-starter-security")
     // 기동 여부를 확인할 /actuator/health
     implementation("org.springframework.boot:spring-boot-starter-actuator")
     // Spring이 Kotlin 클래스의 생성자·null 가능성을 읽는 데 필요하다.
