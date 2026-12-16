@@ -86,12 +86,7 @@ class ReceiveReviewRequestApiTest(
             "토큰 없음" to null,
             "gateway의 키로 studio라고 적음" to
                 InternalTokens.sign(issuer = "studio", kid = InternalTokens.GATEWAY_KID, key = InternalTokens.GATEWAY_KEY),
-            "게이트웨이가 넘긴 사용자의 토큰" to InternalTokens.sign(
-                issuer = "gateway",
-                kid = InternalTokens.GATEWAY_KID,
-                key = InternalTokens.GATEWAY_KEY,
-                subject = "usr_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-            ),
+            "계정 타입이 없는 게이트웨이의 토큰" to InternalTokens.signAccount(accountType = null),
             "다른 서비스에게 간 토큰" to InternalTokens.sign(audience = listOf("studio")),
         )
         tokens.forEach { (case, token) ->
@@ -106,16 +101,22 @@ class ReceiveReviewRequestApiTest(
     }
 
     @Test
-    @DisplayName("studio가 아닌 서비스가 부르면 403 REVIEW-002다")
-    fun rejectsOtherService() {
-        val id = newId("rvw")
-        val token = InternalTokens.sign(issuer = "catalog", kid = InternalTokens.CATALOG_KID, key = InternalTokens.CATALOG_KEY)
+    @DisplayName("studio가 아닌 서비스나 사용자가 부르면 403 REVIEW-002다")
+    fun rejectsOtherCallers() {
+        val tokens = mapOf(
+            "다른 서비스" to InternalTokens.sign(issuer = "catalog", kid = InternalTokens.CATALOG_KID, key = InternalTokens.CATALOG_KEY),
+            "게이트웨이가 넘긴 심사자" to InternalTokens.signAccount(accountType = "REVIEWER"),
+            "게이트웨이가 넘긴 창작자" to InternalTokens.signAccount(accountType = "CREATOR"),
+        )
+        tokens.forEach { (case, token) ->
+            val id = newId("rvw")
 
-        val response = post(body(id), token)
+            val response = post(body(id), token)
 
-        assertEquals(403, response.statusCode(), response.body())
-        assertTrue(response.body().contains("\"code\":\"REVIEW-002\""), response.body())
-        assertFalse(reviewRepository.existsById(id))
+            assertEquals(403, response.statusCode(), case)
+            assertTrue(response.body().contains("\"code\":\"REVIEW-002\""), response.body())
+            assertFalse(reviewRepository.existsById(id), case)
+        }
     }
 
     @Test
@@ -175,7 +176,7 @@ class ReceiveReviewRequestApiTest(
         val response = post(body(newId("rvw")), token = null)
 
         assertEquals(401, response.statusCode())
-        assertTrue(response.headers().firstValue("Content-Type").orElse("").startsWith("application/problem+json"))
+        assertEquals("application/problem+json", response.headers().firstValue("Content-Type").orElse(""))
         assertTrue(response.body().contains("\"type\":\"about:blank\""), response.body())
         assertTrue(response.body().contains("\"traceId\":\""), response.body())
         assertFalse(response.headers().firstValue("Set-Cookie").isPresent)

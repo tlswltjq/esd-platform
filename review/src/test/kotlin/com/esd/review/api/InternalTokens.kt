@@ -36,6 +36,7 @@ object InternalTokens {
         key: String = STUDIO_KEY_1,
         algorithm: JWSAlgorithm = JWSAlgorithm.HS256,
         subject: String? = null,
+        accountType: String? = null,
     ): String {
         val claims = JWTClaimsSet.Builder()
             .subject(subject)
@@ -43,9 +44,16 @@ object InternalTokens {
             .audience(audience)
             .issueTime(Date())
             .expirationTime(expiresAt?.let { Date.from(it) })
+            .claim("account_type", accountType)
             .build()
         val jwt = SignedJWT(JWSHeader.Builder(algorithm).keyID(kid).build(), claims)
         jwt.sign(MACSigner(Base64.getDecoder().decode(key)))
         return jwt.serialize()
     }
+
+    // 게이트웨이가 사용자의 요청을 넘길 때의 토큰.
+    fun signAccount(
+        accountType: String? = "REVIEWER",
+        subject: String? = "usr_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    ): String = sign(issuer = "gateway", kid = GATEWAY_KID, key = GATEWAY_KEY, subject = subject, accountType = accountType)
 }

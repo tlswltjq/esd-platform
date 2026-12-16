@@ -16,7 +16,9 @@ import org.springframework.stereotype.Component
 //   iss    부른 쪽의 이름. 키마다 주인(발급자)이 정해져 있고, 키의 주인과 iss가 같아야 한다
 //   aud    "review". 다른 서비스에게 간 토큰을 여기서 다시 쓰지 못하게 한다
 //   exp    발급 뒤 60초
-// 지금은 서비스가 부른 토큰만 받는다. 게이트웨이가 넘긴 사용자의 토큰은 심사자용 API와 함께 더한다.
+// 부르는 쪽은 둘이다.
+//   gateway      사용자의 요청을 넘긴다. sub(계정 id)와 account_type(계정 타입)이 있어야 한다.
+//   다른 서비스  자기 일로 부른다. sub가 없다.
 // 이 코드는 서비스마다 다시 쓴다. 서비스 사이에 코드를 공유하지 않는다.
 @Component
 @EnableConfigurationProperties(InternalTokenProperties::class)
@@ -49,14 +51,23 @@ class InternalTokenVerifier(
         check(keys.isNotEmpty()) { "내부 토큰 키가 없습니다. 환경 변수 INTERNAL_TOKEN_KEYS를 설정하세요." }
     }
 
-    // 다른 서비스가 부른 토큰을 확인하고 그 서비스의 이름을 돌려준다. 실패하면 UnauthenticatedException을 던진다.
-    // 게이트웨이의 토큰은 받지 않는다. 사용자의 요청으로 서비스용 경로(/internal/)를 부를 수 없다.
-    fun verifyService(token: String?): ServiceCaller {
+    // 토큰을 확인하고 누가 불렀는지 돌려준다. 실패하면 UnauthenticatedException을 던진다.
+    // 여기서는 "누구인가"만 정한다. 그 경로를 써도 되는지는 SecurityConfiguration의 규칙이 본다.
+    fun verify(token: String?): InternalCaller {
         val claims = verifiedClaims(token)
-        if (claims.issuer == GATEWAY) {
-            throw UnauthenticatedException("서비스가 부른 토큰이 아니다")
+        if (claims.issuer != GATEWAY) {
+            return ServiceCaller(claims.issuer)
         }
-        return ServiceCaller(claims.issuer)
+        // 게이트웨이가 넘긴 사용자의 요청이다.
+        val accountId = claims.subject?.takeIf { ACCOUNT_ID.matches(it) }
+            ?: throw UnauthenticatedException("계정 id가 없거나 모양이 틀리다")
+        val accountType = (claims.getClaim(ACCOUNT_TYPE_CLAIM) as? String)?.takeIf { it.isNotEmpty() }
+            ?: throw UnauthenticatedException("계정 타입이 없다")
+        // 계정 타입이 서비스의 역할 이름과 겹치면 사용자가 서비스 행세를 하게 된다.
+        if (accountType.startsWith(ServiceCaller.ROLE_PREFIX)) {
+            throw UnauthenticatedException("계정 타입이 서비스의 역할 이름이다")
+        }
+        return AccountCaller(accountId, accountType)
     }
 
     // 서명, 키의 주인, 대상, 만료를 확인한 내용을 돌려준다.
@@ -104,6 +115,9 @@ class InternalTokenVerifier(
         const val HEADER = "X-Internal-Token"
         const val GATEWAY = "gateway"
         const val AUDIENCE = "review"
+        const val ACCOUNT_TYPE_CLAIM = "account_type"
+
+        private val ACCOUNT_ID = Regex("^usr_[0-9a-f]{32}$")
 
         // HS256은 256비트 이상의 키를 쓴다.
         private const val MIN_KEY_BYTES = 32
@@ -113,15 +127,32 @@ class InternalTokenVerifier(
     }
 }
 
-// 내부 토큰에서 읽은, 이 요청을 보낸 서비스.
+// 내부 토큰에서 읽은, 이 요청을 부른 쪽. Security의 principal로 쓴다.
+sealed interface InternalCaller {
+    // Security에서 이 호출자를 가리키는 역할 이름. 경로 규칙은 hasRole(...)로 이 값을 본다.
+    val role: String
+}
+
+// 게이트웨이가 넘긴 요청을 보낸 계정.
+data class AccountCaller(
+    val accountId: String,
+    // auth가 정한 계정 타입의 이름(MEMBER, CREATOR, REVIEWER). 그대로 역할로 쓴다.
+    val accountType: String,
+) : InternalCaller {
+    override val role: String get() = accountType
+}
+
+// 자기 일로 부른 다른 서비스.
 data class ServiceCaller(
     val name: String,
-) {
-    // Security에서 이 서비스를 가리키는 역할 이름. 설정에서는 hasRole(ServiceCaller.role("studio"))처럼 쓴다.
-    // 앞에 SERVICE_를 붙여, 나중에 더할 사용자의 역할(계정 타입)과 이름이 겹치지 않게 한다.
-    val role: String get() = role(name)
+) : InternalCaller {
+    // 설정에서는 hasRole(ServiceCaller.role("studio"))처럼 쓴다.
+    // 앞에 SERVICE_를 붙여 사용자의 역할(계정 타입)과 이름이 겹치지 않게 한다.
+    override val role: String get() = role(name)
 
     companion object {
-        fun role(serviceName: String): String = "SERVICE_" + serviceName.uppercase()
+        const val ROLE_PREFIX = "SERVICE_"
+
+        fun role(serviceName: String): String = ROLE_PREFIX + serviceName.uppercase()
     }
 }

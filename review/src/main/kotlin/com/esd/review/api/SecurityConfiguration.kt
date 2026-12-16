@@ -40,6 +40,8 @@ class SecurityConfiguration {
                 it.requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
                 // 심사 요청은 studio만 넘길 수 있다. 키를 가진 다른 서비스가 생겨도 이 경로는 쓰지 못한다.
                 it.requestMatchers(HttpMethod.POST, "/internal/review-requests").hasRole(ServiceCaller.role("studio"))
+                // 심사는 심사자 계정만 본다. 창작자나 일반 회원, 다른 서비스는 403이다.
+                it.requestMatchers(HttpMethod.GET, "/reviews", "/reviews/*").hasRole(REVIEWER)
                 // 여기에 적지 않은 경로는 아무도 쓰지 못한다. 경로를 더하고 규칙을 빠뜨리면 열리는 것이 아니라 막힌다.
                 it.anyRequest().denyAll()
             }
@@ -48,5 +50,10 @@ class SecurityConfiguration {
                 it.accessDeniedHandler(securityProblemHandler)
             }
         return http.build()
+    }
+
+    companion object {
+        // auth가 정한 계정 타입의 이름.
+        private const val REVIEWER = "REVIEWER"
     }
 }

@@ -15,6 +15,8 @@ enum class ErrorCode(
     // 누구인지는 확인됐지만 이 경로를 쓸 수 있는 쪽이 아니다.
     FORBIDDEN("REVIEW-002", HttpStatus.FORBIDDEN, "이 경로를 쓸 권한이 없습니다."),
     INVALID_REVIEW_REQUEST("REVIEW-003", HttpStatus.BAD_REQUEST, "심사 요청의 id 모양이나 값이 올바르지 않습니다."),
+    REVIEW_NOT_FOUND("REVIEW-004", HttpStatus.NOT_FOUND, "심사를 찾을 수 없습니다."),
+    INVALID_PAGE("REVIEW-005", HttpStatus.BAD_REQUEST, "page는 0~10000, size는 1~100이어야 합니다."),
 
     // Spring이 컨트롤러에 닿기 전에 거절한 요청(깨진 JSON, 빠진 필드, 없는 경로, 지원하지 않는 메서드 등). 상태 코드는 Spring이 정한 것을 쓴다.
     REQUEST_REJECTED("REVIEW-900", HttpStatus.BAD_REQUEST, "요청을 처리할 수 없습니다. 주소, 메서드, 본문 형식을 확인해 주세요."),
