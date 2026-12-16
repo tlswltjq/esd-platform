@@ -76,3 +76,6 @@ class ReviewAlreadyDecidedException : RuntimeException("REVIEW_ALREADY_DECIDED")
 
 // 반려 사유가 비었거나 너무 길다. 입력값은 담지 않는다.
 class InvalidRejectionReasonException : RuntimeException("INVALID_REJECTION_REASON")
+
+// 판정을 studio에 전하지 못했다. 판정은 저장하지 않는다.
+class StudioUnavailableException(cause: Throwable) : RuntimeException("STUDIO_UNAVAILABLE", cause)

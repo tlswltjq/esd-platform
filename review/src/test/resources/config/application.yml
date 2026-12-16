@@ -3,3 +3,11 @@ internal-token:
   # 테스트용 키. 비밀 값은 base64로 적은 32바이트다. 운영 키가 아니다.
   # studio의 키 둘(키를 바꾸는 동안), 다른 서비스의 키 하나, 발급자를 적지 않은 gateway의 키 하나.
   keys: "studio:studio-key-1:dGVzdC1rZXktMS10ZXN0LWtleS0xLXRlc3Qta2V5LTE=,studio:studio-key-2:dGVzdC1rZXktMi10ZXN0LWtleS0yLXRlc3Qta2V5LTI=,catalog:catalog-key-1:Y2F0YWxvZy1rZXktY2F0YWxvZy1rZXktY2F0YWxvZy0=,gateway-key-1:Z2F0ZXdheS1rZXktZ2F0ZXdheS1rZXktZ2F0ZXdheS0="
+
+studio:
+  # 기본값은 아무도 듣지 않는 주소다. 판정을 보내는 테스트만 가짜 서버의 주소로 바꾼다(FakeStudio).
+  url: http://127.0.0.1:1
+  internal-token:
+    # 테스트용 키. 운영 키가 아니다.
+    kid: review-test-key
+    key: cmV2aWV3LXRvLXN0dWRpby10ZXN0LWtleS0zMmJ5dGU=

@@ -5,6 +5,7 @@ import com.esd.review.domain.InvalidRejectionReasonException
 import com.esd.review.domain.InvalidReviewRequestException
 import com.esd.review.domain.ReviewAlreadyDecidedException
 import com.esd.review.domain.ReviewNotFoundException
+import com.esd.review.domain.StudioUnavailableException
 import org.slf4j.LoggerFactory
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatusCode
@@ -39,6 +40,10 @@ class ApiExceptionHandler(
 
     @ExceptionHandler(InvalidRejectionReasonException::class)
     fun invalidRejectionReason(e: InvalidRejectionReasonException): ResponseEntity<Any> = respond(ErrorCode.INVALID_REJECTION_REASON)
+
+    // 원인은 StudioClient가 로그에 남겼다.
+    @ExceptionHandler(StudioUnavailableException::class)
+    fun studioUnavailable(e: StudioUnavailableException): ResponseEntity<Any> = respond(ErrorCode.STUDIO_UNAVAILABLE)
 
     // 위에서 잡지 않은 모든 예외. 원인은 로그에만 남기고, 응답과는 traceId로 잇는다.
     @ExceptionHandler(Exception::class)

@@ -2,16 +2,23 @@ package com.esd.review.api
 
 import com.esd.review.PostgresTestConfiguration
 import com.esd.review.storage.ReviewRepository
+import com.nimbusds.jose.JWSAlgorithm
+import com.nimbusds.jose.crypto.MACVerifier
+import com.nimbusds.jwt.SignedJWT
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
+import java.time.Duration
+import java.time.Instant
+import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.ConcurrentLinkedQueue
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
@@ -22,8 +29,9 @@ import org.springframework.context.annotation.Import
 import tools.jackson.databind.json.JsonMapper
 
 // 실제 포트에 서버를 띄우고, 게이트웨이 대신 테스트가 서명한 내부 토큰으로 심사자의 판정을 보낸다.
+// 판정을 알릴 studio 자리에는 가짜 서버(FakeStudio)를 세운다.
 @Tag("db")
-@Import(PostgresTestConfiguration::class)
+@Import(PostgresTestConfiguration::class, FakeStudioConfiguration::class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class ReviewDecisionApiTest(
     @param:LocalServerPort private val port: Int,
@@ -31,6 +39,108 @@ class ReviewDecisionApiTest(
 ) {
     private val client: HttpClient = HttpClient.newHttpClient()
     private val jsonMapper = JsonMapper.builder().build()
+
+    @BeforeEach
+    fun resetFakeStudio() {
+        FakeStudio.reset()
+    }
+
+    @Test
+    @DisplayName("승인하면 studio에 결과를 한 번 알린다. 본문은 심사 id, 상태, 판정 시각이고 사유는 null이다")
+    fun sendsApprovalToStudio() {
+        val id = receive()
+
+        val response = approve(id)
+
+        assertEquals(200, response.statusCode(), response.body())
+        val sent = FakeStudio.receivedFor(id).single()
+        assertEquals("POST", sent.method)
+        assertEquals("/internal/review-results", sent.path)
+        assertTrue(sent.contentType.orEmpty().startsWith("application/json"), sent.contentType)
+        val body = jsonMapper.readTree(sent.body)
+        assertEquals(id, body["reviewRequestId"].asString())
+        assertEquals("APPROVED", body["status"].asString())
+        assertTrue(body["rejectionReason"].isNull, sent.body)
+        // 저장한 판정 시각과 같은 값을 보낸다.
+        assertEquals(reviewRepository.findById(id).orElseThrow().decidedAt, Instant.parse(body["decidedAt"].asString()))
+    }
+
+    @Test
+    @DisplayName("반려하면 사유와 함께 알린다")
+    fun sendsRejectionToStudio() {
+        val id = receive()
+
+        reject(id, "썸네일이 본문과 맞지 않습니다.")
+
+        val body = jsonMapper.readTree(FakeStudio.receivedFor(id).single().body)
+        assertEquals("REJECTED", body["status"].asString())
+        assertEquals("썸네일이 본문과 맞지 않습니다.", body["rejectionReason"].asString())
+    }
+
+    @Test
+    @DisplayName("studio를 부를 때 iss=review, aud=studio이고 sub가 없는 60초짜리 서비스 토큰을 싣는다")
+    fun signsServiceToken() {
+        val id = receive()
+
+        approve(id)
+
+        val jwt = SignedJWT.parse(FakeStudio.receivedFor(id).single().token)
+        assertEquals(JWSAlgorithm.HS256, jwt.header.algorithm)
+        assertEquals("review-test-key", jwt.header.keyID)
+        assertTrue(jwt.verify(MACVerifier(Base64.getDecoder().decode("cmV2aWV3LXRvLXN0dWRpby10ZXN0LWtleS0zMmJ5dGU="))))
+        val claims = jwt.jwtClaimsSet
+        assertEquals("review", claims.issuer)
+        assertEquals(listOf("studio"), claims.audience)
+        assertNull(claims.subject)
+        assertNull(claims.getClaim("account_type"))
+        assertEquals(Duration.ofSeconds(60), Duration.between(claims.issueTime.toInstant(), claims.expirationTime.toInstant()))
+    }
+
+    @Test
+    @DisplayName("studio가 받지 않으면 502 REVIEW-008이고 판정은 남지 않는다. 다시 판정하면 된다")
+    fun failsWhenStudioRejects() {
+        listOf(500, 503, 401, 403, 404, 409, 400).forEach { status ->
+            val id = receive()
+            FakeStudio.status = status
+
+            val response = approve(id)
+
+            assertEquals(502, response.statusCode(), "studio $status: ${response.body()}")
+            assertEquals("application/problem+json", response.headers().firstValue("Content-Type").orElse(""))
+            assertTrue(response.body().contains("\"code\":\"REVIEW-008\""), response.body())
+            val stored = reviewRepository.findById(id).orElseThrow()
+            assertEquals("REQUESTED", stored.status)
+            assertNull(stored.decidedBy)
+
+            // 대기 목록에 그대로 있고, studio가 돌아오면 다른 판정도 할 수 있다.
+            FakeStudio.status = 200
+            assertEquals(200, reject(id, "사유").statusCode())
+            assertEquals("REJECTED", reviewRepository.findById(id).orElseThrow().status)
+        }
+    }
+
+    @Test
+    @DisplayName("같은 판정을 다시 보내거나 다른 판정이 거절될 때는 studio에 다시 알리지 않는다")
+    fun doesNotSendAgain() {
+        val id = receive()
+        approve(id)
+
+        assertEquals(200, approve(id, REVIEWER_B).statusCode())
+        assertEquals(409, reject(id, "뒤늦은 반려").statusCode())
+
+        assertEquals(1, FakeStudio.receivedFor(id).size)
+    }
+
+    @Test
+    @DisplayName("사유가 틀렸거나 없는 심사면 studio를 부르지 않는다")
+    fun doesNotSendWhenRejectedEarly() {
+        val id = receive()
+
+        post("/reviews/$id/rejection", """{"reason":""}""")
+        approve(newId("rvw"))
+
+        assertTrue(FakeStudio.received.isEmpty(), FakeStudio.received.map { it.body }.toString())
+    }
 
     @Test
     @DisplayName("심사자가 승인하면 APPROVED가 되고, 누가 언제 했는지 남는다. 사유는 없다")
@@ -184,6 +294,9 @@ class ReviewDecisionApiTest(
                 assertEquals(if (decision == stored.status) 200 else 409, status, "$decision ${stored.status} $statuses")
             }
             assertEquals(stored.status == "REJECTED", stored.rejectionReason != null)
+            // studio에는 남은 판정 하나만 간다.
+            val sent = FakeStudio.receivedFor(id).single()
+            assertEquals(stored.status, jsonMapper.readTree(sent.body)["status"].asString())
         }
     }
 
