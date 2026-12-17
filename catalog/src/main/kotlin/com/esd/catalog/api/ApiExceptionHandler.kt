@@ -1,7 +1,9 @@
 package com.esd.catalog.api
 
+import com.esd.catalog.domain.InvalidPageException
 import com.esd.catalog.domain.InvalidReleaseException
 import com.esd.catalog.domain.ProductCodeTakenException
+import com.esd.catalog.domain.ProductNotFoundException
 import org.slf4j.LoggerFactory
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatusCode
@@ -27,6 +29,12 @@ class ApiExceptionHandler(
 
     @ExceptionHandler(ProductCodeTakenException::class)
     fun productCodeTaken(e: ProductCodeTakenException): ResponseEntity<Any> = respond(ErrorCode.PRODUCT_CODE_TAKEN)
+
+    @ExceptionHandler(ProductNotFoundException::class)
+    fun productNotFound(e: ProductNotFoundException): ResponseEntity<Any> = respond(ErrorCode.PRODUCT_NOT_FOUND)
+
+    @ExceptionHandler(InvalidPageException::class)
+    fun invalidPage(e: InvalidPageException): ResponseEntity<Any> = respond(ErrorCode.INVALID_PAGE)
 
     // 위에서 잡지 않은 모든 예외. 원인은 로그에만 남기고, 응답과는 traceId로 잇는다.
     @ExceptionHandler(Exception::class)

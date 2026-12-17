@@ -227,12 +227,15 @@ curl -i localhost:8080/projects -H 'Authorization: Bearer <accessToken>' -H 'Con
 | 요청 | 호출자 | 성공 | 실패 |
 |---|---|---|---|
 | `POST /internal/releases` 출시 수신. `releaseRequestId`(`rel_`)와 `snapshot`(승인된 심사 요청의 스냅샷)을 받는다 | `studio` | 새로 저장하면 `201`, 이미 받은 요청이면 `200`. 둘 다 출시(`id`, `projectId`, `productCode`, `contentVersion`, `releasedAt`)를 답한다 | 토큰이 없거나 확인에 실패하면 `401`, `studio`가 아닌 서비스면 `403`, id 모양이나 값이 틀리면 `400`, 다른 프로젝트의 상품 코드면 `409` |
+| `GET /internal/products?page=0&size=20` 상품 목록. 최근 출시 순이고 스냅샷은 싣지 않는다 | 키가 등록된 서비스 | `200`과 `items`, `page`, `size`, `total` | `page`가 0~10000, `size`가 1~100을 벗어나면 `400` |
+| `GET /internal/products/{productCode}` 상품 하나. 지금 출시된 스냅샷을 포함한다 | 키가 등록된 서비스 | `200`과 상품 | 없는 상품 코드면 `404` |
 
 - 테이블은 둘이다. `product`는 상품 코드마다 한 행이고, `release`는 출시 요청마다 한 행인 이력이다.
 - 멱등 키는 출시 요청 id다. 같은 id를 다시 받으면 상품을 건드리지 않고 처음 결과를 답한다(`insert ... on conflict do nothing`).
 - 상품은 upsert 한 문장으로 반영한다. 상품 코드가 없으면 만들고, 같은 프로젝트의 더 높은 `contentVersion`이면 내용을 교체한다. 같거나 낮은 버전이면 이력만 남기고 상품은 그대로 둔다. `first_released_at`은 처음 값을 유지한다.
 - 다른 프로젝트가 출시한 상품 코드면 `409`(`CATALOG-004`)이고 이력도 롤백한다.
 - 스냅샷은 받은 그대로 JSON으로 저장한다. 내용의 규칙은 `studio`가 검증한 것을 믿고, 키로 쓰는 값의 모양만 본다.
+- 상품 조회는 `INTERNAL_TOKEN_KEYS`에 키가 등록된 서비스면 된다([#356][issue-356]). 지금 등록된 서비스는 `studio`뿐이고, `store`가 생기면 `store:`로 키를 추가한다. 목록은 projection으로 스냅샷 컬럼을 읽지 않는다.
 - 호출자는 서비스뿐이다. 내부 토큰의 principal은 `ServiceCaller` 하나이고, 경로 규칙은 `api/SecurityConfiguration.kt`에 있다.
 - 오류 코드의 목록은 `catalog`의 `api/ErrorCode.kt`에 있다.
 
@@ -390,6 +393,7 @@ curl -i localhost:8080/projects -H 'Authorization: Bearer <accessToken>' -H 'Con
 [issue-335]: https://github.com/tlswltjq/esd-platform/issues/335
 [issue-352]: https://github.com/tlswltjq/esd-platform/issues/352
 [issue-355]: https://github.com/tlswltjq/esd-platform/issues/355
+[issue-356]: https://github.com/tlswltjq/esd-platform/issues/356
 [issue-340]: https://github.com/tlswltjq/esd-platform/issues/340
 [issue-341]: https://github.com/tlswltjq/esd-platform/issues/341
 [issue-342]: https://github.com/tlswltjq/esd-platform/issues/342
