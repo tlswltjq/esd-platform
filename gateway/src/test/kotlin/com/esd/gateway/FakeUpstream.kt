@@ -10,7 +10,14 @@ import java.util.concurrent.Executors
 // 뒤 서비스(auth, studio) 자리에 세우는 가짜 HTTP 서버. JDK에 든 HttpServer를 쓴다. 새 의존성이 없다.
 // 받은 요청을 모두 기록하고, 경로마다 정해 둔 응답을 돌려준다.
 class FakeUpstream {
-    class Received(val method: String, val path: String, val headers: Map<String, List<String>>, val body: String) {
+    class Received(
+        val method: String,
+        val path: String,
+        val headers: Map<String, List<String>>,
+        val body: String,
+        // 물음표 뒤의 쿼리 문자열. 없으면 null이다.
+        val query: String? = null,
+    ) {
         // 헤더 이름은 소문자로 찾는다.
         fun header(name: String): String? = headers[name.lowercase()]?.firstOrNull()
     }
@@ -50,7 +57,7 @@ class FakeUpstream {
         val path = exchange.requestURI.path
         val body = exchange.requestBody.readAllBytes().toString(Charsets.UTF_8)
         val headers = exchange.requestHeaders.entries.associate { (name, values) -> name.lowercase() to values.toList() }
-        received.add(Received(exchange.requestMethod, path, headers, body))
+        received.add(Received(exchange.requestMethod, path, headers, body, exchange.requestURI.rawQuery))
 
         val reply = replies[path] ?: if (path == "/tokens/introspect") introspect(body) else Reply(404, "text/html", "<h1>fake 404</h1>")
         if (reply.delayMillis > 0) {
