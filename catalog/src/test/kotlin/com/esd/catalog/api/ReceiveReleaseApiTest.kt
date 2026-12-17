@@ -232,8 +232,8 @@ class ReceiveReleaseApiTest(
     @Test
     @DisplayName("규칙에 없는 경로는 토큰이 없으면 401, studio라도 403이다")
     fun deniesPathsWithoutRule() {
-        val anonymous = get("/internal/products", token = null)
-        val studio = get("/internal/products", token = InternalTokens.sign())
+        val anonymous = get("/internal/nope", token = null)
+        val studio = get("/internal/nope", token = InternalTokens.sign())
 
         assertEquals(401, anonymous.statusCode())
         assertEquals("application/problem+json", anonymous.headers().firstValue("Content-Type").orElse(""))

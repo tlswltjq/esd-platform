@@ -40,6 +40,8 @@ class SecurityConfiguration {
                 it.requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
                 // 출시는 studio만 넘길 수 있다. 키를 가진 다른 서비스는 403이다.
                 it.requestMatchers(HttpMethod.POST, "/internal/releases").hasRole(ServiceCaller.role("studio"))
+                // 상품 조회는 키가 등록된 서비스면 된다. 조회할 서비스는 INTERNAL_TOKEN_KEYS에 키를 등록해 정한다.
+                it.requestMatchers(HttpMethod.GET, "/internal/products", "/internal/products/*").authenticated()
                 // 여기에 적지 않은 경로는 아무도 쓰지 못한다. 규칙을 빠뜨린 경로는 막힌다.
                 it.anyRequest().denyAll()
             }

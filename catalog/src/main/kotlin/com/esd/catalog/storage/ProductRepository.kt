@@ -1,12 +1,17 @@
 package com.esd.catalog.storage
 
 import java.time.Instant
+import org.springframework.data.domain.Page
+import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
 
 interface ProductRepository : JpaRepository<ProductEntity, String> {
+    // 목록용. ProductSummaryRow의 컬럼만 읽어 스냅샷(큰 text)을 가져오지 않는다.
+    fun findSummariesBy(pageable: Pageable): Page<ProductSummaryRow>
+
     // 상품 코드가 없으면 넣는다. 있으면 같은 프로젝트의 더 높은 버전일 때만 내용을 교체한다.
     // 넣거나 바꾼 행의 수(1 또는 0)를 돌려준다. first_released_at은 처음 값을 유지한다.
     // 한 문장이라 같은 상품의 출시가 동시에 와도 버전이 뒤로 가지 않는다.
@@ -31,4 +36,15 @@ interface ProductRepository : JpaRepository<ProductEntity, String> {
         @Param("snapshot") snapshot: String,
         @Param("releasedAt") releasedAt: Instant,
     ): Int
+}
+
+// 목록에서 읽는 컬럼. 이름은 ProductEntity의 필드와 같아야 한다.
+interface ProductSummaryRow {
+    val productCode: String
+    val projectId: String
+    val ownerId: String
+    val contentVersion: Long
+    val title: String
+    val firstReleasedAt: Instant
+    val releasedAt: Instant
 }
