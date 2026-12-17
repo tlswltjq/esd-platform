@@ -11,7 +11,7 @@
 |---|---|---|---|
 | `gateway/` | 밖에서 들어오는 요청의 입구 | 8080 | 4단계: 라우팅, 토큰 검사, 오류 응답 정책, traceId |
 | `auth/` | 계정·역할·로그인 | 8091 | 3단계: 계정 가입, 로그인, 토큰 검사, 내 계정 조회 |
-| `studio/` | 창작자의 프로젝트·심사 요청 | 8092 | 4단계: 프로젝트, 스토어 페이지, 빌드 기록, 심사 요청 |
+| `studio/` | 창작자의 프로젝트·심사 요청·출시 요청 | 8092 | 6단계: 프로젝트, 스토어 페이지, 빌드 기록, 심사 요청, 출시 요청 |
 | `review/` | 심사자의 심사 | 8093 | 5단계: `studio`가 넘기는 심사 요청을 받아 저장한다. 심사자가 목록과 상세를 보고 승인하거나 반려하고, 판정을 `studio`에 알린다 |
 | `catalog/` | 출시된 상품의 정본 | 8094 | 6단계: `studio`의 출시 요청을 받아 상품으로 저장한다. 외부에 노출하지 않는다 |
 
@@ -49,6 +49,8 @@ JDK 21이 없으면 Gradle이 내려받는다. `auth`, `studio`, `review`, `cata
 | `studio` | `INTERNAL_TOKEN_KEYS` | 내부 토큰을 확인하는 키. `발급자:키 식별자:비밀 값`을 쉼표로 잇는다. 발급자를 적지 않은 항목은 `gateway`의 키다. `review`가 결과를 알릴 때 쓰는 키는 `review:`로 적는다 | `k1:<base64>,review:k2:<base64>` |
 | `studio` | `REVIEW_URL` | `review`의 주소. 없으면 뜨지 않는다 | `http://localhost:8093` |
 | `studio` | `REVIEW_INTERNAL_TOKEN_KID`, `REVIEW_INTERNAL_TOKEN_KEY` | `review`를 부를 때 내부 토큰에 서명하는 키. `review`의 `INTERNAL_TOKEN_KEYS`에 `studio:`로 적힌 짝과 같아야 한다. 없으면 뜨지 않는다 | `k1`, `<base64>` |
+| `studio` | `CATALOG_URL` | `catalog`의 주소. 없으면 뜨지 않는다 | `http://localhost:8094` |
+| `studio` | `CATALOG_INTERNAL_TOKEN_KID`, `CATALOG_INTERNAL_TOKEN_KEY` | `catalog` 호출용 내부 토큰의 서명 키. `catalog`의 `INTERNAL_TOKEN_KEYS`에 `studio:`로 적힌 짝과 같아야 한다. 없으면 뜨지 않는다 | `k4`, `<base64>` |
 | `review` | `SPRING_DATASOURCE_URL`, `..._USERNAME`, `..._PASSWORD` | `auth`와 같은 뜻. 데이터베이스는 따로 둔다 | `jdbc:postgresql://localhost:5432/review` |
 | `review` | `INTERNAL_TOKEN_KEYS` | 내부 토큰을 확인하는 키. `발급자:키 식별자:비밀 값`을 쉼표로 잇는다. 발급자를 적지 않은 항목은 `gateway`의 키다. 없으면 뜨지 않는다 | `studio:k1:<base64>,k2:<base64>` |
 | `review` | `STUDIO_URL` | `studio`의 주소. 없으면 뜨지 않는다 | `http://localhost:8092` |
@@ -68,12 +70,16 @@ STUDIO_KEY=$(openssl rand -base64 32)
 REVIEW_KEY=$(openssl rand -base64 32)          # gateway가 review에 넘길 때 쓰는 키
 STUDIO_REVIEW_KEY=$(openssl rand -base64 32)   # studio가 review를 부를 때 쓰는 키
 REVIEW_STUDIO_KEY=$(openssl rand -base64 32)   # review가 studio를 부를 때 쓰는 키. 방향마다 다르다
+STUDIO_CATALOG_KEY=$(openssl rand -base64 32)  # studio가 catalog를 호출할 때 쓰는 키
 
 # 터미널 1
 cd auth && INTERNAL_TOKEN_KEYS="k1:$AUTH_KEY" ./gradlew bootRun      # auth의 DB 환경 변수도 함께 준다
 # 터미널 2
 cd studio && INTERNAL_TOKEN_KEYS="k1:$STUDIO_KEY,review:k2:$REVIEW_STUDIO_KEY" REVIEW_URL=http://localhost:8093 \
-  REVIEW_INTERNAL_TOKEN_KID=k1 REVIEW_INTERNAL_TOKEN_KEY="$STUDIO_REVIEW_KEY" ./gradlew bootRun  # studio의 DB 환경 변수도 함께 준다
+  REVIEW_INTERNAL_TOKEN_KID=k1 REVIEW_INTERNAL_TOKEN_KEY="$STUDIO_REVIEW_KEY" CATALOG_URL=http://localhost:8094 \
+  CATALOG_INTERNAL_TOKEN_KID=k4 CATALOG_INTERNAL_TOKEN_KEY="$STUDIO_CATALOG_KEY" ./gradlew bootRun  # studio의 DB 환경 변수도 함께 준다
+# catalog
+cd catalog && INTERNAL_TOKEN_KEYS="studio:k4:$STUDIO_CATALOG_KEY" ./gradlew bootRun  # catalog의 DB 환경 변수도 함께 준다
 # 터미널 3
 cd review && INTERNAL_TOKEN_KEYS="studio:k1:$STUDIO_REVIEW_KEY,k3:$REVIEW_KEY" STUDIO_URL=http://localhost:8092 \
   STUDIO_INTERNAL_TOKEN_KID=k2 STUDIO_INTERNAL_TOKEN_KEY="$REVIEW_STUDIO_KEY" ./gradlew bootRun  # review의 DB 환경 변수도 함께 준다
@@ -172,6 +178,7 @@ curl -i localhost:8080/projects -H 'Authorization: Bearer <accessToken>' -H 'Con
 | `PUT /projects/{id}/store-page` 스토어 페이지를 통째로 바꾼다. 내가 본 `contentVersion`을 함께 보낸다 | `200`과 프로젝트 | 입력이 규칙에 맞지 않으면 `400`, 버전이 다르면 `409` |
 | `POST /projects/{id}/builds` 빌드 기록 더하기. 버전, 파일 이름, 크기, 체크섬을 받는다 | `201`과 프로젝트 | 입력이 규칙에 맞지 않으면 `400`, 이미 있는 빌드 버전이면 `409` |
 | `POST /projects/{id}/review-requests` 심사 요청. 내가 본 `contentVersion`을 보낸다 | 새로 만들면 `201`, 같은 내용의 요청이 이미 있으면 그것과 `200` | 버전이 다르거나, 준비가 덜 됐거나, 이전 내용의 심사가 진행 중이면 `409`. `review`에 전하지 못하면 `502` |
+| `POST /projects/{id}/release-requests` 출시 요청. 내가 본 `contentVersion`을 보낸다 | 새로 출시하면 `201`, 그 버전의 출시 요청이 이미 있으면 그것과 `200`. `status`는 `COMPLETED` | 버전이 다르거나 지금 버전이 승인되지 않았으면 `409`. `catalog` 호출에 실패하면 `502` |
 
 모든 요청에 공통으로, 내부 토큰이 없거나 확인에 실패하면 `401`, `CREATOR` 계정이 아니면 `403`, 없는 프로젝트면 `404`, 남의 프로젝트면 `403`이다. 오류 코드의 목록은 `studio`의 `api/ErrorCode.kt`에 있다.
 
@@ -186,7 +193,11 @@ curl -i localhost:8080/projects -H 'Authorization: Bearer <accessToken>' -H 'Con
 - 결과는 한 번만 적힌다. 같은 결과를 다시 받으면 처음 것을 그대로 둔 채 `200`, 다른 결과면 `409`, 없는 요청이면 `404`, 값이 틀리면 `400`이다. `review`가 아닌 서비스나 계정이 부르면 `403`이다. 게이트웨이는 `/internal/`을 밖으로 넘기지 않는다.
 - 새 심사 요청은 저장하면서 `review`에 스냅샷을 넘긴다([#331][issue-331]). `review`가 받았다고 답해야 요청이 저장된다. `review`가 꺼져 있거나 거절하면 `502`(`STUDIO-019`)로 답하고 요청은 남지 않으므로, 같은 요청을 다시 보내면 된다. 이미 있는 요청을 답하는 `200`에서는 다시 넘기지 않는다.
 - 넘기는 호출은 프로젝트 행을 잠근 채로 한다(연결 1초, 응답 5초까지 기다린다). `review`는 받았는데 `studio`의 저장이 실패하면 `review`에만 심사가 남고, 다시 요청하면 새 id로 하나 더 생긴다. 이 틈은 넘기는 일을 요청과 떼어 내는 10단계에서 메운다.
-- 수정, 빌드 등록, 심사 요청은 프로젝트 행을 잠그고 한다. 같은 프로젝트에 동시에 들어온 요청은 차례로 처리된다.
+- 출시는 지금 `contentVersion`이 `APPROVED`인 심사 요청이 있어야 한다([#323][issue-323]). 심사 전, 심사 중, 반려, 승인 뒤 수정은 모두 `409`(`STUDIO-023`)다. 승인 뒤에 고쳤으면 다시 심사를 받아야 한다.
+- 출시 요청은 승인된 심사 요청의 스냅샷을 `catalog`의 `POST /internal/releases`로 보내고, 응답의 `releasedAt`과 함께 `COMPLETED`로 저장한다. 호출은 동기이고 프로젝트 행 잠금 안에서 한다. `catalog` 호출에 실패하면 `502`(`STUDIO-024`)이고 아무것도 저장하지 않으므로 다시 요청하면 된다.
+- 버전 하나에 출시 요청은 하나다(`uq_release_request_version`). 이미 있으면 `catalog`를 다시 호출하지 않는다. 프로젝트 조회의 `releaseRequest`에 가장 높은 버전의 출시 요청이 실린다.
+- `catalog`는 저장했는데 `studio`의 커밋이 실패하면 `catalog`에만 출시가 남는다. 다시 요청하면 새 id로 가지만 같은 버전이라 `catalog`가 상품을 바꾸지 않고 응답해 결과가 맞춰진다. 호출과 저장의 분리는 10단계에서 한다.
+- 수정, 빌드 등록, 심사 요청, 출시 요청은 프로젝트 행을 잠그고 한다. 같은 프로젝트에 동시에 들어온 요청은 차례로 처리된다.
 
 (근거: [esd-platform #308][issue-308])
 
@@ -381,6 +392,7 @@ curl -i localhost:8080/projects -H 'Authorization: Bearer <accessToken>' -H 'Con
 [issue-9]: https://github.com/tlswltjq/esd/issues/9
 [issue-306]: https://github.com/tlswltjq/esd-platform/issues/306
 [issue-308]: https://github.com/tlswltjq/esd-platform/issues/308
+[issue-323]: https://github.com/tlswltjq/esd-platform/issues/323
 [issue-324]: https://github.com/tlswltjq/esd-platform/issues/324
 [issue-326]: https://github.com/tlswltjq/esd-platform/issues/326
 [issue-329]: https://github.com/tlswltjq/esd-platform/issues/329

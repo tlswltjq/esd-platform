@@ -11,3 +11,11 @@ review:
     # 테스트용 키. 운영 키가 아니다.
     kid: studio-test-key
     key: c3R1ZGlvLXRvLXJldmlldy10ZXN0LWtleS0zMmJ5dGU=
+
+catalog:
+  # 기본값은 아무도 듣지 않는 주소다. catalog를 호출하는 테스트만 가짜 서버의 주소로 바꾼다(FakeCatalog).
+  url: http://127.0.0.1:1
+  internal-token:
+    # 테스트용 키. 운영 키가 아니다.
+    kid: studio-catalog-test-key
+    key: c3R1ZGlvLXRvLWNhdGFsb2ctdGVzdC1rZXktMzJieXRl

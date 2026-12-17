@@ -4,6 +4,7 @@ import com.esd.studio.domain.Build
 import com.esd.studio.domain.Project
 import com.esd.studio.domain.ProjectDetail
 import com.esd.studio.domain.ProjectPage
+import com.esd.studio.domain.ReleaseRequest
 import com.esd.studio.domain.ReviewRequest
 import java.time.Instant
 
@@ -23,6 +24,8 @@ data class ProjectResponse(
     val currentBuild: BuildResponse?,
     // 가장 최근의 심사 요청. 없으면 null이다.
     val reviewRequest: ReviewRequestResponse?,
+    // 가장 높은 버전의 출시 요청. 없으면 null이다.
+    val releaseRequest: ReleaseRequestResponse?,
 ) {
     companion object {
         fun from(detail: ProjectDetail): ProjectResponse {
@@ -40,6 +43,7 @@ data class ProjectResponse(
                 genres = project.storePage.genres.map { it.name },
                 currentBuild = detail.currentBuild?.let { BuildResponse.from(it) },
                 reviewRequest = detail.latestReviewRequest?.let { ReviewRequestResponse.from(it) },
+                releaseRequest = detail.latestReleaseRequest?.let { ReleaseRequestResponse.from(it) },
             )
         }
     }
@@ -76,6 +80,25 @@ data class ReviewRequestResponse(
             createdAt = reviewRequest.createdAt,
             decidedAt = reviewRequest.decidedAt,
             rejectionReason = reviewRequest.rejectionReason,
+        )
+    }
+}
+
+data class ReleaseRequestResponse(
+    val id: String,
+    val status: String,
+    // 출시한 버전. 프로젝트의 지금 버전과 다르면 출시 뒤에 내용을 고친 것이다.
+    val contentVersion: Long,
+    val createdAt: Instant,
+    val releasedAt: Instant,
+) {
+    companion object {
+        fun from(releaseRequest: ReleaseRequest): ReleaseRequestResponse = ReleaseRequestResponse(
+            id = releaseRequest.id.value,
+            status = releaseRequest.status.name,
+            contentVersion = releaseRequest.contentVersion,
+            createdAt = releaseRequest.createdAt,
+            releasedAt = releaseRequest.releasedAt,
         )
     }
 }

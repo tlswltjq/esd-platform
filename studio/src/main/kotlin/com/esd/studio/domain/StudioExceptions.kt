@@ -48,3 +48,9 @@ class ReviewAlreadyDecidedException : RuntimeException("REVIEW_ALREADY_DECIDED")
 
 // review가 알린 결과의 값이 맞지 않는다. 입력값은 담지 않는다.
 class InvalidReviewResultException : RuntimeException("INVALID_REVIEW_RESULT")
+
+// 지금 버전이 승인된 심사 요청이 없다. 심사 전, 심사 중, 반려, 승인 뒤 수정이 모두 여기에 든다.
+class NotApprovedForReleaseException : RuntimeException("NOT_APPROVED_FOR_RELEASE")
+
+// catalog 서비스가 출시를 받지 못했다. 연결 실패, 타임아웃, 거절을 구분하지 않는다.
+class CatalogUnavailableException(cause: Throwable) : RuntimeException("CATALOG_UNAVAILABLE", cause)

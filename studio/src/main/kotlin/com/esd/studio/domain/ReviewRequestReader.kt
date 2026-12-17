@@ -14,6 +14,12 @@ class ReviewRequestReader(
         reviewRequestRepository.findFirstByProjectIdAndStatus(projectId.value, ReviewStatus.REQUESTED.name)
             ?.toReviewRequest()
 
+    // 그 버전이 승인된 심사 요청과 스냅샷. 없으면 null이다.
+    fun findApproved(projectId: ProjectId, contentVersion: Long): ApprovedReview? =
+        reviewRequestRepository
+            .findFirstByProjectIdAndContentVersionAndStatus(projectId.value, contentVersion, ReviewStatus.APPROVED.name)
+            ?.let { ApprovedReview(it.toReviewRequest(), it.snapshot) }
+
     // 가장 최근의 심사 요청. 없으면 null이다.
     fun findLatest(projectId: ProjectId): ReviewRequest? =
         reviewRequestRepository.findFirstByProjectIdOrderByCreatedAtDesc(projectId.value)?.toReviewRequest()

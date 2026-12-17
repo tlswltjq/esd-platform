@@ -47,4 +47,11 @@ value class ReviewRequestId(val value: String) {
     }
 }
 
+@JvmInline
+value class ReleaseRequestId(val value: String) {
+    companion object {
+        fun generate(): ReleaseRequestId = ReleaseRequestId("rel_" + randomHex())
+    }
+}
+
 private fun randomHex(): String = UUID.randomUUID().toString().replace("-", "")

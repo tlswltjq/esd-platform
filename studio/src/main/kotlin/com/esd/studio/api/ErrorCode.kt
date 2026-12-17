@@ -41,6 +41,12 @@ enum class ErrorCode(
     REVIEW_ALREADY_DECIDED("STUDIO-021", HttpStatus.CONFLICT, "이미 다른 결과가 남은 심사 요청입니다."),
     INVALID_REVIEW_RESULT("STUDIO-022", HttpStatus.BAD_REQUEST, "심사 결과의 값이 올바르지 않습니다."),
 
+    // 지금 버전이 승인된 심사 요청이 없다(심사 전, 심사 중, 반려, 승인 뒤 수정).
+    NOT_APPROVED_FOR_RELEASE("STUDIO-023", HttpStatus.CONFLICT, "지금 내용이 심사에서 승인되어야 출시할 수 있습니다."),
+
+    // catalog 호출에 실패했다. 출시 요청은 저장되지 않았다. 같은 요청을 다시 보내면 된다.
+    CATALOG_UNAVAILABLE("STUDIO-024", HttpStatus.BAD_GATEWAY, "출시를 처리하지 못했습니다. 잠시 뒤 다시 요청해 주세요."),
+
     // Spring이 컨트롤러에 닿기 전에 거절한 요청(깨진 JSON, 없는 경로, 지원하지 않는 메서드 등). 상태 코드는 Spring이 정한 것을 쓴다.
     REQUEST_REJECTED("STUDIO-900", HttpStatus.BAD_REQUEST, "요청을 처리할 수 없습니다. 주소, 메서드, 본문 형식을 확인해 주세요."),
 

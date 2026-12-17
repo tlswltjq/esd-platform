@@ -1,9 +1,11 @@
 package com.esd.studio.api
 
+import com.esd.studio.domain.CatalogUnavailableException
 import com.esd.studio.domain.DuplicateBuildVersionException
 import com.esd.studio.domain.DuplicateProductCodeException
 import com.esd.studio.domain.InputViolation
 import com.esd.studio.domain.InvalidInputException
+import com.esd.studio.domain.NotApprovedForReleaseException
 import com.esd.studio.domain.NotProjectOwnerException
 import com.esd.studio.domain.NotReadyForReviewException
 import com.esd.studio.domain.ProjectNotFoundException
@@ -84,6 +86,13 @@ class ApiExceptionHandler(
     fun reviewUnavailable(e: ReviewUnavailableException): ResponseEntity<Any> = respond(ErrorCode.REVIEW_UNAVAILABLE)
 
     // 위에서 잡지 않은 모든 예외. 원인은 로그에만 남기고, 응답과는 traceId로 잇는다.
+    @ExceptionHandler(NotApprovedForReleaseException::class)
+    fun notApprovedForRelease(e: NotApprovedForReleaseException): ResponseEntity<Any> = respond(ErrorCode.NOT_APPROVED_FOR_RELEASE)
+
+    // 원인은 CatalogClient가 로그에 남겼다.
+    @ExceptionHandler(CatalogUnavailableException::class)
+    fun catalogUnavailable(e: CatalogUnavailableException): ResponseEntity<Any> = respond(ErrorCode.CATALOG_UNAVAILABLE)
+
     @ExceptionHandler(Exception::class)
     fun unexpected(e: Exception): ResponseEntity<Any> {
         log.error("처리하지 못한 예외", e)

@@ -31,3 +31,8 @@ data class RequestReviewRequest(
     // 내가 본 버전. 지금 버전과 다르면 409다.
     val contentVersion: Long,
 )
+
+data class RequestReleaseRequest(
+    // 내가 본 버전. 지금 버전과 다르면 409다.
+    val contentVersion: Long,
+)

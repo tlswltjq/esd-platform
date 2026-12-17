@@ -9,6 +9,8 @@ import org.springframework.data.repository.query.Param
 interface ReviewRequestRepository : JpaRepository<ReviewRequestEntity, String> {
     fun findFirstByProjectIdAndStatus(projectId: String, status: String): ReviewRequestEntity?
 
+    fun findFirstByProjectIdAndContentVersionAndStatus(projectId: String, contentVersion: Long, status: String): ReviewRequestEntity?
+
     fun findFirstByProjectIdOrderByCreatedAtDesc(projectId: String): ReviewRequestEntity?
 
     // 결과를 기다리는(REQUESTED) 요청에만 결과를 적는다. 바꾼 행의 수(1 또는 0)를 돌려준다.
