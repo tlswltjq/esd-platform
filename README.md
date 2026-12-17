@@ -13,7 +13,7 @@
 | `auth/` | 계정·역할·로그인 | 8091 | 3단계: 계정 가입, 로그인, 토큰 검사, 내 계정 조회 |
 | `studio/` | 창작자의 프로젝트·심사 요청 | 8092 | 4단계: 프로젝트, 스토어 페이지, 빌드 기록, 심사 요청 |
 | `review/` | 심사자의 심사 | 8093 | 5단계: `studio`가 넘기는 심사 요청을 받아 저장한다. 심사자가 목록과 상세를 보고 승인하거나 반려하고, 판정을 `studio`에 알린다 |
-| `catalog/` | 출시된 상품의 공개 | 8094 | 6단계 시작: 뼈대만 있다. 떠서 health에 답한다 |
+| `catalog/` | 출시된 상품의 정본 | 8094 | 6단계: `studio`의 출시 요청을 받아 상품으로 저장한다. 외부에 노출하지 않는다 |
 
 밖에는 `gateway`의 포트만 연다. 뒤 서비스의 포트는 열지 않는다.
 
@@ -24,16 +24,16 @@
 ```bash
 cd auth      # 또는 cd gateway, cd studio, cd review, cd catalog
 ./gradlew build      # 컴파일과 전체 테스트
-./gradlew unitTest   # auth, studio, review만. DB가 필요 없는 테스트만 돌린다. Docker가 없어도 된다
+./gradlew unitTest   # auth, studio, review, catalog만. DB가 필요 없는 테스트만 돌린다. Docker가 없어도 된다
 ```
 
 맨 위에서 돌릴 때는 서비스 이름을 앞에 붙인다(예: `./gradlew :auth:build`). CI는 서비스 폴더에서 돌린다.
 
-JDK 21이 없으면 Gradle이 내려받는다. `auth`, `studio`, `review`의 DB를 쓰는 테스트는 PostgreSQL을 Docker 컨테이너로 띄운다. `gateway`와 `catalog`의 테스트는 Docker가 필요 없다. PR마다 CI가 전체 테스트를 돌린다.
+JDK 21이 없으면 Gradle이 내려받는다. `auth`, `studio`, `review`, `catalog`의 DB를 쓰는 테스트는 PostgreSQL을 Docker 컨테이너로 띄운다. `gateway`의 테스트는 Docker가 필요 없다. PR마다 CI가 전체 테스트를 돌린다.
 
 ### 함께 띄우기
 
-`auth`, `studio`, `review`가 기동하려면 PostgreSQL이 있어야 한다. 서비스마다 데이터베이스를 따로 둔다. 테이블은 기동할 때 Flyway가 만든다. 설정은 환경 변수로 준다.
+`auth`, `studio`, `review`, `catalog`가 기동하려면 PostgreSQL이 있어야 한다. 서비스마다 데이터베이스를 따로 둔다. 테이블은 기동할 때 Flyway가 만든다. 설정은 환경 변수로 준다.
 
 | 서비스 | 환경 변수 | 뜻 | 예 |
 |---|---|---|---|
@@ -53,6 +53,8 @@ JDK 21이 없으면 Gradle이 내려받는다. `auth`, `studio`, `review`의 DB�
 | `review` | `INTERNAL_TOKEN_KEYS` | 내부 토큰을 확인하는 키. `발급자:키 식별자:비밀 값`을 쉼표로 잇는다. 발급자를 적지 않은 항목은 `gateway`의 키다. 없으면 뜨지 않는다 | `studio:k1:<base64>,k2:<base64>` |
 | `review` | `STUDIO_URL` | `studio`의 주소. 없으면 뜨지 않는다 | `http://localhost:8092` |
 | `review` | `STUDIO_INTERNAL_TOKEN_KID`, `STUDIO_INTERNAL_TOKEN_KEY` | `studio`에 결과를 알릴 때 내부 토큰에 서명하는 키. `studio`의 `INTERNAL_TOKEN_KEYS`에 `review:`로 적힌 짝과 같아야 한다. 없으면 뜨지 않는다 | `k2`, `<base64>` |
+| `catalog` | `SPRING_DATASOURCE_URL`, `..._USERNAME`, `..._PASSWORD` | `auth`와 같은 뜻. 데이터베이스는 따로 둔다 | `jdbc:postgresql://localhost:5432/catalog` |
+| `catalog` | `INTERNAL_TOKEN_KEYS` | 내부 토큰을 확인하는 키. `발급자:키 식별자:비밀 값`을 쉼표로 잇는다. `gateway`의 요청을 받지 않아서 발급자가 없는 항목은 받지 않는다. 없으면 뜨지 않는다 | `studio:k1:<base64>` |
 | `gateway` | `STUDIO_URL` | `studio`의 주소 | `http://localhost:8092` |
 | `gateway` | `STUDIO_INTERNAL_TOKEN_KID`, `STUDIO_INTERNAL_TOKEN_KEY` | `studio`에게 보낼 내부 토큰에 서명하는 키 | `k1`, `<base64>` |
 | `gateway` | `REVIEW_URL` | `review`의 주소. 없으면 뜨지 않는다 | `http://localhost:8093` |
@@ -218,6 +220,24 @@ curl -i localhost:8080/projects -H 'Authorization: Bearer <accessToken>' -H 'Con
 
 (근거: [#324][issue-324], [#330][issue-330])
 
+## catalog
+
+출시된 상품의 정본이다. 외부에 노출하지 않는다. `gateway`에 라우팅이 없고 내부 API(`/internal/`)만 있다. 고객용 조회는 store 단계에서 `store`가 맡는다.
+
+| 요청 | 호출자 | 성공 | 실패 |
+|---|---|---|---|
+| `POST /internal/releases` 출시 수신. `releaseRequestId`(`rel_`)와 `snapshot`(승인된 심사 요청의 스냅샷)을 받는다 | `studio` | 새로 저장하면 `201`, 이미 받은 요청이면 `200`. 둘 다 출시(`id`, `projectId`, `productCode`, `contentVersion`, `releasedAt`)를 답한다 | 토큰이 없거나 확인에 실패하면 `401`, `studio`가 아닌 서비스면 `403`, id 모양이나 값이 틀리면 `400`, 다른 프로젝트의 상품 코드면 `409` |
+
+- 테이블은 둘이다. `product`는 상품 코드마다 한 행이고, `release`는 출시 요청마다 한 행인 이력이다.
+- 멱등 키는 출시 요청 id다. 같은 id를 다시 받으면 상품을 건드리지 않고 처음 결과를 답한다(`insert ... on conflict do nothing`).
+- 상품은 upsert 한 문장으로 반영한다. 상품 코드가 없으면 만들고, 같은 프로젝트의 더 높은 `contentVersion`이면 내용을 교체한다. 같거나 낮은 버전이면 이력만 남기고 상품은 그대로 둔다. `first_released_at`은 처음 값을 유지한다.
+- 다른 프로젝트가 출시한 상품 코드면 `409`(`CATALOG-004`)이고 이력도 롤백한다.
+- 스냅샷은 받은 그대로 JSON으로 저장한다. 내용의 규칙은 `studio`가 검증한 것을 믿고, 키로 쓰는 값의 모양만 본다.
+- 호출자는 서비스뿐이다. 내부 토큰의 principal은 `ServiceCaller` 하나이고, 경로 규칙은 `api/SecurityConfiguration.kt`에 있다.
+- 오류 코드의 목록은 `catalog`의 `api/ErrorCode.kt`에 있다.
+
+(근거: [#352][issue-352], [#355][issue-355])
+
 ### 내부 토큰
 
 게이트웨이는 액세스 토큰을 검사한 뒤, 누구의 요청인지를 서명한 내부 토큰에 담아 뒤 서비스로 넘긴다. 뒤 서비스는 서명을 확인한 뒤에만 그 계정 id와 계정 타입을 쓴다.
@@ -368,6 +388,8 @@ curl -i localhost:8080/projects -H 'Authorization: Bearer <accessToken>' -H 'Con
 [issue-333]: https://github.com/tlswltjq/esd-platform/issues/333
 [issue-334]: https://github.com/tlswltjq/esd-platform/issues/334
 [issue-335]: https://github.com/tlswltjq/esd-platform/issues/335
+[issue-352]: https://github.com/tlswltjq/esd-platform/issues/352
+[issue-355]: https://github.com/tlswltjq/esd-platform/issues/355
 [issue-340]: https://github.com/tlswltjq/esd-platform/issues/340
 [issue-341]: https://github.com/tlswltjq/esd-platform/issues/341
 [issue-342]: https://github.com/tlswltjq/esd-platform/issues/342
