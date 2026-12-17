@@ -3,6 +3,12 @@ spring:
     name: review
   # DB 접속 정보는 여기에 적지 않는다. 환경 변수 SPRING_DATASOURCE_URL, SPRING_DATASOURCE_USERNAME,
   # SPRING_DATASOURCE_PASSWORD로 받는다.
+  http:
+    clients:
+      # studio를 부를 때의 상한. 넘으면 판정을 502로 답한다.
+      # 상한이 없으면 studio가 멈출 때 review의 스레드와 DB 연결이 함께 묶인다.
+      connect-timeout: 1s
+      read-timeout: 5s
   jpa:
     # 응답을 만드는 동안 DB 세션을 열어 두지 않는다. 필요한 값은 트랜잭션 안에서 읽는다.
     open-in-view: false
@@ -15,6 +21,15 @@ spring:
 # studio의 REVIEW_INTERNAL_TOKEN_KID, REVIEW_INTERNAL_TOKEN_KEY와 짝이 맞아야 한다.
 internal-token:
   keys: ${INTERNAL_TOKEN_KEYS:}
+
+# 심사 결과를 알릴 studio 서비스의 주소와, studio에게 보낼 내부 토큰의 서명 키. 값이 없으면 뜨지 않는다.
+studio:
+  # 예: http://localhost:8092
+  url: ${STUDIO_URL}
+  internal-token:
+    # 서명 키의 식별자와 비밀 값(base64, 32바이트 이상). studio의 INTERNAL_TOKEN_KEYS에 "review:식별자:비밀 값"으로 같은 짝이 있어야 한다.
+    kid: ${STUDIO_INTERNAL_TOKEN_KID}
+    key: ${STUDIO_INTERNAL_TOKEN_KEY}
 
 server:
   port: 8093

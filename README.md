@@ -12,7 +12,7 @@
 | `gateway/` | 밖에서 들어오는 요청의 입구 | 8080 | 4단계: 라우팅, 토큰 검사, 오류 응답 정책, traceId |
 | `auth/` | 계정·역할·로그인 | 8091 | 3단계: 계정 가입, 로그인, 토큰 검사, 내 계정 조회 |
 | `studio/` | 창작자의 프로젝트·심사 요청 | 8092 | 4단계: 프로젝트, 스토어 페이지, 빌드 기록, 심사 요청 |
-| `review/` | 심사자의 심사 | 8093 | 5단계 진행 중: `studio`가 넘기는 심사 요청을 받아 저장한다. 심사자가 목록과 상세를 보고 승인하거나 반려한다. 판정을 `studio`에 알리는 일은 아직 없다 |
+| `review/` | 심사자의 심사 | 8093 | 5단계 진행 중: `studio`가 넘기는 심사 요청을 받아 저장한다. 심사자가 목록과 상세를 보고 승인하거나 반려하고, 판정을 `studio`에 알린다. 게이트웨이 경로는 아직 없다 |
 
 밖에는 `gateway`의 포트만 연다. 뒤 서비스의 포트는 열지 않는다.
 
@@ -50,6 +50,8 @@ JDK 21이 없으면 Gradle이 내려받는다. `auth`, `studio`, `review`의 DB�
 | `studio` | `REVIEW_INTERNAL_TOKEN_KID`, `REVIEW_INTERNAL_TOKEN_KEY` | `review`를 부를 때 내부 토큰에 서명하는 키. `review`의 `INTERNAL_TOKEN_KEYS`에 `studio:`로 적힌 짝과 같아야 한다. 없으면 뜨지 않는다 | `k1`, `<base64>` |
 | `review` | `SPRING_DATASOURCE_URL`, `..._USERNAME`, `..._PASSWORD` | `auth`와 같은 뜻. 데이터베이스는 따로 둔다 | `jdbc:postgresql://localhost:5432/review` |
 | `review` | `INTERNAL_TOKEN_KEYS` | 내부 토큰을 확인하는 키. `발급자:키 식별자:비밀 값`을 쉼표로 잇는다. 발급자를 적지 않은 항목은 `gateway`의 키다. 없으면 뜨지 않는다 | `studio:k1:<base64>,k2:<base64>` |
+| `review` | `STUDIO_URL` | `studio`의 주소. 없으면 뜨지 않는다 | `http://localhost:8092` |
+| `review` | `STUDIO_INTERNAL_TOKEN_KID`, `STUDIO_INTERNAL_TOKEN_KEY` | `studio`에 결과를 알릴 때 내부 토큰에 서명하는 키. `studio`의 `INTERNAL_TOKEN_KEYS`에 `review:`로 적힌 짝과 같아야 한다. 없으면 뜨지 않는다 | `k2`, `<base64>` |
 | `gateway` | `STUDIO_URL` | `studio`의 주소 | `http://localhost:8092` |
 | `gateway` | `STUDIO_INTERNAL_TOKEN_KID`, `STUDIO_INTERNAL_TOKEN_KEY` | `studio`에게 보낼 내부 토큰에 서명하는 키 | `k1`, `<base64>` |
 
@@ -59,14 +61,16 @@ JDK 21이 없으면 Gradle이 내려받는다. `auth`, `studio`, `review`의 DB�
 AUTH_KEY=$(openssl rand -base64 32)
 STUDIO_KEY=$(openssl rand -base64 32)
 STUDIO_REVIEW_KEY=$(openssl rand -base64 32)   # studio가 review를 부를 때 쓰는 키
+REVIEW_STUDIO_KEY=$(openssl rand -base64 32)   # review가 studio를 부를 때 쓰는 키. 방향마다 다르다
 
 # 터미널 1
 cd auth && INTERNAL_TOKEN_KEYS="k1:$AUTH_KEY" ./gradlew bootRun      # auth의 DB 환경 변수도 함께 준다
 # 터미널 2
-cd studio && INTERNAL_TOKEN_KEYS="k1:$STUDIO_KEY" REVIEW_URL=http://localhost:8093 \
+cd studio && INTERNAL_TOKEN_KEYS="k1:$STUDIO_KEY,review:k2:$REVIEW_STUDIO_KEY" REVIEW_URL=http://localhost:8093 \
   REVIEW_INTERNAL_TOKEN_KID=k1 REVIEW_INTERNAL_TOKEN_KEY="$STUDIO_REVIEW_KEY" ./gradlew bootRun  # studio의 DB 환경 변수도 함께 준다
 # 터미널 3
-cd review && INTERNAL_TOKEN_KEYS="studio:k1:$STUDIO_REVIEW_KEY" ./gradlew bootRun  # review의 DB 환경 변수도 함께 준다
+cd review && INTERNAL_TOKEN_KEYS="studio:k1:$STUDIO_REVIEW_KEY" STUDIO_URL=http://localhost:8092 \
+  STUDIO_INTERNAL_TOKEN_KID=k2 STUDIO_INTERNAL_TOKEN_KEY="$REVIEW_STUDIO_KEY" ./gradlew bootRun  # review의 DB 환경 변수도 함께 준다
 # 터미널 4
 cd gateway && AUTH_URL=http://localhost:8091 AUTH_INTERNAL_TOKEN_KID=k1 AUTH_INTERNAL_TOKEN_KEY="$AUTH_KEY" \
   STUDIO_URL=http://localhost:8092 STUDIO_INTERNAL_TOKEN_KID=k1 STUDIO_INTERNAL_TOKEN_KEY="$STUDIO_KEY" ./gradlew bootRun
@@ -171,7 +175,6 @@ curl -i localhost:8080/projects -H 'Authorization: Bearer <accessToken>' -H 'Con
 - 프로젝트 하나에 진행 중인(`REQUESTED`) 심사 요청은 하나뿐이다. 진행 중에 내용을 고치면 새로 요청하지 못한다. 철회와 출시 요청은 아직 없다.
 - 심사 결과는 `review`가 `POST /internal/review-results`로 알린다([#321][issue-321]). 본문은 심사 요청 id, `status`(`APPROVED` 또는 `REJECTED`), `decidedAt`, `rejectionReason`(반려에만)이다. 결과가 적히면 그 요청은 진행 중이 아니라서, 내용을 고쳐 다시 요청할 수 있다. 창작자는 프로젝트를 읽을 때 `reviewRequest`의 `status`, `decidedAt`, `rejectionReason`으로 결과를 본다.
 - 결과는 한 번만 적힌다. 같은 결과를 다시 받으면 처음 것을 그대로 둔 채 `200`, 다른 결과면 `409`, 없는 요청이면 `404`, 값이 틀리면 `400`이다. `review`가 아닌 서비스나 계정이 부르면 `403`이다. 게이트웨이는 `/internal/`을 밖으로 넘기지 않는다.
-- 아직 `review`가 이 경로를 부르지 않는다([#334][issue-334]). 그때까지 심사자가 판정해도 `studio`의 요청은 `REQUESTED`로 남는다.
 - 새 심사 요청은 저장하면서 `review`에 스냅샷을 넘긴다([#331][issue-331]). `review`가 받았다고 답해야 요청이 저장된다. `review`가 꺼져 있거나 거절하면 `502`(`STUDIO-019`)로 답하고 요청은 남지 않으므로, 같은 요청을 다시 보내면 된다. 이미 있는 요청을 답하는 `200`에서는 다시 넘기지 않는다.
 - 넘기는 호출은 프로젝트 행을 잠근 채로 한다(연결 1초, 응답 5초까지 기다린다). `review`는 받았는데 `studio`의 저장이 실패하면 `review`에만 심사가 남고, 다시 요청하면 새 id로 하나 더 생긴다. 이 틈은 넘기는 일을 요청과 떼어 내는 10단계에서 메운다.
 - 수정, 빌드 등록, 심사 요청은 프로젝트 행을 잠그고 한다. 같은 프로젝트에 동시에 들어온 요청은 차례로 처리된다.
@@ -180,15 +183,15 @@ curl -i localhost:8080/projects -H 'Authorization: Bearer <accessToken>' -H 'Con
 
 ## review
 
-심사자가 창작자의 심사 요청을 보고 승인하거나 반려한다. 지금은 `studio`가 넘기는 심사 요청을 받아 저장하고, 심사자가 대기 중인 심사를 보고 판정하는 것까지 있다. 판정은 `review` 안에만 남고, `studio`에 알리는 일은 아직 없다([#334][issue-334]). 게이트웨이가 심사자의 경로를 넘기는 일도 아직 없다([#335][issue-335]).
+심사자가 창작자의 심사 요청을 보고 승인하거나 반려한다. 지금은 `studio`가 넘기는 심사 요청을 받아 저장하고, 심사자가 대기 중인 심사를 보고 판정하면 그 결과를 `studio`에 알린다. 게이트웨이가 심사자의 경로를 넘기는 일도 아직 없다([#335][issue-335]).
 
 | 요청 | 부르는 쪽 | 성공 | 실패 |
 |---|---|---|---|
 | `POST /internal/review-requests` 심사 요청 넘기기. 심사 요청 id, 요청 시각, 스냅샷을 받는다 | `studio` | 새로 저장하면 `201`, 이미 받은 요청이면 `200`. 둘 다 저장된 심사를 답한다 | 토큰이 없거나 확인에 실패하면 `401`, `studio`가 아닌 서비스면 `403`, id 모양이나 값이 틀리면 `400` |
 | `GET /reviews?page=0&size=20` 대기 중인 심사의 목록. 먼저 요청한 것부터다 | 심사자(`REVIEWER`) | `200`과 `items`, `page`, `size`, `total` | `page`가 0~10000, `size`가 1~100을 벗어나면 `400` |
 | `GET /reviews/{id}` 심사 하나. 스냅샷을 포함한다 | 심사자(`REVIEWER`) | `200`과 심사 | 없는 심사(id 모양이 틀린 경우 포함)면 `404` |
-| `POST /reviews/{id}/approval` 승인. 본문을 받지 않는다 | 심사자(`REVIEWER`) | `200`과 심사 | 없는 심사면 `404`, 이미 반려된 심사면 `409` |
-| `POST /reviews/{id}/rejection` 반려. `reason`(1~2000자)을 받는다 | 심사자(`REVIEWER`) | `200`과 심사 | 사유가 없거나 길면 `400`, 없는 심사면 `404`, 이미 승인된 심사면 `409` |
+| `POST /reviews/{id}/approval` 승인. 본문을 받지 않는다 | 심사자(`REVIEWER`) | `200`과 심사 | 없는 심사면 `404`, 이미 반려된 심사면 `409`, `studio`에 전하지 못하면 `502` |
+| `POST /reviews/{id}/rejection` 반려. `reason`(1~2000자)을 받는다 | 심사자(`REVIEWER`) | `200`과 심사 | 사유가 없거나 길면 `400`, 없는 심사면 `404`, 이미 승인된 심사면 `409`, `studio`에 전하지 못하면 `502` |
 
 심사자의 경로에 공통으로, 내부 토큰이 없거나 확인에 실패하면 `401`, `REVIEWER` 계정이 아니면(다른 서비스 포함) `403`이다.
 
@@ -198,6 +201,8 @@ curl -i localhost:8080/projects -H 'Authorization: Bearer <accessToken>' -H 'Con
 - 심사자는 누구나 모든 심사를 본다. 담당자를 나누지 않는다. 목록은 `REQUESTED`인 것만 싣고, 스냅샷은 싣지 않는다(DB에서도 읽지 않는다)([#332][issue-332]).
 - 판정은 한 번이다. `REQUESTED`에서 `APPROVED`나 `REJECTED`로 바뀌고, 누가 언제 했는지와 반려 사유가 남는다. 확정된 판정은 바꿀 수 없다. 같은 판정을 다시 보내면 처음 것(사람, 시각, 사유)을 그대로 둔 채 `200`으로 답한다([#333][issue-333]).
 - 두 심사자가 동시에 판정해도 하나만 남는다. "판정 전일 때만 적는다"를 DB의 한 문장(`update ... where status = 'REQUESTED'`)으로 한다.
+- 판정은 저장하면서 `studio`의 `POST /internal/review-results`로 알린다([#334][issue-334]). `studio`가 받았다고 답해야 판정이 저장된다. `studio`가 꺼져 있거나 거절하면 `502`(`REVIEW-008`)로 답하고 판정은 남지 않으므로, 다시 판정하면 된다. 이미 같은 판정이 있어 그대로 답하는 `200`에서는 다시 알리지 않는다.
+- 알리는 호출은 심사 행을 잠근 채로 한다(연결 1초, 응답 5초까지 기다린다). `studio`는 받았는데 `review`의 저장이 실패하면 `studio`에만 결과가 남는다. 같은 판정을 다시 보내면 맞춰지지만, 다른 판정으로 바꿔 보내면 `studio`가 거절해 `502`가 된다. 이 틈은 알리는 일을 판정과 떼어 내는 10단계에서 메운다.
 - `review`는 부르는 쪽을 둘 받는다. `studio`의 토큰은 `/internal/`만, `gateway`가 넘긴 계정의 토큰은 계정 타입에 따라 `/reviews`만 쓴다. 어느 쪽인지는 토큰의 `iss`와 키의 주인으로 가리고, 경로 규칙은 `api/SecurityConfiguration.kt`에 있다.
 - 내용의 규칙(제목 길이, 장르 등)은 `studio`가 확인한 것을 믿는다. `review`는 열쇠로 쓰는 값의 모양만 본다.
 - `review`는 `studio`의 DB를 읽지 않고, 프로젝트를 가리키는 외래 키도 없다.
@@ -249,7 +254,7 @@ curl -i localhost:8080/projects -H 'Authorization: Bearer <accessToken>' -H 'Con
 - `gateway`는 `/internal/` 경로를 넘기지 않는다. 라우팅 목록에 적지 않는 것으로 지킨다.
 - 부르는 쪽은 상대의 주소와 서명 키를 환경 변수로 받는다. 이름은 `gateway`의 것과 같은 모양이다(예: `studio`의 `REVIEW_URL`, `REVIEW_INTERNAL_TOKEN_KID`, `REVIEW_INTERNAL_TOKEN_KEY`).
 - 서비스의 토큰이 밝히는 것은 "어느 서비스인가"까지다. 그 호출이 어느 사용자의 행동에서 나왔는지 받는 쪽이 알아야 하면 요청 본문에 값으로 싣는다. 받는 쪽은 그 값을 부른 서비스의 주장으로 다룬다.
-- 이 약속을 처음 쓰는 곳은 `review`가 심사 요청을 받는 경로다([#330][issue-330]). 부르는 쪽은 심사를 요청받은 `studio`다([#331][issue-331]).
+- 이 약속을 처음 쓰는 곳은 `review`가 심사 요청을 받는 경로다([#330][issue-330]). 부르는 쪽은 심사를 요청받은 `studio`다([#331][issue-331]). 반대 방향으로는 `review`가 판정을 `studio`에 알린다([#334][issue-334]).
 
 (근거: [#324][issue-324], [#329][issue-329])
 
