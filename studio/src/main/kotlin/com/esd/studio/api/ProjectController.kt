@@ -4,6 +4,7 @@ import com.esd.studio.application.CreateProject
 import com.esd.studio.application.GetMyProject
 import com.esd.studio.application.ListMyProjects
 import com.esd.studio.application.RegisterBuild
+import com.esd.studio.application.RequestRelease
 import com.esd.studio.application.RequestReview
 import com.esd.studio.application.UpdateStorePage
 import com.esd.studio.domain.BuildInput
@@ -31,6 +32,7 @@ class ProjectController(
     private val updateStorePage: UpdateStorePage,
     private val registerBuild: RegisterBuild,
     private val requestReview: RequestReview,
+    private val requestRelease: RequestRelease,
 ) {
     @PostMapping("/projects")
     @ResponseStatus(HttpStatus.CREATED)
@@ -88,5 +90,17 @@ class ProjectController(
         val requested = requestReview.execute(creator.accountId, projectId, request.contentVersion)
         val status = if (requested.created) HttpStatus.CREATED else HttpStatus.OK
         return ResponseEntity.status(status).body(ReviewRequestResponse.from(requested.reviewRequest))
+    }
+
+    // 새로 만들었으면 201, 이 버전을 이미 출시해 그 요청을 돌려줬으면 200이다.
+    @PostMapping("/projects/{projectId}/release-requests")
+    fun requestRelease(
+        @AuthenticationPrincipal creator: AccountCaller,
+        @PathVariable projectId: String,
+        @RequestBody request: RequestReleaseRequest,
+    ): ResponseEntity<ReleaseRequestResponse> {
+        val requested = requestRelease.execute(creator.accountId, projectId, request.contentVersion)
+        val status = if (requested.created) HttpStatus.CREATED else HttpStatus.OK
+        return ResponseEntity.status(status).body(ReleaseRequestResponse.from(requested.releaseRequest))
     }
 }

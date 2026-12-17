@@ -39,7 +39,7 @@ class ProjectApiTest(
         assertTrue(id.matches(Regex("^prj_[0-9a-f]{32}$")), id)
         assertEquals(
             """{"id":"$id","productCode":"create-1","contentVersion":1,"title":"내 게임","shortDescription":"",""" +
-                """"thumbnailUrl":null,"videoUrl":null,"content":"","price":0,"genres":[],"currentBuild":null,"reviewRequest":null}""",
+                """"thumbnailUrl":null,"videoUrl":null,"content":"","price":0,"genres":[],"currentBuild":null,"reviewRequest":null,"releaseRequest":null}""",
             response.body(),
         )
     }

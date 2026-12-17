@@ -47,4 +47,12 @@ value class ReviewRequestId(val value: String) {
     }
 }
 
+// 출시 요청의 id. catalog도 이 값을 출시의 id로 쓴다.
+@JvmInline
+value class ReleaseRequestId(val value: String) {
+    companion object {
+        fun generate(): ReleaseRequestId = ReleaseRequestId("rel_" + randomHex())
+    }
+}
+
 private fun randomHex(): String = UUID.randomUUID().toString().replace("-", "")

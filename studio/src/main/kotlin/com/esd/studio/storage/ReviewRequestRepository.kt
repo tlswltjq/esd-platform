@@ -11,6 +11,12 @@ interface ReviewRequestRepository : JpaRepository<ReviewRequestEntity, String> {
 
     fun findFirstByProjectIdOrderByCreatedAtDesc(projectId: String): ReviewRequestEntity?
 
+    fun findFirstByProjectIdAndContentVersionAndStatusOrderByCreatedAtDesc(
+        projectId: String,
+        contentVersion: Long,
+        status: String,
+    ): ReviewRequestEntity?
+
     // 결과를 기다리는(REQUESTED) 요청에만 결과를 적는다. 바꾼 행의 수(1 또는 0)를 돌려준다.
     // "기다리는 중인지 보고 적는다"를 DB의 한 문장으로 해서, 같은 결과가 동시에 와도 한 번만 적힌다.
     @Modifying
