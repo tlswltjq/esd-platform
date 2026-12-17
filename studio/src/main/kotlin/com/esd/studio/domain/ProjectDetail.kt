@@ -6,6 +6,8 @@ data class ProjectDetail(
     val currentBuild: Build?,
     // 가장 최근의 심사 요청. 없으면 null이다.
     val latestReviewRequest: ReviewRequest?,
+    // 가장 최근의 출시 요청. 없으면 null이다.
+    val latestReleaseRequest: ReleaseRequest?,
 )
 
 // 목록의 한 쪽.

@@ -38,7 +38,7 @@ class StorePageApiTest(
         val expected = """{"id":"$projectId","productCode":"page-1","contentVersion":2,"title":"내 게임","shortDescription":"짧은 소개",""" +
             """"thumbnailUrl":"https://cdn.example.com/thumb.png","videoUrl":null,"content":"본문","price":12000,""" +
             // 장르는 코드 순으로 정렬된다.
-            """"genres":["ACTION","RPG"],"currentBuild":null,"reviewRequest":null}"""
+            """"genres":["ACTION","RPG"],"currentBuild":null,"reviewRequest":null,"releaseRequest":null}"""
         assertEquals(expected, response.body())
         assertEquals(expected, studio.get("/projects/$projectId").body())
     }
