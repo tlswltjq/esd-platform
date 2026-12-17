@@ -24,6 +24,13 @@ gateway:
       # studio의 INTERNAL_TOKEN_KEYS에 같은 짝이 있어야 한다. auth의 키와 다른 값을 쓴다.
       kid: ${STUDIO_INTERNAL_TOKEN_KID}
       key: ${STUDIO_INTERNAL_TOKEN_KEY}
+  review:
+    # 예: http://localhost:8093
+    url: ${REVIEW_URL}
+    internal-token:
+      # review의 INTERNAL_TOKEN_KEYS에 발급자 없이("식별자:비밀 값") 같은 짝이 있어야 한다. 다른 서비스의 키와 다른 값을 쓴다.
+      kid: ${REVIEW_INTERNAL_TOKEN_KID}
+      key: ${REVIEW_INTERNAL_TOKEN_KEY}
 
 server:
   port: 8080

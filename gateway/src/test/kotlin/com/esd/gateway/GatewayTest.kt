@@ -97,6 +97,14 @@ class GatewayTest(
             "GET" to "/projects/prj_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/store-page",
             "GET" to "/projects/prj_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/builds",
             "POST" to "/projects/prj_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/builds/extra",
+            // 서비스끼리 부르는 경로는 밖에 열지 않는다.
+            "POST" to "/internal/review-requests",
+            "POST" to "/internal/review-results",
+            "GET" to "/internal/anything",
+            "POST" to "/reviews",
+            "DELETE" to "/reviews/rvw_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "GET" to "/reviews/rvw_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/approval",
+            "POST" to "/reviews/rvw_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/decision",
             "GET" to "/",
         )
 
@@ -156,6 +164,72 @@ class GatewayTest(
             "PUT" to "/projects/$projectId/store-page",
             "POST" to "/projects/$projectId/builds",
             "POST" to "/projects/$projectId/review-requests",
+        )
+
+        routes.forEach { (method, path) ->
+            assertProblem(send(method, path, body = "{}"), 401, "GATEWAY-001", "$method $path")
+        }
+        assertTrue(upstream.received.isEmpty(), "뒤 서비스가 받은 요청: ${upstream.received.map { it.method + " " + it.path }}")
+    }
+
+    @Test
+    @DisplayName("review의 경로는 메서드, 경로, 쿼리, 본문을 그대로 넘기고, review의 키로 서명한 내부 토큰을 싣는다")
+    fun forwardsReviewRoutes() {
+        val reviewId = "rvw_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        val routes = listOf(
+            Triple("GET", "/reviews", null),
+            Triple("GET", "/reviews/$reviewId", null),
+            Triple("POST", "/reviews/$reviewId/approval", null),
+            Triple("POST", "/reviews/$reviewId/rejection", """{"reason":"사유"}"""),
+        )
+
+        routes.forEach { (method, path, body) ->
+            upstream.reset()
+            upstream.activeTokens["valid-token"] = "usr_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            upstream.reply(path, FakeUpstream.Reply(200, "application/json", """{"ok":true}"""))
+
+            val response = send(method, path, body = body, headers = mapOf("Authorization" to "Bearer valid-token"))
+
+            assertEquals(200, response.statusCode(), "$method $path 응답: ${response.body()}")
+            val forwarded = upstream.receivedAt(path).single()
+            assertEquals(method, forwarded.method)
+            assertEquals(body.orEmpty(), forwarded.body)
+            assertNull(forwarded.header("Authorization"), "액세스 토큰이 뒤로 넘어갔다")
+            val jwt = SignedJWT.parse(forwarded.header("X-Internal-Token"))
+            assertEquals(REVIEW_KID, jwt.header.keyID)
+            assertTrue(jwt.verify(MACVerifier(Base64.getDecoder().decode(REVIEW_KEY))), "review의 키로 서명하지 않았다")
+            // auth나 studio의 키로는 확인되지 않는다.
+            assertFalse(jwt.verify(MACVerifier(Base64.getDecoder().decode(KEY))))
+            assertFalse(jwt.verify(MACVerifier(Base64.getDecoder().decode(STUDIO_KEY))))
+            assertEquals("gateway", jwt.jwtClaimsSet.issuer)
+            assertEquals(listOf("review"), jwt.jwtClaimsSet.audience)
+            assertEquals("usr_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", jwt.jwtClaimsSet.subject)
+            // 계정 타입은 auth가 답한 값 그대로 싣는다. 심사자인지는 review가 본다.
+            assertEquals("CREATOR", jwt.jwtClaimsSet.getStringClaim("account_type"))
+        }
+    }
+
+    @Test
+    @DisplayName("review의 목록은 쿼리를 그대로 넘긴다")
+    fun forwardsReviewListQuery() {
+        upstream.activeTokens["valid-token"] = "usr_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        upstream.reply("/reviews", FakeUpstream.Reply(200, "application/json", """{"items":[]}"""))
+
+        val response = send("GET", "/reviews?page=2&size=5", headers = mapOf("Authorization" to "Bearer valid-token"))
+
+        assertEquals(200, response.statusCode(), response.body())
+        assertEquals("page=2&size=5", upstream.receivedAt("/reviews").single().query)
+    }
+
+    @Test
+    @DisplayName("review의 경로는 토큰이 없으면 401이고 뒤 서비스를 부르지 않는다")
+    fun requiresLoginForReviewRoutes() {
+        val reviewId = "rvw_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        val routes = listOf(
+            "GET" to "/reviews",
+            "GET" to "/reviews/$reviewId",
+            "POST" to "/reviews/$reviewId/approval",
+            "POST" to "/reviews/$reviewId/rejection",
         )
 
         routes.forEach { (method, path) ->
@@ -478,6 +552,9 @@ class GatewayTest(
         const val STUDIO_KID = "test-studio-key"
         const val STUDIO_KEY = "dGVzdC1rZXktMi10ZXN0LWtleS0yLXRlc3Qta2V5LTI="
 
+        const val REVIEW_KID = "test-review-key"
+        const val REVIEW_KEY = "dGVzdC1rZXktMy10ZXN0LWtleS0zLXRlc3Qta2V5LTM="
+
         val upstream = FakeUpstream()
 
         @JvmStatic
@@ -490,6 +567,9 @@ class GatewayTest(
             registry.add("gateway.studio.url") { "http://127.0.0.1:${upstream.port}" }
             registry.add("gateway.studio.internal-token.kid") { STUDIO_KID }
             registry.add("gateway.studio.internal-token.key") { STUDIO_KEY }
+            registry.add("gateway.review.url") { "http://127.0.0.1:${upstream.port}" }
+            registry.add("gateway.review.internal-token.kid") { REVIEW_KID }
+            registry.add("gateway.review.internal-token.key") { REVIEW_KEY }
             // 시간 초과 테스트가 오래 걸리지 않게 상한을 줄인다.
             registry.add("spring.http.clients.read-timeout") { "1s" }
         }
