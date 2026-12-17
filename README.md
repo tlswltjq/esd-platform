@@ -119,6 +119,7 @@ curl -i localhost:8080/projects -H 'Authorization: Bearer <accessToken>' -H 'Con
 | `PUT /projects/{id}/store-page` | `studio` | 필요 |
 | `POST /projects/{id}/builds` | `studio` | 필요 |
 | `POST /projects/{id}/review-requests` | `studio` | 필요 |
+| `POST /projects/{id}/release-requests` | `studio` | 필요 |
 | `GET /reviews`, `GET /reviews/{id}` | `review` | 필요 |
 | `POST /reviews/{id}/approval`, `POST /reviews/{id}/rejection` | `review` | 필요 |
 
@@ -195,7 +196,7 @@ curl -i localhost:8080/projects -H 'Authorization: Bearer <accessToken>' -H 'Con
 - 넘기는 호출은 프로젝트 행을 잠근 채로 한다(연결 1초, 응답 5초까지 기다린다). `review`는 받았는데 `studio`의 저장이 실패하면 `review`에만 심사가 남고, 다시 요청하면 새 id로 하나 더 생긴다. 이 틈은 넘기는 일을 요청과 떼어 내는 10단계에서 메운다.
 - 출시 요청([#323][issue-323]): 지금 `contentVersion`이 `APPROVED`인 심사 요청이 있어야 한다. 그 심사 요청의 스냅샷을 그대로 `catalog`의 `POST /internal/releases`에 넘긴다. 승인 뒤 내용을 고쳤으면 버전이 올라 다시 심사받아야 한다.
 - `catalog`가 `2xx`와 `releasedAt`으로 응답하면 `release_request`를 `COMPLETED`로 저장한다. 호출이 실패하면(연결 실패, 타임아웃, `4xx`, `5xx`, 읽지 못한 응답) `502`이고 저장하지 않는다. 같은 요청을 다시 보내면 된다.
-- 멱등 키는 (프로젝트, `contentVersion`)이다. 이미 출시한 버전을 다시 요청하면 `catalog`를 호출하지 않고 저장된 요청을 답한다. 게이트웨이 라우팅은 아직 없다([#357][issue-357]).
+- 멱등 키는 (프로젝트, `contentVersion`)이다. 이미 출시한 버전을 다시 요청하면 `catalog`를 호출하지 않고 저장된 요청을 답한다. `gateway`가 이 경로를 `studio`로 라우팅한다([#357][issue-357]). `catalog`로 가는 라우팅은 없다.
 - `catalog` 호출은 심사 요청과 같이 프로젝트 행 잠금과 트랜잭션 안에서 한다. `catalog`는 저장했는데 `studio`의 커밋이 실패하면 `catalog`에만 출시가 남고, 재요청은 새 id로 넘어가 `catalog`에 같은 버전의 이력이 하나 더 생긴다(상품은 그대로다). 10단계에서 해소한다.
 - 수정, 빌드 등록, 심사 요청, 출시 요청은 프로젝트 행을 잠그고 한다. 같은 프로젝트에 동시에 들어온 요청은 차례로 처리된다.
 
