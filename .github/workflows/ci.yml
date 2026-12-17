@@ -79,7 +79,7 @@ jobs:
         run: ./gradlew build --no-daemon
 
   catalog:
-    # 아직 뼈대라 DB가 없다. Docker를 쓰지 않는다.
+    # auth와 같다. DB 테스트가 PostgreSQL을 Docker 컨테이너로 띄운다.
     runs-on: [self-hosted, esd, sng]
     timeout-minutes: 20
     env:
