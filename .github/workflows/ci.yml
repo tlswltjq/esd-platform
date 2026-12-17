@@ -77,3 +77,19 @@ jobs:
         run: java -version
       - name: 빌드와 테스트
         run: ./gradlew build --no-daemon
+
+  catalog:
+    # 아직 뼈대라 DB가 없다. Docker를 쓰지 않는다.
+    runs-on: [self-hosted, esd, sng]
+    timeout-minutes: 20
+    env:
+      GRADLE_USER_HOME: /opt/actions-runner-esd/gradle-home
+    defaults:
+      run:
+        working-directory: catalog
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: JDK 확인
+        run: java -version
+      - name: 빌드와 테스트
+        run: ./gradlew build --no-daemon
