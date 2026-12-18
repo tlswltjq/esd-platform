@@ -18,5 +18,11 @@ class RequestIdReusedException : RuntimeException("REQUEST_ID_REUSED")
 // 같은 멱등 키의 주문이 이미 저장돼 있다. 동시에 온 같은 요청 중 늦은 쪽이 받는다.
 class DuplicateOrderRequestException : RuntimeException("DUPLICATE_ORDER_REQUEST")
 
+// page, size가 받을 수 있는 범위 밖이다. 입력값은 담지 않는다.
+class InvalidPageException : RuntimeException("INVALID_PAGE")
+
+// 그 구매자의 주문 중에 그 id가 없다. 없는 주문, 남의 주문, id 형식 오류를 구분하지 않는다.
+class OrderNotFoundException : RuntimeException("ORDER_NOT_FOUND")
+
 // catalog에서 상품을 읽지 못했다. 닿지 못함, 시간 초과, 거절, 읽을 수 없는 응답을 구분하지 않는다.
 class CatalogUnavailableException(cause: Throwable?) : RuntimeException("CATALOG_UNAVAILABLE", cause)

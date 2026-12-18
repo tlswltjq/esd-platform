@@ -19,6 +19,11 @@ value class AccountId(val value: String) {
 @JvmInline
 value class OrderId(val value: String) {
     companion object {
+        private val PATTERN = Regex("^ord_[0-9a-f]{32}$")
+
+        // 형식이 맞지 않으면 null이다.
+        fun parse(raw: String?): OrderId? = raw?.takeIf { PATTERN.matches(it) }?.let { OrderId(it) }
+
         fun generate(): OrderId = OrderId("ord_" + UUID.randomUUID().toString().replace("-", ""))
     }
 }

@@ -1,13 +1,19 @@
 package com.esd.order.api
 
 import com.esd.order.application.CreateOrder
+import com.esd.order.application.GetMyOrder
+import com.esd.order.application.ListMyOrders
 import com.esd.order.domain.Order
+import com.esd.order.domain.OrderPage
 import java.time.Instant
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
 import org.springframework.security.core.annotation.AuthenticationPrincipal
+import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
+import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 
 // Presentation 레이어. 요청을 받아 Business에 넘기고 응답을 만든다. 기능 하나에 Business 클래스 하나가 대응한다.
@@ -16,7 +22,22 @@ import org.springframework.web.bind.annotation.RestController
 @RestController
 class OrderController(
     private val createOrder: CreateOrder,
+    private val listMyOrders: ListMyOrders,
+    private val getMyOrder: GetMyOrder,
 ) {
+    // 내 주문의 목록. 최근 순이다.
+    @GetMapping("/orders")
+    fun list(
+        @AuthenticationPrincipal buyer: AccountCaller,
+        @RequestParam(defaultValue = "0") page: Int,
+        @RequestParam(defaultValue = "20") size: Int,
+    ): OrderListResponse = OrderListResponse.from(listMyOrders.execute(buyer.accountId, page, size))
+
+    // 내 주문 하나. 없는 주문, 남의 주문, id 형식 오류는 모두 404다.
+    @GetMapping("/orders/{orderId}")
+    fun get(@AuthenticationPrincipal buyer: AccountCaller, @PathVariable orderId: String): OrderResponse =
+        OrderResponse.from(getMyOrder.execute(buyer.accountId, orderId))
+
     // 새 주문이면 201, 같은 requestId의 주문이 이미 있어 그것을 돌려주면 200이다.
     @PostMapping("/orders")
     fun create(@AuthenticationPrincipal buyer: AccountCaller, @RequestBody request: CreateOrderRequest): ResponseEntity<OrderResponse> {
@@ -61,5 +82,17 @@ data class OrderResponse(
             createdAt = order.createdAt,
             expiresAt = order.expiresAt,
         )
+    }
+}
+
+data class OrderListResponse(
+    val items: List<OrderResponse>,
+    val page: Int,
+    val size: Int,
+    val total: Long,
+) {
+    companion object {
+        fun from(page: OrderPage): OrderListResponse =
+            OrderListResponse(page.items.map { OrderResponse.from(it) }, page.page, page.size, page.total)
     }
 }
