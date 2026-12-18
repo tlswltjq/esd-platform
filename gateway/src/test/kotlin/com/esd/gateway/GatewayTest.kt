@@ -29,7 +29,7 @@ import org.springframework.boot.test.web.server.LocalServerPort
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
 
-// 게이트웨이를 실제 포트에 띄우고 HTTP로 두드린다. 뒤 서비스(auth, studio) 자리에는 가짜 HTTP 서버를 세운다.
+// 게이트웨이를 실제 포트에 띄우고 HTTP로 두드린다. 뒤 서비스(auth, studio, review, store) 자리에는 가짜 HTTP 서버를 세운다.
 // DB도 Docker도 쓰지 않는다. 실제 auth와 함께 띄워 확인하는 절차는 README에 있다.
 @ExtendWith(OutputCaptureExtension::class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -105,8 +105,14 @@ class GatewayTest(
             "POST" to "/internal/releases",
             "GET" to "/internal/products",
             "GET" to "/internal/products/my-game",
-            "GET" to "/products",
             "GET" to "/projects/prj_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/release-requests",
+            // store는 조회만 연다.
+            "POST" to "/products",
+            "PUT" to "/products/my-game",
+            "DELETE" to "/products/my-game",
+            "GET" to "/products/my-game/builds",
+            "POST" to "/genres",
+            "GET" to "/genres/RPG",
             "POST" to "/reviews",
             "DELETE" to "/reviews/rvw_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             "GET" to "/reviews/rvw_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/approval",
@@ -244,6 +250,79 @@ class GatewayTest(
             assertProblem(send(method, path, body = "{}"), 401, "GATEWAY-001", "$method $path")
         }
         assertTrue(upstream.received.isEmpty(), "뒤 서비스가 받은 요청: ${upstream.received.map { it.method + " " + it.path }}")
+    }
+
+    @Test
+    @DisplayName("store의 경로는 로그인 없이 넘긴다. 토큰 검사를 호출하지 않고 내부 토큰도 싣지 않는다")
+    fun forwardsStoreRoutesAnonymously() {
+        val paths = listOf("/products", "/products/my-game", "/genres")
+
+        paths.forEach { path ->
+            upstream.reset()
+            upstream.reply(path, FakeUpstream.Reply(200, "application/json", """{"ok":true}"""))
+
+            val response = send("GET", path)
+
+            assertEquals(200, response.statusCode(), "GET $path 응답: ${response.body()}")
+            assertEquals("""{"ok":true}""", response.body())
+            val forwarded = upstream.receivedAt(path).single()
+            assertEquals("GET", forwarded.method)
+            assertNull(forwarded.header("X-Internal-Token"), "내부 토큰이 실렸다")
+            assertTrue(upstream.receivedAt("/tokens/introspect").isEmpty())
+        }
+    }
+
+    @Test
+    @DisplayName("store의 경로는 토큰을 함께 보내도 검사하지 않고, 액세스 토큰과 밖에서 온 내부 토큰을 넘기지 않는다")
+    fun dropsCredentialsOnStoreRoutes() {
+        upstream.reply("/products", FakeUpstream.Reply(200, "application/json", """{"items":[]}"""))
+
+        // 유효하지 않은 토큰이어도 익명 경로라 401이 아니다.
+        val response = send(
+            "GET",
+            "/products",
+            headers = mapOf("Authorization" to "Bearer expired-or-unknown", "X-Internal-Token" to "forged.internal.token"),
+        )
+
+        assertEquals(200, response.statusCode(), response.body())
+        val forwarded = upstream.receivedAt("/products").single()
+        assertNull(forwarded.header("Authorization"))
+        assertNull(forwarded.header("X-Internal-Token"))
+        assertTrue(upstream.receivedAt("/tokens/introspect").isEmpty())
+    }
+
+    @Test
+    @DisplayName("store의 목록은 쿼리를 그대로 넘긴다")
+    fun forwardsStoreListQuery() {
+        upstream.reply("/products", FakeUpstream.Reply(200, "application/json", """{"items":[]}"""))
+
+        val response = send("GET", "/products?page=1&size=5&q=%EA%B2%8C%EC%9E%84&genres=RPG,ACTION&genres=PUZZLE&sort=PRICE_ASC")
+
+        assertEquals(200, response.statusCode(), response.body())
+        // 값은 같고 인코딩만 다르다. 게이트웨이가 쿼리를 다시 인코딩하면서 쉼표가 %2C가 된다. store는 디코딩한 값으로 읽는다.
+        // 이미 인코딩된 한글은 두 번 인코딩되지 않는다.
+        assertEquals(
+            "page=1&size=5&q=%EA%B2%8C%EC%9E%84&genres=RPG%2CACTION&genres=PUZZLE&sort=PRICE_ASC",
+            upstream.receivedAt("/products").single().query,
+        )
+    }
+
+    @Test
+    @DisplayName("store의 4xx는 다른 뒤 서비스와 같은 정책으로 넘긴다")
+    fun passesStore4xx() {
+        upstream.reply(
+            "/products/no-such-game",
+            FakeUpstream.Reply(
+                404,
+                "application/problem+json",
+                """{"type":"about:blank","title":"Not Found","status":404,"detail":"상품을 찾을 수 없습니다.","code":"STORE-001","traceId":"aaaaaaaaaaaaaaaa"}""",
+            ),
+        )
+
+        val response = send("GET", "/products/no-such-game")
+
+        assertProblem(response, 404, "STORE-001")
+        assertNotEquals("aaaaaaaaaaaaaaaa", traceIdOf(response.body()))
     }
 
     // ---- 토큰 검사와 내부 토큰 ----
@@ -578,6 +657,7 @@ class GatewayTest(
             registry.add("gateway.review.url") { "http://127.0.0.1:${upstream.port}" }
             registry.add("gateway.review.internal-token.kid") { REVIEW_KID }
             registry.add("gateway.review.internal-token.key") { REVIEW_KEY }
+            registry.add("gateway.store.url") { "http://127.0.0.1:${upstream.port}" }
             // 시간 초과 테스트가 오래 걸리지 않게 상한을 줄인다.
             registry.add("spring.http.clients.read-timeout") { "1s" }
         }
