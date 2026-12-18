@@ -1,7 +1,15 @@
 package com.esd.payment.api
 
 import com.esd.payment.domain.BalanceLimitExceededException
+import com.esd.payment.domain.InsufficientBalanceException
 import com.esd.payment.domain.InvalidChargeRequestException
+import com.esd.payment.domain.InvalidPaymentRequestException
+import com.esd.payment.domain.OrderExpiredException
+import com.esd.payment.domain.OrderNotFoundException
+import com.esd.payment.domain.OrderNotPayableException
+import com.esd.payment.domain.OrderResultRejectedException
+import com.esd.payment.domain.OrderUnavailableException
+import com.esd.payment.domain.PaymentNotFoundException
 import com.esd.payment.domain.RequestIdReusedException
 import org.slf4j.LoggerFactory
 import org.springframework.http.HttpHeaders
@@ -31,6 +39,28 @@ class ApiExceptionHandler(
 
     @ExceptionHandler(BalanceLimitExceededException::class)
     fun balanceLimitExceeded(e: BalanceLimitExceededException): ResponseEntity<Any> = respond(ErrorCode.BALANCE_LIMIT_EXCEEDED)
+
+    @ExceptionHandler(InvalidPaymentRequestException::class)
+    fun invalidPaymentRequest(e: InvalidPaymentRequestException): ResponseEntity<Any> = respond(ErrorCode.INVALID_PAYMENT_REQUEST)
+
+    @ExceptionHandler(OrderNotFoundException::class)
+    fun orderNotFound(e: OrderNotFoundException): ResponseEntity<Any> = respond(ErrorCode.ORDER_NOT_FOUND)
+
+    @ExceptionHandler(OrderExpiredException::class)
+    fun orderExpired(e: OrderExpiredException): ResponseEntity<Any> = respond(ErrorCode.ORDER_EXPIRED)
+
+    @ExceptionHandler(OrderNotPayableException::class)
+    fun orderNotPayable(e: OrderNotPayableException): ResponseEntity<Any> = respond(ErrorCode.ORDER_NOT_PAYABLE)
+
+    @ExceptionHandler(InsufficientBalanceException::class)
+    fun insufficientBalance(e: InsufficientBalanceException): ResponseEntity<Any> = respond(ErrorCode.INSUFFICIENT_BALANCE)
+
+    @ExceptionHandler(PaymentNotFoundException::class)
+    fun paymentNotFound(e: PaymentNotFoundException): ResponseEntity<Any> = respond(ErrorCode.PAYMENT_NOT_FOUND)
+
+    // 원인은 HttpOrderPaymentSender가 이미 로그에 남겼다.
+    @ExceptionHandler(OrderUnavailableException::class, OrderResultRejectedException::class)
+    fun orderUnavailable(e: RuntimeException): ResponseEntity<Any> = respond(ErrorCode.ORDER_UNAVAILABLE)
 
     // 위에서 잡지 않은 모든 예외. 원인은 로그에만 남기고, 응답과는 traceId로 잇는다.
     @ExceptionHandler(Exception::class)

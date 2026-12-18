@@ -31,8 +31,13 @@ class WalletEntryEntity(
     @Column(name = "balance_after", nullable = false)
     val balanceAfter: Long,
 
-    @Column(name = "request_id", nullable = false, length = 36)
-    val requestId: String,
+    // 충전의 멱등 키. 충전에만 있다.
+    @Column(name = "request_id", length = 36)
+    val requestId: String?,
+
+    // 차감한 결제의 id. 결제에만 있다.
+    @Column(name = "payment_id", length = 36)
+    val paymentId: String?,
 
     @Column(name = "created_at", nullable = false)
     val createdAt: Instant,

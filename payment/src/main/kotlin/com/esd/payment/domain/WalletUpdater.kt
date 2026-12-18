@@ -36,8 +36,38 @@ class WalletUpdater(
             amount = request.amount,
             balanceAfter = balanceAfter,
             requestId = request.requestId,
+            paymentId = null,
             createdAt = now,
         )
+        save(entry)
+        return entry
+    }
+
+    // 잔액이 충분하면 줄이고 원장에 결제 한 줄을 더한 뒤 true다. 부족하면 아무것도 바꾸지 않고 false다.
+    // lock을 먼저 호출해야 한다. 잠근 뒤에 잔액을 확인하므로 동시에 온 결제가 같은 잔액을 두 번 쓰지 못한다.
+    fun pay(accountId: AccountId, paymentId: PaymentId, amount: Long, now: Instant): Boolean {
+        val wallet = walletRepository.findForUpdate(accountId.value) ?: throw IllegalStateException("잠근 잔액 행이 없다")
+        if (wallet.balance < amount) {
+            return false
+        }
+        wallet.balance -= amount
+        wallet.updatedAt = now
+        save(
+            WalletEntry(
+                id = WalletEntryId.generate(),
+                accountId = accountId,
+                type = WalletEntryType.PAYMENT,
+                amount = amount,
+                balanceAfter = wallet.balance,
+                requestId = null,
+                paymentId = paymentId,
+                createdAt = now,
+            ),
+        )
+        return true
+    }
+
+    private fun save(entry: WalletEntry) {
         walletEntryRepository.save(
             WalletEntryEntity(
                 entryId = entry.id.value,
@@ -46,10 +76,10 @@ class WalletUpdater(
                 amount = entry.amount,
                 balanceAfter = entry.balanceAfter,
                 requestId = entry.requestId,
+                paymentId = entry.paymentId?.value,
                 createdAt = entry.createdAt,
             ),
         )
-        return entry
     }
 
     companion object {

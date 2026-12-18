@@ -26,6 +26,7 @@ class WalletReader(
         amount = amount,
         balanceAfter = balanceAfter,
         requestId = requestId,
+        paymentId = paymentId?.let { PaymentId(it) },
         createdAt = createdAt,
     )
 }

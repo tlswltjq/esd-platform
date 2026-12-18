@@ -40,6 +40,8 @@ class SecurityConfiguration {
                 it.requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
                 // 재화의 모든 경로는 구매자(MEMBER)만 쓴다. 누구의 잔액인지는 토큰의 계정으로 정한다.
                 it.requestMatchers("/wallet", "/wallet/**").hasRole(MEMBER)
+                // 주문 결제도 구매자만 쓴다. 누구의 결제인지는 토큰의 계정으로 정한다.
+                it.requestMatchers("/payments", "/payments/**").hasRole(MEMBER)
                 // 여기에 적지 않은 경로는 아무도 쓰지 못한다. 경로를 더하고 규칙을 빠뜨리면 열리는 것이 아니라 막힌다.
                 it.anyRequest().denyAll()
             }

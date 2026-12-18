@@ -18,14 +18,19 @@ data class WalletEntry(
     val amount: Long,
     // 이 줄을 반영한 뒤의 잔액.
     val balanceAfter: Long,
-    // 충전 요청의 멱등 키. 계정마다 유일하다.
-    val requestId: String,
+    // 충전 요청의 멱등 키. 계정마다 유일하다. 충전에만 있다.
+    val requestId: String?,
+    // 차감한 결제. 결제에만 있다.
+    val paymentId: PaymentId?,
     val createdAt: Instant,
 )
 
 enum class WalletEntryType {
     // 충전. 잔액이 늘어난다.
     CHARGE,
+
+    // 주문 결제. 잔액이 줄어든다.
+    PAYMENT,
 }
 
 // 검증을 거친 충전 요청(ChargeRequestValidator).

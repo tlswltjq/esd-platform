@@ -202,7 +202,7 @@ class WalletApiTest(
     @Test
     @DisplayName("규칙에 적지 않은 경로는 구매자에게도 403이다")
     fun deniesUnlistedPaths() {
-        assertProblem(payment.get("/payments"), 403, "PAYMENT-002")
+        assertProblem(payment.get("/orders"), 403, "PAYMENT-002")
         assertProblem(payment.get("/internal/anything"), 403, "PAYMENT-002")
         assertProblem(payment.get("/actuator/env"), 403, "PAYMENT-002")
     }

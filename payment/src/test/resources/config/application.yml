@@ -3,3 +3,11 @@ internal-token:
   # 테스트용 키. 비밀 값은 base64로 적은 32바이트다. 운영 키가 아니다.
   # 발급자를 적지 않은 gateway의 키 둘, 다른 서비스의 키 둘.
   keys: "test-key-1:dGVzdC1rZXktMS10ZXN0LWtleS0xLXRlc3Qta2V5LTE=,test-key-2:dGVzdC1rZXktMi10ZXN0LWtleS0yLXRlc3Qta2V5LTI=,store:store-key-1:c3RvcmUta2V5LXN0b3JlLWtleS1zdG9yZS1rZXktMzI=,catalog:catalog-key-1:Y2F0YWxvZy1rZXktY2F0YWxvZy1rZXktY2F0YWxvZy0="
+
+order:
+  # 기본값은 아무도 듣지 않는 주소다. order를 호출하는 테스트만 가짜 서버의 주소로 바꾼다(FakeOrder).
+  url: http://127.0.0.1:1
+  internal-token:
+    # 테스트용 키. 운영 키가 아니다. order의 테스트 설정에 있는 payment 키와 같은 값이다.
+    kid: payment-key-1
+    key: cGF5bWVudC1rZXktcGF5bWVudC1rZXktcGF5bWVudC0=

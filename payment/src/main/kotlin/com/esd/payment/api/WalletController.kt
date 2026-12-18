@@ -55,7 +55,8 @@ data class ChargeResponse(
     companion object {
         fun from(entry: WalletEntry): ChargeResponse = ChargeResponse(
             id = entry.id.value,
-            requestId = entry.requestId,
+            // 충전의 원장에는 멱등 키가 항상 있다.
+            requestId = checkNotNull(entry.requestId),
             amount = entry.amount,
             balanceAfter = entry.balanceAfter,
             createdAt = entry.createdAt,

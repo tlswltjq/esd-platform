@@ -8,3 +8,27 @@ class RequestIdReusedException : RuntimeException("REQUEST_ID_REUSED")
 
 // 충전하면 잔액이 상한을 넘는다.
 class BalanceLimitExceededException : RuntimeException("BALANCE_LIMIT_EXCEEDED")
+
+// 결제 요청의 입력이 규칙에 맞지 않는다. 입력값은 담지 않는다.
+class InvalidPaymentRequestException : RuntimeException("INVALID_PAYMENT_REQUEST")
+
+// 없는 주문이거나 남의 주문이다. 둘을 구분하지 않는다.
+class OrderNotFoundException : RuntimeException("ORDER_NOT_FOUND")
+
+// 결제 가능 시간이 지난 주문이다.
+class OrderExpiredException : RuntimeException("ORDER_EXPIRED")
+
+// 주문의 상태가 결제를 받을 수 없다(이미 끝난 주문 등).
+class OrderNotPayableException : RuntimeException("ORDER_NOT_PAYABLE")
+
+// 잔액이 결제 금액보다 적다.
+class InsufficientBalanceException : RuntimeException("INSUFFICIENT_BALANCE")
+
+// 없는 결제이거나 남의 결제다. 둘을 구분하지 않는다.
+class PaymentNotFoundException : RuntimeException("PAYMENT_NOT_FOUND")
+
+// order를 호출하지 못했거나 쓸 수 없는 응답을 받았다. 원인은 로그에만 남긴다.
+class OrderUnavailableException(cause: Throwable?) : RuntimeException("ORDER_UNAVAILABLE", cause)
+
+// order가 결제 결과를 받지 않았다. 그 주문이 이 결제로 진행 중이 아니다.
+class OrderResultRejectedException : RuntimeException("ORDER_RESULT_REJECTED")
