@@ -390,7 +390,7 @@ curl -i localhost:8080/genres
 | Presentation | 외부 요청을 받고 응답을 만든다 | 컨트롤러, 요청·응답 타입 |
 | Business | 업무의 흐름을 적는다. 상세 구현을 몰라도 흐름이 읽혀야 한다 | 서비스 |
 | Implement | 업무를 이루는 상세 구현 로직을 가진 도구 클래스 | 조회, 저장, 검증을 맡는 클래스 |
-| Data Access | DB나 다른 서비스 같은 자원에 접근한다 | 리포지토리, 다른 서비스의 API 호출 |
+| Data Access | DB나 다른 서비스 같은 자원에 접근한다 | 리포지토리, 다른 서비스 호출의 HTTP 구현 |
 
 레이어 사이의 참조는 네 가지 규칙을 따른다.
 
@@ -399,7 +399,8 @@ curl -i localhost:8080/genres
 3. 레이어를 건너뛰지 않는다. Business는 Data Access를 직접 참조하지 않고 Implement를 거친다.
 4. 같은 레이어끼리는 참조하지 않는다. Implement만 예외로 서로 참조할 수 있다.
 
-- 다른 서비스를 부르는 호출은 인터페이스로 분리한다. 인터페이스와 구현 모두 Data Access(`storage`)에 둔다. Implement는 인터페이스만 주입받고, `LayerRulesTest`가 `storage` 밖에서 HTTP 구현(`Http...`)을 참조하지 않는지 검사한다. 인터페이스의 반환 타입은 `storage`의 DTO이고, `domain` 값으로의 변환과 예외 변환은 Implement가 맡는다.
+- 다른 서비스 호출은 port(interface)로 분리한다. port는 사용하는 쪽인 Implement(`domain`)에 두고, HTTP 구현(`Http...`)은 Data Access(`storage`)에 둔다. 호출, `domain` 값으로의 변환, 예외 변환은 구현이 맡는다. Business는 port만 주입받는다.
+- 그래서 규칙 2에 예외가 하나 있다. Data Access는 port와 `domain`의 값, 예외를 참조할 수 있다. Presentation, Business, Implement class(`@Component`)는 참조하지 않는다.
 - DB, 파일 저장소, 메일에는 인터페이스를 따로 만들지 않는다.
 
 (근거: [#1][issue-1])
@@ -410,11 +411,11 @@ curl -i localhost:8080/genres
 |---|---|---|
 | `api` | Presentation | `...Controller`, 요청·응답 타입 |
 | `application` | Business | 기능 하나에 클래스 하나. 동사로 시작한다 (`RegisterAccount`, `Login`, `GetMyAccount`) |
-| `domain` | Implement | 맡은 일을 이름 끝에 적는다 (`AccountReader`, `AccountAppender`, `PasswordHasher`) |
-| `storage` | Data Access | `...Entity`, `...Repository`. 다른 서비스의 API는 `...Api`(인터페이스)와 `Http...Api`(구현). 예: `CatalogApi`, `HttpCatalogApi` |
+| `domain` | Implement | 맡은 일을 이름 끝에 적는다 (`AccountReader`, `AccountAppender`, `PasswordHasher`). 다른 서비스 호출의 port도 같다 (`CatalogProductReader`, `ReleaseSender`) |
+| `storage` | Data Access | `...Entity`, `...Repository`. port의 구현은 `Http` + port 이름 (`HttpCatalogProductReader`, `HttpReleaseSender`) |
 
 - Business 클래스는 `@Service`이고 공개 메서드는 `execute` 하나다. 그 기능의 흐름만 적는다.
-- Implement 클래스는 `@Component`다. `domain`의 나머지 타입(값, 예외)은 레이어 사이를 오가는 타입이다.
+- Implement 클래스는 `@Component`다. port는 interface이고 구현(`storage`)이 `@Component`다. `domain`의 나머지 타입(값, 예외)은 레이어 사이를 오가는 타입이다.
 - 트랜잭션은 Business에서 연다. 여러 DB 작업을 하나로 묶어야 할 때만 연다.
 - 참조 규칙과 패키지 배치는 테스트(`LayerRulesTest`, ArchUnit)가 검사한다.
 

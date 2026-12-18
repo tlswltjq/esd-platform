@@ -41,7 +41,7 @@ class ApiExceptionHandler(
     @ExceptionHandler(InvalidRejectionReasonException::class)
     fun invalidRejectionReason(e: InvalidRejectionReasonException): ResponseEntity<Any> = respond(ErrorCode.INVALID_REJECTION_REASON)
 
-    // 원인은 StudioApi가 로그에 남겼다.
+    // 원인은 HttpReviewResultSender가 로그에 남겼다.
     @ExceptionHandler(StudioUnavailableException::class)
     fun studioUnavailable(e: StudioUnavailableException): ResponseEntity<Any> = respond(ErrorCode.STUDIO_UNAVAILABLE)
 

@@ -10,4 +10,4 @@ class InvalidPageException : RuntimeException("INVALID_PAGE")
 class InvalidSearchException : RuntimeException("INVALID_SEARCH")
 
 // catalog 조회에 실패했다. 연결 실패, 타임아웃, 거절, 읽지 못한 응답을 구분하지 않는다.
-class CatalogUnavailableException(cause: Throwable) : RuntimeException("CATALOG_UNAVAILABLE", cause)
+class CatalogUnavailableException(cause: Throwable?) : RuntimeException("CATALOG_UNAVAILABLE", cause)

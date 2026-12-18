@@ -44,7 +44,7 @@ class ReviewUnavailableException(cause: Throwable) : RuntimeException("REVIEW_UN
 class NotApprovedException : RuntimeException("NOT_APPROVED")
 
 // catalog가 출시 요청을 받지 못했다. 닿지 못함, 시간 초과, 거절을 구분하지 않는다.
-class CatalogUnavailableException(cause: Throwable) : RuntimeException("CATALOG_UNAVAILABLE", cause)
+class CatalogUnavailableException(cause: Throwable?) : RuntimeException("CATALOG_UNAVAILABLE", cause)
 
 // review가 알린 결과의 심사 요청이 없다. id의 모양이 틀린 경우도 같다.
 class ReviewRequestNotFoundException : RuntimeException("REVIEW_REQUEST_NOT_FOUND")
