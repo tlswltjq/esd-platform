@@ -21,6 +21,10 @@ class OrderReader(
         return orderRepository.findByOrderIdAndBuyerId(orderId.value, buyerId.value)?.toOrder() ?: throw OrderNotFoundException()
     }
 
+    // 주문의 지금 상태. 없는 주문은 OrderNotFoundException이다.
+    fun getStatus(orderId: OrderId): OrderStatus =
+        orderRepository.findById(orderId.value).map { OrderStatus.valueOf(it.status) }.orElseThrow { OrderNotFoundException() }
+
     // 그 구매자의 주문을 최근 순으로 한 페이지 읽는다. 생성 시각이 같으면 id 역순이다.
     fun findPage(buyerId: AccountId, query: PageQuery): OrderPage {
         val sort = Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("orderId"))

@@ -66,7 +66,7 @@ JDK 21이 없으면 Gradle이 내려받는다. `auth`, `studio`, `review`, `cata
 | `store` | `CATALOG_INTERNAL_TOKEN_KID`, `CATALOG_INTERNAL_TOKEN_KEY` | `catalog`를 조회할 때 내부 토큰에 서명하는 키. `catalog`의 `INTERNAL_TOKEN_KEYS`에 `store:`로 적힌 짝과 같아야 한다. 없으면 뜨지 않는다 | `k5`, `<base64>` |
 | `store` | `STORE_SYNC_INTERVAL`, `STORE_SYNC_ENABLED` | 동기화 간격(기본 `10s`)과 주기 동기화 여부(기본 `true`) | `10s`, `true` |
 | `order` | `SPRING_DATASOURCE_URL`, `..._USERNAME`, `..._PASSWORD` | `auth`와 같은 뜻. 데이터베이스는 따로 둔다 | `jdbc:postgresql://localhost:5432/order` |
-| `order` | `INTERNAL_TOKEN_KEYS` | 내부 토큰을 확인하는 키. 발급자를 적지 않은 항목은 `gateway`의 키다. 없으면 뜨지 않는다 | `k7:<base64>` |
+| `order` | `INTERNAL_TOKEN_KEYS` | 내부 토큰을 확인하는 키. 발급자를 적지 않은 항목은 `gateway`의 키다. `payment`가 결제용 내부 API를 호출할 때 쓰는 키는 `payment:`로 적는다. 없으면 뜨지 않는다 | `k7:<base64>,payment:k8:<base64>` |
 | `order` | `CATALOG_URL` | `catalog`의 주소. 없으면 뜨지 않는다 | `http://localhost:8094` |
 | `order` | `CATALOG_INTERNAL_TOKEN_KID`, `CATALOG_INTERNAL_TOKEN_KEY` | `catalog`에서 상품을 읽을 때 내부 토큰에 서명하는 키. `catalog`의 `INTERNAL_TOKEN_KEYS`에 `order:`로 적힌 짝과 같아야 한다. 없으면 뜨지 않는다 | `k6`, `<base64>` |
 | `gateway` | `STUDIO_URL` | `studio`의 주소 | `http://localhost:8092` |
@@ -337,13 +337,21 @@ curl -i localhost:8080/orders -H 'Authorization: Bearer <accessToken>'
 - 멱등 키는 본문의 `requestId`다. unique는 (구매자, `requestId`)다. 같은 키의 재요청은 `catalog`를 호출하지 않고 저장된 주문을 답한다. 그 사이 상품이 바뀌었어도 같다. 대소문자만 다른 UUID는 같은 키다.
 - 같은 키의 요청이 동시에 오면 유일 제약이 하나만 통과시키고, 나머지는 저장된 주문을 `200`으로 답한다.
 - `catalog` 호출 동안 DB 트랜잭션을 열지 않는다. DB 쓰기는 주문 저장 하나다. 호출이 실패하면(연결 실패, 타임아웃 1초/5초, `404` 밖의 `4xx`, `5xx`, 읽지 못한 응답) 주문은 저장되지 않고, 같은 키로 다시 요청하면 된다.
-- 상태는 `PENDING` 하나다. `expiresAt`은 생성 30분 뒤이고 저장과 응답만 한다. 만료 처리와 `PAID`, `FAILED` 전환은 결제 단계에서 넣는다.
+- 상태는 `PENDING`, `PAYMENT_PROCESSING`, `PAID`, `FAILED`, `EXPIRED`다. 주문은 `PENDING`으로 생긴다. `expiresAt`은 생성 30분 뒤이고, 이 시각까지 결제를 시작할 수 있다. 만료된 주문을 `EXPIRED`로 바꾸는 처리는 아직 없다([#391][issue-391]).
 - 같은 상품의 주문이 여러 개 생기는 것은 막지 않는다. 이미 보유한 상품인지는 license 단계에서 확인한다.
 - 조회는 자기 주문만 본다. 남의 주문은 없는 주문과 같은 `404`(`ORDER-010`)다. 목록의 정렬은 `createdAt` 역순이고, 같으면 id 역순이다. 조회는 `catalog`를 호출하지 않는다.
+- 결제에 따른 상태 전환은 `payment`가 내부 API로 요청한다([#390][issue-390]). `payment`가 서명한 서비스 토큰만 받는다.
+
+  | 요청 | 성공 | 실패 |
+  |---|---|---|
+  | `POST /internal/orders/{orderId}/payment-admission` 결제 전. `paymentId`, `buyerId`를 받는다 | `200`. `PENDING → PAYMENT_PROCESSING`. `orderId`, `paymentId`, `amount`, `currency`, `expiresAt` | 없는 주문, 남의 주문은 `404`. 만료됐으면 `409`(`ORDER-011`). 끝난 주문이거나 다른 결제가 진행 중이면 `409`(`ORDER-012`) |
+  | `POST /internal/orders/{orderId}/payment-result` 결제 후. `paymentId`, `outcome`(`PAID`, `FAILED`, `CANCELED`)을 받는다 | `200`. `PAID`, `FAILED`로 끝내거나 `CANCELED`면 `PENDING`으로 되돌린다. `orderId`, `status` | 없는 주문은 `404`. 그 결제로 진행 중인 주문이 아니면 `409`(`ORDER-012`) |
+
+- 내부 API는 둘 다 `paymentId`에 멱등하다. 같은 요청을 다시 받으면 같은 응답이다. 전환은 조건부 update라 동시에 온 요청은 하나만 통과한다.
 - 응답에 구매자 id는 없다. table 이름은 `orders`다(`order`가 SQL 예약어다).
 - 오류 코드의 목록은 `order`의 `api/ErrorCode.kt`에 있다.
 
-(근거: [#374][issue-374], [#376][issue-376], [#377][issue-377])
+(근거: [#374][issue-374], [#376][issue-376], [#377][issue-377], [#385][issue-385], [#390][issue-390])
 
 ### 내부 토큰
 
@@ -505,6 +513,9 @@ curl -i localhost:8080/orders -H 'Authorization: Bearer <accessToken>'
 [issue-376]: https://github.com/tlswltjq/esd-platform/issues/376
 [issue-377]: https://github.com/tlswltjq/esd-platform/issues/377
 [issue-378]: https://github.com/tlswltjq/esd-platform/issues/378
+[issue-385]: https://github.com/tlswltjq/esd-platform/issues/385
+[issue-390]: https://github.com/tlswltjq/esd-platform/issues/390
+[issue-391]: https://github.com/tlswltjq/esd-platform/issues/391
 [issue-323]: https://github.com/tlswltjq/esd-platform/issues/323
 [issue-357]: https://github.com/tlswltjq/esd-platform/issues/357
 [issue-355]: https://github.com/tlswltjq/esd-platform/issues/355

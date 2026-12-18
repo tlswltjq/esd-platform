@@ -27,3 +27,14 @@ value class OrderId(val value: String) {
         fun generate(): OrderId = OrderId("ord_" + UUID.randomUUID().toString().replace("-", ""))
     }
 }
+
+// payment가 만든 결제 id. order는 만들지 않고 받기만 한다.
+@JvmInline
+value class PaymentId(val value: String) {
+    companion object {
+        private val PATTERN = Regex("^pay_[0-9a-f]{32}$")
+
+        // 형식이 맞지 않으면 null이다.
+        fun parse(raw: String?): PaymentId? = raw?.takeIf { PATTERN.matches(it) }?.let { PaymentId(it) }
+    }
+}

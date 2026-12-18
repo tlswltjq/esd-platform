@@ -4,6 +4,9 @@ import com.esd.order.domain.CatalogUnavailableException
 import com.esd.order.domain.FreeProductException
 import com.esd.order.domain.InvalidOrderRequestException
 import com.esd.order.domain.InvalidPageException
+import com.esd.order.domain.InvalidPaymentRequestException
+import com.esd.order.domain.OrderExpiredException
+import com.esd.order.domain.OrderNotPayableException
 import com.esd.order.domain.OrderNotFoundException
 import com.esd.order.domain.ProductChangedException
 import com.esd.order.domain.ProductNotFoundException
@@ -48,6 +51,15 @@ class ApiExceptionHandler(
 
     @ExceptionHandler(OrderNotFoundException::class)
     fun orderNotFound(e: OrderNotFoundException): ResponseEntity<Any> = respond(ErrorCode.ORDER_NOT_FOUND)
+
+    @ExceptionHandler(OrderExpiredException::class)
+    fun orderExpired(e: OrderExpiredException): ResponseEntity<Any> = respond(ErrorCode.ORDER_EXPIRED)
+
+    @ExceptionHandler(OrderNotPayableException::class)
+    fun orderNotPayable(e: OrderNotPayableException): ResponseEntity<Any> = respond(ErrorCode.ORDER_NOT_PAYABLE)
+
+    @ExceptionHandler(InvalidPaymentRequestException::class)
+    fun invalidPaymentRequest(e: InvalidPaymentRequestException): ResponseEntity<Any> = respond(ErrorCode.INVALID_PAYMENT_REQUEST)
 
     // 원인은 HttpCatalogProductReader가 이미 로그에 남겼다.
     @ExceptionHandler(CatalogUnavailableException::class)

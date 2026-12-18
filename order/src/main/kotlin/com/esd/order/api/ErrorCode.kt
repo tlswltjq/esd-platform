@@ -32,6 +32,16 @@ enum class ErrorCode(
     // 없는 주문, 남의 주문, id 형식 오류를 구분하지 않는다.
     ORDER_NOT_FOUND("ORDER-010", HttpStatus.NOT_FOUND, "주문을 찾을 수 없습니다."),
 
+    // 아래 셋은 payment가 호출하는 내부 API의 오류다.
+    ORDER_EXPIRED("ORDER-011", HttpStatus.CONFLICT, "결제 가능 시간이 지난 주문입니다."),
+    // 이미 끝난 주문, 다른 결제가 진행 중인 주문, 다른 결과가 적용된 주문.
+    ORDER_NOT_PAYABLE("ORDER-012", HttpStatus.CONFLICT, "주문의 상태가 이 요청을 받을 수 없습니다."),
+    INVALID_PAYMENT_REQUEST(
+        "ORDER-013",
+        HttpStatus.BAD_REQUEST,
+        "paymentId는 결제 id, buyerId는 계정 id, outcome은 PAID, FAILED, CANCELED 중 하나여야 합니다.",
+    ),
+
     // Spring이 컨트롤러에 닿기 전에 거절한 요청(깨진 JSON, 없는 경로, 지원하지 않는 메서드 등). 상태 코드는 Spring이 정한 것을 쓴다.
     REQUEST_REJECTED("ORDER-900", HttpStatus.BAD_REQUEST, "요청을 처리할 수 없습니다. 주소, 메서드, 본문 형식을 확인해 주세요."),
 
