@@ -28,6 +28,10 @@ enum class ErrorCode(
     // catalog에서 상품을 읽지 못했다. 주문은 저장되지 않았다. 같은 요청을 다시 보내면 된다.
     CATALOG_UNAVAILABLE("ORDER-008", HttpStatus.BAD_GATEWAY, "주문을 처리하지 못했습니다. 잠시 뒤 다시 요청해 주세요."),
 
+    INVALID_PAGE("ORDER-009", HttpStatus.BAD_REQUEST, "page는 0 이상 10000 이하, size는 1 이상 100 이하여야 합니다."),
+    // 없는 주문, 남의 주문, id 형식 오류를 구분하지 않는다.
+    ORDER_NOT_FOUND("ORDER-010", HttpStatus.NOT_FOUND, "주문을 찾을 수 없습니다."),
+
     // Spring이 컨트롤러에 닿기 전에 거절한 요청(깨진 JSON, 없는 경로, 지원하지 않는 메서드 등). 상태 코드는 Spring이 정한 것을 쓴다.
     REQUEST_REJECTED("ORDER-900", HttpStatus.BAD_REQUEST, "요청을 처리할 수 없습니다. 주소, 메서드, 본문 형식을 확인해 주세요."),
 

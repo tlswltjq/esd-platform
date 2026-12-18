@@ -15,7 +15,7 @@
 | `review/` | 심사자의 심사 | 8093 | 5단계: `studio`가 넘기는 심사 요청을 받아 저장한다. 심사자가 목록과 상세를 보고 승인하거나 반려하고, 판정을 `studio`에 알린다 |
 | `catalog/` | 출시된 상품의 정본 | 8094 | 6단계: `studio`의 출시 요청을 받아 상품으로 저장한다. 외부에 노출하지 않는다 |
 | `store/` | 출시된 상품의 조회 | 8095 | 7단계: `catalog`를 polling해 상품 사본을 동기화하고, 상품 목록·검색, 상세, 장르를 인증 없이 조회한다 |
-| `order/` | 구매자의 주문 | 8096 | 8단계: `catalog`에서 상품을 읽어 주문을 만든다. `gateway` 라우팅은 아직 없다 |
+| `order/` | 구매자의 주문 | 8096 | 8단계: `catalog`에서 상품을 읽어 주문을 만들고, 구매자가 자기 주문을 조회한다. `gateway` 라우팅은 아직 없다 |
 
 밖에는 `gateway`의 포트만 연다. 뒤 서비스의 포트는 열지 않는다.
 
@@ -321,6 +321,8 @@ curl -i localhost:8080/genres
 | 요청 | 호출 가능 | 성공 | 실패 |
 |---|---|---|---|
 | `POST /orders` 주문을 만든다. `requestId`(UUID), `productCode`, `contentVersion`, `amount`를 받는다 | 구매자(`MEMBER`) | 새 주문이면 `201`, 같은 `requestId`의 주문이 있으면 `200`. 본문은 `id`, `requestId`, `productCode`, `title`, `contentVersion`, `amount`, `currency`, `status`, `createdAt`, `expiresAt` | 입력이 규칙에 맞지 않으면 `400`, 없는 상품이면 `404`, 버전이나 가격이 다르면 `409`, 가격이 0이면 `409`, 같은 `requestId`로 다른 내용이면 `409`, `catalog`에서 읽지 못하면 `502` |
+| `GET /orders?page=&size=` 내 주문의 목록. 최근 순이다 | 구매자(`MEMBER`) | `200`. `items`(주문 생성의 응답과 같은 필드), `page`, `size`, `total`. 기본값은 `page` 0, `size` 20 | `page`가 0~10000, `size`가 1~100 밖이면 `400` |
+| `GET /orders/{orderId}` 내 주문 하나 | 구매자(`MEMBER`) | `200`. 주문 생성의 응답과 같은 본문 | 없는 주문, 남의 주문, 형식이 틀린 id는 `404` |
 
 - 요청의 `contentVersion`과 `amount`는 구매자가 본 값이다. `catalog`의 지금 값과 다르면 `409`(`ORDER-005`)로 답한다. 주문에는 요청 값이 아니라 `catalog`에서 읽은 값을 저장한다.
 - 멱등 키는 본문의 `requestId`다. unique는 (구매자, `requestId`)다. 같은 키의 재요청은 `catalog`를 호출하지 않고 저장된 주문을 답한다. 그 사이 상품이 바뀌었어도 같다. 대소문자만 다른 UUID는 같은 키다.
@@ -328,10 +330,11 @@ curl -i localhost:8080/genres
 - `catalog` 호출 동안 DB 트랜잭션을 열지 않는다. DB 쓰기는 주문 저장 하나다. 호출이 실패하면(연결 실패, 타임아웃 1초/5초, `404` 밖의 `4xx`, `5xx`, 읽지 못한 응답) 주문은 저장되지 않고, 같은 키로 다시 요청하면 된다.
 - 상태는 `PENDING` 하나다. `expiresAt`은 생성 30분 뒤이고 저장과 응답만 한다. 만료 처리와 `PAID`, `FAILED` 전환은 결제 단계에서 넣는다.
 - 같은 상품의 주문이 여러 개 생기는 것은 막지 않는다. 이미 보유한 상품인지는 license 단계에서 확인한다.
+- 조회는 자기 주문만 본다. 남의 주문은 없는 주문과 같은 `404`(`ORDER-010`)다. 목록의 정렬은 `createdAt` 역순이고, 같으면 id 역순이다. 조회는 `catalog`를 호출하지 않는다.
 - 응답에 구매자 id는 없다. table 이름은 `orders`다(`order`가 SQL 예약어다).
 - 오류 코드의 목록은 `order`의 `api/ErrorCode.kt`에 있다.
 
-(근거: [#374][issue-374], [#376][issue-376])
+(근거: [#374][issue-374], [#376][issue-376], [#377][issue-377])
 
 ### 내부 토큰
 
@@ -491,6 +494,7 @@ curl -i localhost:8080/genres
 [issue-369]: https://github.com/tlswltjq/esd-platform/issues/369
 [issue-374]: https://github.com/tlswltjq/esd-platform/issues/374
 [issue-376]: https://github.com/tlswltjq/esd-platform/issues/376
+[issue-377]: https://github.com/tlswltjq/esd-platform/issues/377
 [issue-378]: https://github.com/tlswltjq/esd-platform/issues/378
 [issue-323]: https://github.com/tlswltjq/esd-platform/issues/323
 [issue-357]: https://github.com/tlswltjq/esd-platform/issues/357

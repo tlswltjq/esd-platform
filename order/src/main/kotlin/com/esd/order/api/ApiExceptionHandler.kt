@@ -3,6 +3,8 @@ package com.esd.order.api
 import com.esd.order.domain.CatalogUnavailableException
 import com.esd.order.domain.FreeProductException
 import com.esd.order.domain.InvalidOrderRequestException
+import com.esd.order.domain.InvalidPageException
+import com.esd.order.domain.OrderNotFoundException
 import com.esd.order.domain.ProductChangedException
 import com.esd.order.domain.ProductNotFoundException
 import com.esd.order.domain.RequestIdReusedException
@@ -40,6 +42,12 @@ class ApiExceptionHandler(
 
     @ExceptionHandler(RequestIdReusedException::class)
     fun requestIdReused(e: RequestIdReusedException): ResponseEntity<Any> = respond(ErrorCode.REQUEST_ID_REUSED)
+
+    @ExceptionHandler(InvalidPageException::class)
+    fun invalidPage(e: InvalidPageException): ResponseEntity<Any> = respond(ErrorCode.INVALID_PAGE)
+
+    @ExceptionHandler(OrderNotFoundException::class)
+    fun orderNotFound(e: OrderNotFoundException): ResponseEntity<Any> = respond(ErrorCode.ORDER_NOT_FOUND)
 
     // 원인은 HttpCatalogProductReader가 이미 로그에 남겼다.
     @ExceptionHandler(CatalogUnavailableException::class)
