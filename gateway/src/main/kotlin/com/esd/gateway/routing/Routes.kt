@@ -20,8 +20,9 @@ import org.springframework.web.servlet.function.ServerResponse
 // 일부러 넣지 않은 것: auth의 POST /tokens/introspect(게이트웨이만 부른다), 뒤 서비스의 /actuator,
 // 서비스끼리 부르는 /internal/ 아래의 경로(studio의 /internal/review-results, review의 /internal/review-requests),
 // catalog의 모든 경로(/internal/releases, /internal/products). catalog는 라우팅 대상이 아니다.
+// 상품 조회는 store의 /products로만 나간다.
 @Configuration(proxyBeanMethods = false)
-@EnableConfigurationProperties(AuthServiceProperties::class, StudioServiceProperties::class, ReviewServiceProperties::class)
+@EnableConfigurationProperties(AuthServiceProperties::class, StudioServiceProperties::class, ReviewServiceProperties::class, StoreServiceProperties::class)
 class Routes(
     private val authentication: Authentication,
     private val upstreamErrorPolicy: UpstreamErrorPolicy,
@@ -95,6 +96,24 @@ class Routes(
             builder.before(uri(reviewUrl))
                 .filter(upstreamErrorPolicy)
                 .filter(requireLogin)
+                .build()
+        }
+        return routes.reduce { all, next -> all.and(next) }
+    }
+
+    // store의 경로는 모두 익명 조회다. 로그인을 확인하지 않고 내부 토큰도 싣지 않는다.
+    // 밖에서 온 Authorization과 X-Internal-Token은 다른 경로와 같이 지워진다(ExternalCredentialHeadersFilter, UntrustedHeaderFilter).
+    @Bean
+    fun storeRoutes(store: StoreServiceProperties): RouterFunction<ServerResponse> {
+        val storeUrl = URI.create(store.url)
+
+        val routes = listOf(
+            route("store-product-list").GET("/products", http()),
+            route("store-product-get").GET("/products/{productCode}", http()),
+            route("store-genre-list").GET("/genres", http()),
+        ).map { builder ->
+            builder.before(uri(storeUrl))
+                .filter(upstreamErrorPolicy)
                 .build()
         }
         return routes.reduce { all, next -> all.and(next) }

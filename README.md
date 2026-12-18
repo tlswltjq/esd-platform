@@ -67,6 +67,7 @@ JDK 21이 없으면 Gradle이 내려받는다. `auth`, `studio`, `review`, `cata
 | `gateway` | `STUDIO_INTERNAL_TOKEN_KID`, `STUDIO_INTERNAL_TOKEN_KEY` | `studio`에게 보낼 내부 토큰에 서명하는 키 | `k1`, `<base64>` |
 | `gateway` | `REVIEW_URL` | `review`의 주소. 없으면 뜨지 않는다 | `http://localhost:8093` |
 | `gateway` | `REVIEW_INTERNAL_TOKEN_KID`, `REVIEW_INTERNAL_TOKEN_KEY` | `review`에게 보낼 내부 토큰에 서명하는 키. `review`의 `INTERNAL_TOKEN_KEYS`에 발급자 없이 적힌 짝과 같아야 한다 | `k3`, `<base64>` |
+| `gateway` | `STORE_URL` | `store`의 주소. 없으면 뜨지 않는다. 익명 조회라 서명 키는 없다 | `http://localhost:8095` |
 
 비밀 값은 32바이트 이상의 무작위 값을 base64로 적은 것이다. `gateway`의 키 식별자와 비밀 값이 받는 서비스의 `INTERNAL_TOKEN_KEYS`에 같은 짝으로 들어 있어야 한다. 키는 서비스마다 다르게 둔다.
 
@@ -96,7 +97,8 @@ cd store && CATALOG_URL=http://localhost:8094 CATALOG_INTERNAL_TOKEN_KID=k5 CATA
 # 터미널 6
 cd gateway && AUTH_URL=http://localhost:8091 AUTH_INTERNAL_TOKEN_KID=k1 AUTH_INTERNAL_TOKEN_KEY="$AUTH_KEY" \
   STUDIO_URL=http://localhost:8092 STUDIO_INTERNAL_TOKEN_KID=k1 STUDIO_INTERNAL_TOKEN_KEY="$STUDIO_KEY" \
-  REVIEW_URL=http://localhost:8093 REVIEW_INTERNAL_TOKEN_KID=k3 REVIEW_INTERNAL_TOKEN_KEY="$REVIEW_KEY" ./gradlew bootRun
+  REVIEW_URL=http://localhost:8093 REVIEW_INTERNAL_TOKEN_KID=k3 REVIEW_INTERNAL_TOKEN_KEY="$REVIEW_KEY" \
+  STORE_URL=http://localhost:8095 ./gradlew bootRun
 
 # 요청은 게이트웨이(8080)로 보낸다
 curl localhost:8080/actuator/health
@@ -109,6 +111,11 @@ curl -i localhost:8080/accounts/me -H 'Authorization: Bearer <로그인에서 �
 # studio는 CREATOR 계정의 토큰으로 부른다
 curl -i localhost:8080/projects -H 'Authorization: Bearer <accessToken>' -H 'Content-Type: application/json' \
   -d '{"productCode":"my-game","title":"내 게임"}'
+
+# store의 조회는 토큰 없이 부른다
+curl -i 'localhost:8080/products?q=game&genres=RPG&sort=PRICE_ASC'
+curl -i localhost:8080/products/my-game
+curl -i localhost:8080/genres
 ```
 
 ## gateway
@@ -132,6 +139,10 @@ curl -i localhost:8080/projects -H 'Authorization: Bearer <accessToken>' -H 'Con
 | `POST /projects/{id}/release-requests` | `studio` | 필요 |
 | `GET /reviews`, `GET /reviews/{id}` | `review` | 필요 |
 | `POST /reviews/{id}/approval`, `POST /reviews/{id}/rejection` | `review` | 필요 |
+| `GET /products`, `GET /products/{productCode}` | `store` | 필요 없음 |
+| `GET /genres` | `store` | 필요 없음 |
+
+로그인이 필요 없는 경로에는 내부 토큰을 싣지 않는다. 토큰을 함께 보내도 검사하지 않고 뒤로 넘기지 않는다. `store`의 경로는 [#369][issue-369]에서 열었다.
 
 | 상황 | 응답 |
 |---|---|
@@ -265,7 +276,7 @@ curl -i localhost:8080/projects -H 'Authorization: Bearer <accessToken>' -H 'Con
 
 ## store
 
-출시된 상품의 조회를 맡는다. `catalog` 상품의 조회용 사본(`product`)을 자기 DB에 둔다. 정본은 `catalog`다. 조회 API는 인증 없이 응답한다([#368][issue-368]). `gateway` 라우팅은 아직 없다([#369][issue-369]).
+출시된 상품의 조회를 맡는다. `catalog` 상품의 조회용 사본(`product`)을 자기 DB에 둔다. 정본은 `catalog`다. 조회 API는 인증 없이 응답한다([#368][issue-368]). `gateway`가 세 경로를 로그인 없이 `store`로 라우팅한다([#369][issue-369]).
 
 | 요청 | 성공 | 실패 |
 |---|---|---|
