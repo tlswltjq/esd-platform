@@ -22,7 +22,7 @@ import org.springframework.web.servlet.function.ServerResponse
 // catalog의 모든 경로(/internal/releases, /internal/products). catalog는 라우팅 대상이 아니다.
 // 상품 조회는 store의 /products로만 나간다.
 @Configuration(proxyBeanMethods = false)
-@EnableConfigurationProperties(AuthServiceProperties::class, StudioServiceProperties::class, ReviewServiceProperties::class, StoreServiceProperties::class)
+@EnableConfigurationProperties(AuthServiceProperties::class, StudioServiceProperties::class, ReviewServiceProperties::class, StoreServiceProperties::class, OrderServiceProperties::class)
 class Routes(
     private val authentication: Authentication,
     private val upstreamErrorPolicy: UpstreamErrorPolicy,
@@ -114,6 +114,27 @@ class Routes(
         ).map { builder ->
             builder.before(uri(storeUrl))
                 .filter(upstreamErrorPolicy)
+                .build()
+        }
+        return routes.reduce { all, next -> all.and(next) }
+    }
+
+    // order의 경로는 모두 로그인이 필요하다. 구매자 계정인지는 order가 확인한다.
+    @Bean
+    fun orderRoutes(order: OrderServiceProperties): RouterFunction<ServerResponse> {
+        val orderUrl = URI.create(order.url)
+        val requireLogin = authentication.requireLogin(
+            InternalTokenSigner(audience = "order", kid = order.internalToken.kid, base64Key = order.internalToken.key),
+        )
+
+        val routes = listOf(
+            route("order-create").POST("/orders", http()),
+            route("order-list").GET("/orders", http()),
+            route("order-get").GET("/orders/{orderId}", http()),
+        ).map { builder ->
+            builder.before(uri(orderUrl))
+                .filter(upstreamErrorPolicy)
+                .filter(requireLogin)
                 .build()
         }
         return routes.reduce { all, next -> all.and(next) }

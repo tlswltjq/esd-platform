@@ -15,7 +15,7 @@
 | `review/` | 심사자의 심사 | 8093 | 5단계: `studio`가 넘기는 심사 요청을 받아 저장한다. 심사자가 목록과 상세를 보고 승인하거나 반려하고, 판정을 `studio`에 알린다 |
 | `catalog/` | 출시된 상품의 정본 | 8094 | 6단계: `studio`의 출시 요청을 받아 상품으로 저장한다. 외부에 노출하지 않는다 |
 | `store/` | 출시된 상품의 조회 | 8095 | 7단계: `catalog`를 polling해 상품 사본을 동기화하고, 상품 목록·검색, 상세, 장르를 인증 없이 조회한다 |
-| `order/` | 구매자의 주문 | 8096 | 8단계: `catalog`에서 상품을 읽어 주문을 만들고, 구매자가 자기 주문을 조회한다. `gateway` 라우팅은 아직 없다 |
+| `order/` | 구매자의 주문 | 8096 | 8단계: `catalog`에서 상품을 읽어 주문을 만들고, 구매자가 자기 주문을 조회한다 |
 
 밖에는 `gateway`의 포트만 연다. 뒤 서비스의 포트는 열지 않는다.
 
@@ -73,6 +73,8 @@ JDK 21이 없으면 Gradle이 내려받는다. `auth`, `studio`, `review`, `cata
 | `gateway` | `REVIEW_URL` | `review`의 주소. 없으면 뜨지 않는다 | `http://localhost:8093` |
 | `gateway` | `REVIEW_INTERNAL_TOKEN_KID`, `REVIEW_INTERNAL_TOKEN_KEY` | `review`에게 보낼 내부 토큰에 서명하는 키. `review`의 `INTERNAL_TOKEN_KEYS`에 발급자 없이 적힌 짝과 같아야 한다 | `k3`, `<base64>` |
 | `gateway` | `STORE_URL` | `store`의 주소. 없으면 뜨지 않는다. 익명 조회라 서명 키는 없다 | `http://localhost:8095` |
+| `gateway` | `ORDER_URL` | `order`의 주소. 없으면 뜨지 않는다 | `http://localhost:8096` |
+| `gateway` | `ORDER_INTERNAL_TOKEN_KID`, `ORDER_INTERNAL_TOKEN_KEY` | `order`에게 보낼 내부 토큰에 서명하는 키. `order`의 `INTERNAL_TOKEN_KEYS`에 발급자 없이 적힌 짝과 같아야 한다 | `k7`, `<base64>` |
 
 비밀 값은 32바이트 이상의 무작위 값을 base64로 적은 것이다. `gateway`의 키 식별자와 비밀 값이 받는 서비스의 `INTERNAL_TOKEN_KEYS`에 같은 짝으로 들어 있어야 한다. 키는 서비스마다 다르게 둔다.
 
@@ -108,7 +110,8 @@ cd order && INTERNAL_TOKEN_KEYS="k7:$ORDER_KEY" CATALOG_URL=http://localhost:809
 cd gateway && AUTH_URL=http://localhost:8091 AUTH_INTERNAL_TOKEN_KID=k1 AUTH_INTERNAL_TOKEN_KEY="$AUTH_KEY" \
   STUDIO_URL=http://localhost:8092 STUDIO_INTERNAL_TOKEN_KID=k1 STUDIO_INTERNAL_TOKEN_KEY="$STUDIO_KEY" \
   REVIEW_URL=http://localhost:8093 REVIEW_INTERNAL_TOKEN_KID=k3 REVIEW_INTERNAL_TOKEN_KEY="$REVIEW_KEY" \
-  STORE_URL=http://localhost:8095 ./gradlew bootRun
+  STORE_URL=http://localhost:8095 \
+  ORDER_URL=http://localhost:8096 ORDER_INTERNAL_TOKEN_KID=k7 ORDER_INTERNAL_TOKEN_KEY="$ORDER_KEY" ./gradlew bootRun
 
 # 요청은 게이트웨이(8080)로 보낸다
 curl localhost:8080/actuator/health
@@ -126,6 +129,11 @@ curl -i localhost:8080/projects -H 'Authorization: Bearer <accessToken>' -H 'Con
 curl -i 'localhost:8080/products?q=game&genres=RPG&sort=PRICE_ASC'
 curl -i localhost:8080/products/my-game
 curl -i localhost:8080/genres
+
+# order는 MEMBER 계정의 토큰으로 호출한다. contentVersion과 amount는 상품 조회의 값이다
+curl -i localhost:8080/orders -H 'Authorization: Bearer <accessToken>' -H 'Content-Type: application/json' \
+  -d '{"requestId":"0b0e7c0e-6f0a-4a57-9d55-0f3f3a3c1a11","productCode":"my-game","contentVersion":1,"amount":12000}'
+curl -i localhost:8080/orders -H 'Authorization: Bearer <accessToken>'
 ```
 
 ## gateway
@@ -316,7 +324,7 @@ curl -i localhost:8080/genres
 
 ## order
 
-구매자의 주문을 맡는다. 상품의 값(`title`, `price`, `currency`, `contentVersion`)은 주문할 때 정본인 `catalog`에서 읽어 주문에 저장한다. 이후 상품이 바뀌어도 주문은 그대로다. `gateway` 라우팅은 아직 없다([#378][issue-378]).
+구매자의 주문을 맡는다. 상품의 값(`title`, `price`, `currency`, `contentVersion`)은 주문할 때 정본인 `catalog`에서 읽어 주문에 저장한다. 이후 상품이 바뀌어도 주문은 그대로다. `gateway`가 세 경로를 로그인 필요 경로로 `order`에 라우팅한다([#378][issue-378]).
 
 | 요청 | 호출 가능 | 성공 | 실패 |
 |---|---|---|---|
