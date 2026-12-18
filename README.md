@@ -6,10 +6,9 @@
 
 열한 모듈(**Auth·Gateway·Studio·Review·Catalog·Store·Order·Payment·License·Download·Settlement**)의 MVP 재작성을 마쳤고, 지금은 이 기능들을 일반적인 사용 수준으로 올린 뒤 엣지 케이스·성능을 고도화하는 단계다([로드맵](docs/roadmap.md)). 결제·환불은 PortOne TEST 채널에서 실제 승인·자동/수동 전액 환불·이용권 정지/복구까지 검증했다([근거 색인](docs/evidence.md)). 지금은 PG 어댑터와 모의 PG를 걷어내 Payment가 프로세스 안에서 바로 승인하고 Settlement는 매출을 기록하지 않는다([결정 remove-pg-adapters](docs/decisions.md#remove-pg-adapters)).
 
-## 어떻게 만드는가
+## 기록
 
-기능은 AI 에이전트(Claude·Codex)와 채팅으로 설계한다. 에이전트가 쟁점·대안·트레이드오프·추천을 제시하면 내가 의견을 내고 선택하며, 구현·테스트·검증은 에이전트가 맡는다. 공통 규칙은 [AGENTS.md](AGENTS.md)에 있고, 구조 규칙은 ArchUnit으로 강제한다.
-누가 무엇을 골랐는지는 대화 원문을 인용한 [판단 색인](docs/judgment-index.md)에, 각 결정의 이유와 버린 선택지는 [설계 결정](docs/decisions.md)에 있다.
+설계마다 고른 이유와 고르지 않은 선택지는 [설계 결정](docs/decisions.md)에, 무엇으로 검증했는지는 [근거 색인](docs/evidence.md)과 [결함 대장](docs/defects.md)에 정리했다. 모듈 사이 의존 규칙은 ArchUnit 테스트로 확인한다.
 
 ## 문서 찾기
 
