@@ -54,4 +54,9 @@ interface OrderRepository : JpaRepository<OrderEntity, String> {
         nativeQuery = true,
     )
     fun reopenIfProcessing(@Param("id") id: String, @Param("paymentId") paymentId: String): Int
+
+    // 만료 시각이 지난 PENDING 주문을 모두 EXPIRED로 바꾼다. 바꾼 행의 수를 돌려준다.
+    @Modifying
+    @Query(value = "update orders set status = 'EXPIRED' where status = 'PENDING' and expires_at <= :now", nativeQuery = true)
+    fun expirePending(@Param("now") now: Instant): Int
 }

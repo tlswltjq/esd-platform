@@ -69,6 +69,7 @@ JDK 21이 없으면 Gradle이 내려받는다. `auth`, `studio`, `review`, `cata
 | `order` | `INTERNAL_TOKEN_KEYS` | 내부 토큰을 확인하는 키. 발급자를 적지 않은 항목은 `gateway`의 키다. `payment`가 결제용 내부 API를 호출할 때 쓰는 키는 `payment:`로 적는다. 없으면 뜨지 않는다 | `k7:<base64>,payment:k8:<base64>` |
 | `order` | `CATALOG_URL` | `catalog`의 주소. 없으면 뜨지 않는다 | `http://localhost:8094` |
 | `order` | `CATALOG_INTERNAL_TOKEN_KID`, `CATALOG_INTERNAL_TOKEN_KEY` | `catalog`에서 상품을 읽을 때 내부 토큰에 서명하는 키. `catalog`의 `INTERNAL_TOKEN_KEYS`에 `order:`로 적힌 짝과 같아야 한다. 없으면 뜨지 않는다 | `k6`, `<base64>` |
+| `order` | `ORDER_EXPIRY_INTERVAL`, `ORDER_EXPIRY_ENABLED` | 만료 처리 간격(기본 `1m`)과 주기 만료 처리 여부(기본 `true`) | `1m`, `true` |
 | `gateway` | `STUDIO_URL` | `studio`의 주소 | `http://localhost:8092` |
 | `gateway` | `STUDIO_INTERNAL_TOKEN_KID`, `STUDIO_INTERNAL_TOKEN_KEY` | `studio`에게 보낼 내부 토큰에 서명하는 키 | `k1`, `<base64>` |
 | `gateway` | `REVIEW_URL` | `review`의 주소. 없으면 뜨지 않는다 | `http://localhost:8093` |
@@ -337,7 +338,8 @@ curl -i localhost:8080/orders -H 'Authorization: Bearer <accessToken>'
 - 멱등 키는 본문의 `requestId`다. unique는 (구매자, `requestId`)다. 같은 키의 재요청은 `catalog`를 호출하지 않고 저장된 주문을 답한다. 그 사이 상품이 바뀌었어도 같다. 대소문자만 다른 UUID는 같은 키다.
 - 같은 키의 요청이 동시에 오면 유일 제약이 하나만 통과시키고, 나머지는 저장된 주문을 `200`으로 답한다.
 - `catalog` 호출 동안 DB 트랜잭션을 열지 않는다. DB 쓰기는 주문 저장 하나다. 호출이 실패하면(연결 실패, 타임아웃 1초/5초, `404` 밖의 `4xx`, `5xx`, 읽지 못한 응답) 주문은 저장되지 않고, 같은 키로 다시 요청하면 된다.
-- 상태는 `PENDING`, `PAYMENT_PROCESSING`, `PAID`, `FAILED`, `EXPIRED`다. 주문은 `PENDING`으로 생긴다. `expiresAt`은 생성 30분 뒤이고, 이 시각까지 결제를 시작할 수 있다. 만료된 주문을 `EXPIRED`로 바꾸는 처리는 아직 없다([#391][issue-391]).
+- 상태는 `PENDING`, `PAYMENT_PROCESSING`, `PAID`, `FAILED`, `EXPIRED`다. 주문은 `PENDING`으로 생긴다. `expiresAt`은 생성 30분 뒤이고, 이 시각까지 결제를 시작할 수 있다.
+- 만료 처리는 scheduler다([#391][issue-391]). 기동 직후 한 번, 그 뒤로 회차가 끝나고 `ORDER_EXPIRY_INTERVAL`(기본 1분)마다 `expiresAt`이 지난 `PENDING` 주문을 `EXPIRED`로 바꾼다. `PAYMENT_PROCESSING`은 건드리지 않는다. 조건부 update라 admission과 동시에 와도 하나만 통과하고, 인스턴스가 여럿이어도 된다. 만료 시각부터 `EXPIRED`가 되기까지 최대 한 주기가 걸리지만, 그 사이에도 admission은 만료 시각으로 거절한다.
 - 같은 상품의 주문이 여러 개 생기는 것은 막지 않는다. 이미 보유한 상품인지는 license 단계에서 확인한다.
 - 조회는 자기 주문만 본다. 남의 주문은 없는 주문과 같은 `404`(`ORDER-010`)다. 목록의 정렬은 `createdAt` 역순이고, 같으면 id 역순이다. 조회는 `catalog`를 호출하지 않는다.
 - 결제에 따른 상태 전환은 `payment`가 내부 API로 요청한다([#390][issue-390]). `payment`가 서명한 서비스 토큰만 받는다.
@@ -351,7 +353,7 @@ curl -i localhost:8080/orders -H 'Authorization: Bearer <accessToken>'
 - 응답에 구매자 id는 없다. table 이름은 `orders`다(`order`가 SQL 예약어다).
 - 오류 코드의 목록은 `order`의 `api/ErrorCode.kt`에 있다.
 
-(근거: [#374][issue-374], [#376][issue-376], [#377][issue-377], [#385][issue-385], [#390][issue-390])
+(근거: [#374][issue-374], [#376][issue-376], [#377][issue-377], [#385][issue-385], [#390][issue-390], [#391][issue-391])
 
 ### 내부 토큰
 

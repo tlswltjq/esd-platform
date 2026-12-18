@@ -11,3 +11,8 @@ catalog:
     # 테스트용 키. 운영 키가 아니다.
     kid: order-catalog-test-key
     key: b3JkZXItdG8tY2F0YWxvZy10ZXN0LWtleS0zMi1ieXRlcw==
+
+order:
+  expiry:
+    # 테스트는 만료 처리를 직접 호출한다. 주기 실행이 다른 테스트의 주문을 바꾸지 않게 끈다.
+    enabled: false

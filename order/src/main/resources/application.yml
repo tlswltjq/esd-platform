@@ -30,6 +30,13 @@ catalog:
     kid: ${CATALOG_INTERNAL_TOKEN_KID}
     key: ${CATALOG_INTERNAL_TOKEN_KEY}
 
+order:
+  expiry:
+    # false면 주기 만료 처리를 실행하지 않는다.
+    enabled: ${ORDER_EXPIRY_ENABLED:true}
+    # 한 회차가 끝난 뒤 다음 회차까지의 간격. 만료 시각이 지난 주문이 EXPIRED로 바뀌기까지 최대 이만큼 걸린다.
+    interval: ${ORDER_EXPIRY_INTERVAL:1m}
+
 server:
   port: 8096
   error:
