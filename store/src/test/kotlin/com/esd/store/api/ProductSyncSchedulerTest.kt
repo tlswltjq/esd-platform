@@ -3,7 +3,7 @@ package com.esd.store.api
 import com.esd.store.FakeCatalog
 import com.esd.store.FakeCatalogConfiguration
 import com.esd.store.PostgresTestConfiguration
-import com.esd.store.storage.StoreProductRepository
+import com.esd.store.storage.ProductRepository
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Tag
@@ -17,7 +17,7 @@ import org.springframework.context.annotation.Import
 @Import(PostgresTestConfiguration::class, FakeCatalogConfiguration::class)
 @SpringBootTest(properties = ["store.sync.enabled=true", "store.sync.interval=200ms"])
 class ProductSyncSchedulerTest(
-    @param:Autowired private val storeProductRepository: StoreProductRepository,
+    @param:Autowired private val productRepository: ProductRepository,
 ) {
     @Test
     @DisplayName("주기마다 동기화가 돌아, catalog에 생긴 상품과 오른 버전이 사본에 반영된다. catalog가 실패해도 다음 회차가 돈다")
@@ -37,7 +37,7 @@ class ProductSyncSchedulerTest(
         val deadline = System.currentTimeMillis() + 10_000
         var current: Long? = null
         while (System.currentTimeMillis() < deadline) {
-            current = storeProductRepository.findById(productCode).map { it.contentVersion }.orElse(null)
+            current = productRepository.findById(productCode).map { it.contentVersion }.orElse(null)
             if (current == version) {
                 return
             }

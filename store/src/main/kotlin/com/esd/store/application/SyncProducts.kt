@@ -1,8 +1,8 @@
 package com.esd.store.application
 
 import com.esd.store.domain.CatalogProductReader
-import com.esd.store.domain.ProductCopyReader
-import com.esd.store.domain.ProductCopyUpdater
+import com.esd.store.domain.ProductReader
+import com.esd.store.domain.ProductUpdater
 import com.esd.store.domain.SyncProperties
 import com.esd.store.domain.SyncResult
 import org.springframework.boot.context.properties.EnableConfigurationProperties
@@ -14,8 +14,8 @@ import org.springframework.stereotype.Service
 @EnableConfigurationProperties(SyncProperties::class)
 class SyncProducts(
     private val catalogProductReader: CatalogProductReader,
-    private val productCopyReader: ProductCopyReader,
-    private val productCopyUpdater: ProductCopyUpdater,
+    private val productReader: ProductReader,
+    private val productUpdater: ProductUpdater,
     private val syncProperties: SyncProperties,
 ) {
     // 트랜잭션을 열지 않는다. catalog HTTP 호출 동안 DB 연결을 쥐지 않으려는 것이다.
@@ -30,10 +30,10 @@ class SyncProducts(
         while (page <= SyncProperties.MAX_PAGE) {
             val listed = catalogProductReader.readPage(page, size)
             scanned += listed.versions.size
-            for (productCode in productCopyReader.findStale(listed.versions)) {
+            for (productCode in productReader.findStale(listed.versions)) {
                 // 목록과 상세 사이에 catalog에서 사라진 상품은 건너뛴다.
                 val product = catalogProductReader.find(productCode) ?: continue
-                if (productCopyUpdater.apply(product)) {
+                if (productUpdater.apply(product)) {
                     applied++
                 }
             }

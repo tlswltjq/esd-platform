@@ -14,7 +14,7 @@
 | `studio/` | 창작자의 프로젝트·심사 요청·출시 요청 | 8092 | 6단계: 프로젝트, 스토어 페이지, 빌드 기록, 심사 요청, 출시 요청 |
 | `review/` | 심사자의 심사 | 8093 | 5단계: `studio`가 넘기는 심사 요청을 받아 저장한다. 심사자가 목록과 상세를 보고 승인하거나 반려하고, 판정을 `studio`에 알린다 |
 | `catalog/` | 출시된 상품의 정본 | 8094 | 6단계: `studio`의 출시 요청을 받아 상품으로 저장한다. 외부에 노출하지 않는다 |
-| `store/` | 출시된 상품의 조회 | 8095 | 7단계: `catalog`를 polling해 상품 사본을 동기화한다. 조회 API는 아직 없다 |
+| `store/` | 출시된 상품의 조회 | 8095 | 7단계: `catalog`를 polling해 상품 사본을 동기화하고, 상품 목록·검색, 상세, 장르를 인증 없이 조회한다 |
 
 밖에는 `gateway`의 포트만 연다. 뒤 서비스의 포트는 열지 않는다.
 
@@ -265,7 +265,22 @@ curl -i localhost:8080/projects -H 'Authorization: Bearer <accessToken>' -H 'Con
 
 ## store
 
-출시된 상품의 조회를 맡는다. `catalog` 상품의 조회용 사본(`store_product`)을 자기 DB에 둔다. 정본은 `catalog`다. 조회 API는 아직 없다([#368][issue-368]).
+출시된 상품의 조회를 맡는다. `catalog` 상품의 조회용 사본(`product`)을 자기 DB에 둔다. 정본은 `catalog`다. 조회 API는 인증 없이 응답한다([#368][issue-368]). `gateway` 라우팅은 아직 없다([#369][issue-369]).
+
+| 요청 | 성공 | 실패 |
+|---|---|---|
+| `GET /products?page=&size=&q=&genres=&sort=` 상품 목록·검색 | `200`과 `items`, `page`, `size`, `total`. 항목은 `productCode`, `title`, `shortDescription`, `thumbnailUrl`, `price`, `currency`, `genres`, `firstReleasedAt` | `page`(0~10000), `size`(1~100)가 범위 밖이면 `400`(`STORE-002`). `q`, `genres`, `sort`가 틀리면 `400`(`STORE-003`) |
+| `GET /products/{productCode}` 상품 상세 | `200`과 목록의 값에 `videoUrl`, `content`, `buildVersion`, `releasedAt`을 더한 것 | 없는 상품 코드면 `404`(`STORE-001`) |
+| `GET /genres` 장르 목록 | `200`과 `items`(장르 코드 10개) | |
+
+- `q`: 제목의 부분 일치다. 대소문자를 구분하지 않고 앞뒤 공백을 지운다. 100자 이하. LIKE 특수 문자(`%`, `_`, `!`)는 이스케이프해 문자 그대로 찾는다.
+- `genres`: 고른 장르를 모두 가진 상품만 답한다(AND). `genres=RPG,ACTION`과 `genres=RPG&genres=ACTION` 둘 다 받는다. 모르는 코드나 중복은 `400`이다. 장르 코드는 `studio`와 같은 10개를 `store`의 `domain/Genre.kt`에 둔다.
+- `sort`: `NEWEST`(기본, 최초 출시 시각 내림차순), `PRICE_ASC`, `PRICE_DESC`. 마지막 정렬 키는 상품 코드다. 재출시는 최초 출시 시각을 바꾸지 않아 `NEWEST` 순서가 바뀌지 않는다.
+- 값이 빈 파라미터(`q=`, `genres=`, `sort=`)는 없는 것으로 본다.
+- 목록은 본문(`content`)을 select하지 않는다. 검색 SQL은 조건에 따라 where 절을 조립하고(`storage/ProductSearchRepository.kt`), 입력값은 모두 바인딩 파라미터다.
+- 응답에 소유자, 프로젝트 id, 빌드 파일 정보는 없다. 사본에 옮기지 않는 값이다.
+- inbound 인증이 없어 Spring Security를 넣지 않았다. 컨트롤러에 있는 경로만 응답하고 나머지는 `404`다.
+- 오류 코드의 목록은 `store`의 `api/ErrorCode.kt`에 있다.
 
 - 동기화는 polling이다([#367][issue-367]). 기동 직후 한 번, 그 뒤로 회차가 끝나고 `STORE_SYNC_INTERVAL`(기본 10초)마다 돈다. 스케줄러 스레드가 하나라 회차가 겹치지 않는다.
 - 한 회차는 `catalog`의 `GET /internal/products`를 첫 페이지부터 끝까지(100개씩) 읽는다. 사본이 없거나 목록의 `contentVersion`이 사본보다 높은 상품만 `GET /internal/products/{productCode}`로 받아 반영한다. 바뀐 상품이 없으면 목록 호출만 한다.
@@ -276,7 +291,7 @@ curl -i localhost:8080/projects -H 'Authorization: Bearer <accessToken>' -H 'Con
 - 준비 상태(`NOT_READY`)는 없다. 첫 회차 전에는 사본이 비어 있을 뿐이다.
 - 회차마다 전체를 읽는 polling은 이벤트가 생기는 10단계에서 복구 경로로 남기고, 정상 경로는 이벤트 수신으로 바꾼다.
 
-(근거: [#364][issue-364], [#367][issue-367])
+(근거: [#364][issue-364], [#367][issue-367], [#368][issue-368])
 
 ### 내부 토큰
 
@@ -432,6 +447,7 @@ curl -i localhost:8080/projects -H 'Authorization: Bearer <accessToken>' -H 'Con
 [issue-364]: https://github.com/tlswltjq/esd-platform/issues/364
 [issue-367]: https://github.com/tlswltjq/esd-platform/issues/367
 [issue-368]: https://github.com/tlswltjq/esd-platform/issues/368
+[issue-369]: https://github.com/tlswltjq/esd-platform/issues/369
 [issue-323]: https://github.com/tlswltjq/esd-platform/issues/323
 [issue-357]: https://github.com/tlswltjq/esd-platform/issues/357
 [issue-355]: https://github.com/tlswltjq/esd-platform/issues/355
