@@ -1,0 +1,22 @@
+package com.esd.order.domain
+
+// 주문 요청의 입력이 규칙에 맞지 않는다. 입력값은 담지 않는다.
+class InvalidOrderRequestException : RuntimeException("INVALID_ORDER_REQUEST")
+
+// catalog에 그 상품이 없다.
+class ProductNotFoundException : RuntimeException("PRODUCT_NOT_FOUND")
+
+// 구매자가 본 버전이나 가격이 catalog의 지금 값과 다르다. 다시 조회한 뒤 주문해야 한다.
+class ProductChangedException : RuntimeException("PRODUCT_CHANGED")
+
+// 가격이 0인 상품은 주문하지 않는다.
+class FreeProductException : RuntimeException("FREE_PRODUCT")
+
+// 같은 멱등 키로 다른 내용의 주문을 요청했다.
+class RequestIdReusedException : RuntimeException("REQUEST_ID_REUSED")
+
+// 같은 멱등 키의 주문이 이미 저장돼 있다. 동시에 온 같은 요청 중 늦은 쪽이 받는다.
+class DuplicateOrderRequestException : RuntimeException("DUPLICATE_ORDER_REQUEST")
+
+// catalog에서 상품을 읽지 못했다. 닿지 못함, 시간 초과, 거절, 읽을 수 없는 응답을 구분하지 않는다.
+class CatalogUnavailableException(cause: Throwable?) : RuntimeException("CATALOG_UNAVAILABLE", cause)

@@ -1,0 +1,122 @@
+package com.esd.order
+
+import com.tngtech.archunit.base.DescribedPredicate
+import com.tngtech.archunit.core.domain.JavaClass
+import com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAPackage
+import com.tngtech.archunit.core.domain.JavaClasses
+import com.tngtech.archunit.core.domain.properties.CanBeAnnotated.Predicates.annotatedWith
+import com.tngtech.archunit.core.importer.ClassFileImporter
+import com.tngtech.archunit.core.importer.ImportOption
+import com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes
+import com.tngtech.archunit.lang.syntax.ArchRuleDefinition.methods
+import com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses
+import org.junit.jupiter.api.DisplayName
+import org.junit.jupiter.api.Test
+import org.springframework.stereotype.Component
+import org.springframework.stereotype.Service
+
+// README "코드 규칙"의 레이어 참조 규칙을 검사한다.
+// 레이어는 이렇게 가린다.
+//   Presentation = api 패키지
+//   Business     = application 패키지 (@Service, 기능 하나에 클래스 하나)
+//   Implement    = domain 패키지의 @Component 클래스
+//   Data Access  = storage 패키지
+// domain 패키지의 나머지(값, 예외)는 레이어 사이를 오가는 타입이라 Presentation과 Business가 함께 쓴다.
+class LayerRulesTest {
+    private val classes: JavaClasses = ClassFileImporter()
+        .withImportOption(ImportOption.DoNotIncludeTests())
+        .importPackages("com.esd.order")
+
+    @Test
+    @DisplayName("Presentation은 Data Access를 참조하지 않는다 (건너뛰기 금지)")
+    fun presentationDoesNotUseDataAccess() {
+        noClasses().that().resideInAPackage(API)
+            .should().dependOnClassesThat().resideInAPackage(STORAGE)
+            .check(classes)
+    }
+
+    @Test
+    @DisplayName("Presentation은 Implement를 참조하지 않는다 (건너뛰기 금지)")
+    fun presentationDoesNotUseImplement() {
+        noClasses().that().resideInAPackage(API)
+            .should().dependOnClassesThat(IMPLEMENT)
+            .check(classes)
+    }
+
+    @Test
+    @DisplayName("Business는 Data Access를 참조하지 않는다 (건너뛰기 금지)")
+    fun businessDoesNotUseDataAccess() {
+        noClasses().that(BUSINESS)
+            .should().dependOnClassesThat().resideInAPackage(STORAGE)
+            .check(classes)
+    }
+
+    @Test
+    @DisplayName("Business는 다른 Business를 참조하지 않는다 (같은 레이어 참조 금지)")
+    fun businessDoesNotUseOtherBusiness() {
+        noClasses().that(BUSINESS)
+            .should().dependOnClassesThat(BUSINESS)
+            .check(classes)
+    }
+
+    @Test
+    @DisplayName("Business와 domain은 Presentation을 참조하지 않는다 (역방향 금지)")
+    fun lowerLayersDoNotUsePresentation() {
+        noClasses().that().resideInAnyPackage(APPLICATION, DOMAIN)
+            .should().dependOnClassesThat().resideInAPackage(API)
+            .check(classes)
+    }
+
+    @Test
+    @DisplayName("application 패키지의 클래스는 모두 @Service다 (Business만 둔다)")
+    fun applicationHoldsOnlyBusiness() {
+        classes().that().resideInAPackage(APPLICATION).and().areTopLevelClasses()
+            .should().beAnnotatedWith(Service::class.java)
+            .check(classes)
+    }
+
+    @Test
+    @DisplayName("Business 클래스의 공개 메서드는 execute 하나다 (기능 하나에 클래스 하나)")
+    fun businessHasSingleEntryPoint() {
+        methods().that().areDeclaredInClassesThat().resideInAPackage(APPLICATION).and().arePublic()
+            // 값 클래스(AccountId)를 받거나 돌려주는 메서드는 바이트코드에서 이름 뒤에 해시가 붙는다(execute-xxxx).
+            .should().haveNameMatching("execute(-.+)?")
+            .check(classes)
+    }
+
+    @Test
+    @DisplayName("domain 패키지에는 @Service를 두지 않는다 (Business는 application에 둔다)")
+    fun domainHoldsNoBusiness() {
+        noClasses().that().resideInAPackage(DOMAIN)
+            .should().beAnnotatedWith(Service::class.java)
+            .check(classes)
+    }
+
+    @Test
+    @DisplayName("Implement는 Business를 참조하지 않는다 (역방향 금지)")
+    fun implementDoesNotUseBusiness() {
+        noClasses().that(IMPLEMENT)
+            .should().dependOnClassesThat(BUSINESS)
+            .check(classes)
+    }
+
+    @Test
+    @DisplayName("Data Access는 위 레이어를 참조하지 않는다 (역방향 금지)")
+    fun dataAccessDoesNotUseUpperLayers() {
+        noClasses().that().resideInAPackage(STORAGE)
+            .should().dependOnClassesThat().resideInAnyPackage(API, APPLICATION, DOMAIN)
+            .check(classes)
+    }
+
+    companion object {
+        private const val API = "com.esd.order.api.."
+        private const val APPLICATION = "com.esd.order.application.."
+        private const val DOMAIN = "com.esd.order.domain.."
+        private const val STORAGE = "com.esd.order.storage.."
+
+        private val BUSINESS: DescribedPredicate<JavaClass> =
+            resideInAPackage(APPLICATION).`as`("Business(application 패키지)")
+        private val IMPLEMENT: DescribedPredicate<JavaClass> =
+            resideInAPackage(DOMAIN).and(annotatedWith(Component::class.java)).`as`("Implement(domain의 @Component)")
+    }
+}
