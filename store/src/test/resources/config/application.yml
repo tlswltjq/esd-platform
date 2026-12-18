@@ -1,0 +1,15 @@
+# 테스트에서만 쓰는 설정. main의 application.yml에 더해진다.
+catalog:
+  # 기본값은 아무도 듣지 않는 주소다. catalog를 호출하는 테스트만 가짜 서버의 주소로 바꾼다(FakeCatalog).
+  url: http://127.0.0.1:1
+  internal-token:
+    # 테스트용 키. 운영 키가 아니다.
+    kid: store-test-key
+    key: c3RvcmUtdG8tY2F0YWxvZy10ZXN0LWtleS0zMi1ieXRlcw==
+
+store:
+  sync:
+    # 테스트는 동기화를 직접 호출한다. 주기 동기화는 그것을 보는 테스트만 켠다.
+    enabled: false
+    # 페이지를 넘기는 경로를 적은 상품으로 본다.
+    page-size: 2

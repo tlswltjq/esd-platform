@@ -11,7 +11,7 @@ spring:
       ddl-auto: validate
 
 # 내부 토큰을 확인하는 키. "발급자:키 식별자:비밀 값(base64, 32바이트 이상)"을 쉼표로 이어 적는다. 값이 없으면 뜨지 않는다.
-# studio의 CATALOG_INTERNAL_TOKEN_KID, CATALOG_INTERNAL_TOKEN_KEY와 짝이 맞아야 한다.
+# studio와 store 각각의 CATALOG_INTERNAL_TOKEN_KID, CATALOG_INTERNAL_TOKEN_KEY와 짝이 맞아야 한다(studio:..., store:...).
 internal-token:
   keys: ${INTERNAL_TOKEN_KEYS:}
 
