@@ -16,7 +16,7 @@
 | `catalog/` | 출시된 상품의 정본 | 8094 | 6단계: `studio`의 출시 요청을 받아 상품으로 저장한다. 외부에 노출하지 않는다 |
 | `store/` | 출시된 상품의 조회 | 8095 | 7단계: `catalog`를 polling해 상품 사본을 동기화하고, 상품 목록·검색, 상세, 장르를 인증 없이 조회한다 |
 | `order/` | 구매자의 주문 | 8096 | 8단계: `catalog`에서 상품을 읽어 주문을 만들고, 구매자가 자기 주문을 조회한다 |
-| `payment/` | 재화(캐시)와 주문 결제 | 8097 | 9단계 시작: 뼈대만 있다. 기동해 health에 응답한다 |
+| `payment/` | 재화(캐시)와 주문 결제 | 8097 | 9단계 진행 중: 구매자가 재화를 충전하고 잔액을 조회한다. 주문 결제와 `gateway` 라우팅은 아직 없다 |
 
 밖에는 `gateway`의 포트만 연다. 뒤 서비스의 포트는 열지 않는다.
 
@@ -27,12 +27,12 @@
 ```bash
 cd auth      # 또는 cd gateway, cd studio, cd review, cd catalog, cd store, cd order, cd payment
 ./gradlew build      # 컴파일과 전체 테스트
-./gradlew unitTest   # auth, studio, review, catalog, store, order만. DB가 필요 없는 테스트만 돌린다. Docker가 없어도 된다
+./gradlew unitTest   # auth, studio, review, catalog, store, order, payment만. DB가 필요 없는 테스트만 돌린다. Docker가 없어도 된다
 ```
 
 맨 위에서 돌릴 때는 서비스 이름을 앞에 붙인다(예: `./gradlew :auth:build`). CI는 서비스 폴더에서 돌린다.
 
-JDK 21이 없으면 Gradle이 내려받는다. `auth`, `studio`, `review`, `catalog`, `store`, `order`의 DB를 쓰는 테스트는 PostgreSQL을 Docker 컨테이너로 띄운다. `gateway`와 `payment`의 테스트는 Docker가 필요 없다. PR마다 CI가 전체 테스트를 돌린다.
+JDK 21이 없으면 Gradle이 내려받는다. `auth`, `studio`, `review`, `catalog`, `store`, `order`, `payment`의 DB를 쓰는 테스트는 PostgreSQL을 Docker 컨테이너로 띄운다. `gateway`의 테스트는 Docker가 필요 없다. PR마다 CI가 전체 테스트를 돌린다.
 
 ### 함께 띄우기
 
@@ -70,6 +70,8 @@ JDK 21이 없으면 Gradle이 내려받는다. `auth`, `studio`, `review`, `cata
 | `order` | `CATALOG_URL` | `catalog`의 주소. 없으면 뜨지 않는다 | `http://localhost:8094` |
 | `order` | `CATALOG_INTERNAL_TOKEN_KID`, `CATALOG_INTERNAL_TOKEN_KEY` | `catalog`에서 상품을 읽을 때 내부 토큰에 서명하는 키. `catalog`의 `INTERNAL_TOKEN_KEYS`에 `order:`로 적힌 짝과 같아야 한다. 없으면 뜨지 않는다 | `k6`, `<base64>` |
 | `order` | `ORDER_EXPIRY_INTERVAL`, `ORDER_EXPIRY_ENABLED` | 만료 처리 간격(기본 `1m`)과 주기 만료 처리 여부(기본 `true`) | `1m`, `true` |
+| `payment` | `SPRING_DATASOURCE_URL`, `..._USERNAME`, `..._PASSWORD` | `auth`와 같은 뜻. 데이터베이스는 따로 둔다 | `jdbc:postgresql://localhost:5432/payment` |
+| `payment` | `INTERNAL_TOKEN_KEYS` | 내부 토큰을 확인하는 키. 발급자를 적지 않은 항목은 `gateway`의 키다. 없으면 뜨지 않는다 | `k9:<base64>` |
 | `gateway` | `STUDIO_URL` | `studio`의 주소 | `http://localhost:8092` |
 | `gateway` | `STUDIO_INTERNAL_TOKEN_KID`, `STUDIO_INTERNAL_TOKEN_KEY` | `studio`에게 보낼 내부 토큰에 서명하는 키 | `k1`, `<base64>` |
 | `gateway` | `REVIEW_URL` | `review`의 주소. 없으면 뜨지 않는다 | `http://localhost:8093` |
@@ -403,6 +405,25 @@ curl -i localhost:8080/orders -H 'Authorization: Bearer <accessToken>'
 
 (근거: [#324][issue-324], [#329][issue-329])
 
+## payment
+
+구매자의 재화(캐시)를 맡는다. 1 캐시는 1원이다. 주문 결제는 재화 차감으로 한다([#385][issue-385]). 지금은 충전과 잔액 조회만 있다. 주문 결제([#393][issue-393])와 `gateway` 라우팅([#394][issue-394])은 아직 없다.
+
+| 요청 | 호출 가능 | 성공 | 실패 |
+|---|---|---|---|
+| `GET /wallet` 내 잔액 | 구매자(`MEMBER`) | `200`. `balance`. 한 번도 충전하지 않았으면 0 | |
+| `POST /wallet/charges` 충전. `requestId`(UUID), `amount`를 받는다 | 구매자(`MEMBER`) | 새 충전이면 `201`, 같은 `requestId`의 충전이 있으면 `200`. 본문은 `id`, `requestId`, `amount`, `balanceAfter`, `createdAt` | 입력이 규칙에 맞지 않으면 `400`, 같은 `requestId`로 다른 금액이면 `409`, 잔액 상한을 넘으면 `409` |
+
+- PG가 없다([#387][issue-387]). 충전은 요청한 금액을 그대로 잔액에 더한다. PG가 붙으면 충전 앞에 승인이 들어간다.
+- 한 번의 충전은 1,000 이상 1,000,000 이하이고, 잔액의 상한은 10,000,000이다.
+- table은 `wallet`(계정당 잔액 한 행)과 `wallet_entry`(원장)다. 잔액이 바뀔 때마다 원장에 한 줄을 넣고, 원장은 고치거나 지우지 않는다. 원장의 한 줄에는 그때의 잔액(`balance_after`)이 남는다.
+- 충전은 transaction 하나다. 잔액 행을 잠그고(`select ... for update`), 멱등 키를 확인하고, 잔액을 바꾸고, 원장에 기록한다. 잠금을 먼저 잡아서 같은 계정의 요청은 하나씩 순서대로 처리된다.
+- 멱등 키는 본문의 `requestId`다. unique는 (계정, `requestId`)다. 같은 키의 재요청은 잔액을 바꾸지 않고 저장된 충전을 응답한다. `balanceAfter`도 그때의 값이다. 대소문자만 다른 UUID는 같은 키다.
+- 응답에 계정 id는 없다. 누구의 잔액인지는 내부 토큰의 계정으로 정한다.
+- 오류 코드의 목록은 `payment`의 `api/ErrorCode.kt`에 있다.
+
+(근거: [#385][issue-385], [#392][issue-392])
+
 ## 코드 규칙
 
 서비스의 코드는 기본으로 네 개의 개념 레이어로 나눈다. 이 구분이 맞지 않는 서비스는 다르게 가되, 그 이유를 이슈로 남긴다.
@@ -516,8 +537,12 @@ curl -i localhost:8080/orders -H 'Authorization: Bearer <accessToken>'
 [issue-377]: https://github.com/tlswltjq/esd-platform/issues/377
 [issue-378]: https://github.com/tlswltjq/esd-platform/issues/378
 [issue-385]: https://github.com/tlswltjq/esd-platform/issues/385
+[issue-387]: https://github.com/tlswltjq/esd-platform/issues/387
 [issue-390]: https://github.com/tlswltjq/esd-platform/issues/390
 [issue-391]: https://github.com/tlswltjq/esd-platform/issues/391
+[issue-392]: https://github.com/tlswltjq/esd-platform/issues/392
+[issue-393]: https://github.com/tlswltjq/esd-platform/issues/393
+[issue-394]: https://github.com/tlswltjq/esd-platform/issues/394
 [issue-323]: https://github.com/tlswltjq/esd-platform/issues/323
 [issue-357]: https://github.com/tlswltjq/esd-platform/issues/357
 [issue-355]: https://github.com/tlswltjq/esd-platform/issues/355
