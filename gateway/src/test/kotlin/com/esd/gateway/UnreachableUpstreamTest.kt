@@ -87,6 +87,9 @@ class UnreachableUpstreamTest(
             registry.add("gateway.review.internal-token.kid") { GatewayTest.REVIEW_KID }
             registry.add("gateway.review.internal-token.key") { GatewayTest.REVIEW_KEY }
             registry.add("gateway.store.url") { "http://127.0.0.1:$UPSTREAM_PORT" }
+            registry.add("gateway.order.url") { "http://127.0.0.1:$UPSTREAM_PORT" }
+            registry.add("gateway.order.internal-token.kid") { GatewayTest.ORDER_KID }
+            registry.add("gateway.order.internal-token.key") { GatewayTest.ORDER_KEY }
         }
     }
 }
