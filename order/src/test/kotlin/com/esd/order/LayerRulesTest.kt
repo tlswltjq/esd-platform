@@ -2,7 +2,10 @@ package com.esd.order
 
 import com.tngtech.archunit.base.DescribedPredicate
 import com.tngtech.archunit.core.domain.JavaClass
+import com.tngtech.archunit.core.domain.JavaClass.Predicates.INTERFACES
 import com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAPackage
+import com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAnyPackage
+import com.tngtech.archunit.core.domain.JavaClass.Predicates.simpleNameStartingWith
 import com.tngtech.archunit.core.domain.JavaClasses
 import com.tngtech.archunit.core.domain.properties.CanBeAnnotated.Predicates.annotatedWith
 import com.tngtech.archunit.core.importer.ClassFileImporter
@@ -19,8 +22,8 @@ import org.springframework.stereotype.Service
 // 레이어는 이렇게 가린다.
 //   Presentation = api 패키지
 //   Business     = application 패키지 (@Service, 기능 하나에 클래스 하나)
-//   Implement    = domain 패키지의 @Component 클래스
-//   Data Access  = storage 패키지
+//   Implement    = domain 패키지의 @Component 클래스와 port(다른 서비스 호출의 interface)
+//   Data Access  = storage 패키지 (port의 HTTP 구현 Http...가 여기 있다)
 // domain 패키지의 나머지(값, 예외)는 레이어 사이를 오가는 타입이라 Presentation과 Business가 함께 쓴다.
 class LayerRulesTest {
     private val classes: JavaClasses = ClassFileImporter()
@@ -101,10 +104,18 @@ class LayerRulesTest {
     }
 
     @Test
-    @DisplayName("Data Access는 위 레이어를 참조하지 않는다 (역방향 금지)")
+    @DisplayName("Data Access는 위 레이어를 참조하지 않는다 (역방향 금지). port와 domain의 값, 예외는 참조할 수 있다")
     fun dataAccessDoesNotUseUpperLayers() {
         noClasses().that().resideInAPackage(STORAGE)
-            .should().dependOnClassesThat().resideInAnyPackage(API, APPLICATION, DOMAIN)
+            .should().dependOnClassesThat(resideInAnyPackage(API, APPLICATION).or(IMPLEMENT_CLASS))
+            .check(classes)
+    }
+
+    @Test
+    @DisplayName("다른 서비스 호출은 port로만 참조한다 (HTTP 구현은 storage 밖에서 쓰지 않는다)")
+    fun serviceCallsAreUsedThroughPorts() {
+        noClasses().that().resideOutsideOfPackage(STORAGE)
+            .should().dependOnClassesThat(resideInAPackage(STORAGE).and(simpleNameStartingWith("Http")))
             .check(classes)
     }
 
@@ -116,7 +127,9 @@ class LayerRulesTest {
 
         private val BUSINESS: DescribedPredicate<JavaClass> =
             resideInAPackage(APPLICATION).`as`("Business(application 패키지)")
+        private val IMPLEMENT_CLASS: DescribedPredicate<JavaClass> =
+            resideInAPackage(DOMAIN).and(annotatedWith(Component::class.java)).`as`("Implement class(domain의 @Component)")
         private val IMPLEMENT: DescribedPredicate<JavaClass> =
-            resideInAPackage(DOMAIN).and(annotatedWith(Component::class.java)).`as`("Implement(domain의 @Component)")
+            IMPLEMENT_CLASS.or(resideInAPackage(DOMAIN).and(INTERFACES)).`as`("Implement(domain의 @Component와 port)")
     }
 }
