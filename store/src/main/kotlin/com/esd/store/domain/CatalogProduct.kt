@@ -14,7 +14,8 @@ data class CatalogProductVersion(
     val contentVersion: Long,
 )
 
-// catalog 상품 하나의 지금 내용. 사본으로 옮길 값이다. 소유자, 프로젝트, 빌드 파일 정보는 옮기지 않는다.
+// catalog에서 읽은 상품 하나의 지금 내용. store의 Product로 옮길 입력이다(ProductUpdater.apply).
+// 소유자, 프로젝트, 빌드 파일 정보는 읽지 않는다.
 data class CatalogProduct(
     val productCode: String,
     val contentVersion: Long,
@@ -38,6 +39,3 @@ data class SyncResult(
     // 사본을 넣거나 교체한 상품 수.
     val applied: Int,
 )
-
-// catalog 조회에 실패했다. 연결 실패, 타임아웃, 거절, 읽지 못한 응답을 구분하지 않는다.
-class CatalogUnavailableException(cause: Throwable) : RuntimeException("CATALOG_UNAVAILABLE", cause)

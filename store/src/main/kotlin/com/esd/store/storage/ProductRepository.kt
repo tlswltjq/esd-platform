@@ -7,10 +7,10 @@ import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
 import org.springframework.transaction.annotation.Transactional
 
-interface StoreProductRepository : JpaRepository<StoreProductEntity, String> {
+interface ProductRepository : JpaRepository<ProductEntity, String> {
     // 그 상품 코드들의 사본 버전. 사본이 없는 코드는 결과에 없다.
-    @Query("select p.productCode as productCode, p.contentVersion as contentVersion from StoreProductEntity p where p.productCode in :productCodes")
-    fun findVersions(@Param("productCodes") productCodes: Collection<String>): List<StoreProductVersionRow>
+    @Query("select p.productCode as productCode, p.contentVersion as contentVersion from ProductEntity p where p.productCode in :productCodes")
+    fun findVersions(@Param("productCodes") productCodes: Collection<String>): List<ProductVersionRow>
 
     // 사본이 없으면 넣고, 있으면 더 높은 버전일 때만 교체한다. 넣거나 바꾼 행의 수(1 또는 0)를 돌려준다.
     // 한 문장이라 같은 상품이 동시에 들어와도 버전이 뒤로 가지 않는다.
@@ -19,7 +19,7 @@ interface StoreProductRepository : JpaRepository<StoreProductEntity, String> {
     @Modifying
     @Query(
         value = """
-            insert into store_product (product_code, content_version, title, short_description, thumbnail_url, video_url,
+            insert into product (product_code, content_version, title, short_description, thumbnail_url, video_url,
                 content, price, currency, genres, build_version, first_released_at, released_at, synced_at)
             values (:productCode, :contentVersion, :title, :shortDescription, :thumbnailUrl, :videoUrl,
                 :content, :price, :currency, :genres, :buildVersion, :firstReleasedAt, :releasedAt, :syncedAt)
@@ -30,7 +30,7 @@ interface StoreProductRepository : JpaRepository<StoreProductEntity, String> {
                 currency = excluded.currency, genres = excluded.genres, build_version = excluded.build_version,
                 first_released_at = excluded.first_released_at, released_at = excluded.released_at,
                 synced_at = excluded.synced_at
-            where store_product.content_version < excluded.content_version
+            where product.content_version < excluded.content_version
         """,
         nativeQuery = true,
     )
@@ -52,7 +52,7 @@ interface StoreProductRepository : JpaRepository<StoreProductEntity, String> {
     ): Int
 }
 
-interface StoreProductVersionRow {
+interface ProductVersionRow {
     val productCode: String
     val contentVersion: Long
 }

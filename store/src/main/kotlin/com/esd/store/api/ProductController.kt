@@ -3,8 +3,8 @@ package com.esd.store.api
 import com.esd.store.application.GetProduct
 import com.esd.store.application.ListGenres
 import com.esd.store.application.SearchProducts
-import com.esd.store.domain.ProductCopy
-import com.esd.store.domain.ProductCopyPage
+import com.esd.store.domain.Product
+import com.esd.store.domain.ProductPage
 import com.esd.store.domain.ProductSummary
 import java.time.Instant
 import org.springframework.web.bind.annotation.GetMapping
@@ -45,7 +45,7 @@ data class ProductListResponse(
     val total: Long,
 ) {
     companion object {
-        fun from(page: ProductCopyPage): ProductListResponse =
+        fun from(page: ProductPage): ProductListResponse =
             ProductListResponse(page.items.map { ProductSummaryResponse.from(it) }, page.page, page.size, page.total)
     }
 }
@@ -93,7 +93,7 @@ data class ProductResponse(
     val releasedAt: Instant,
 ) {
     companion object {
-        fun from(product: ProductCopy): ProductResponse = ProductResponse(
+        fun from(product: Product): ProductResponse = ProductResponse(
             productCode = product.productCode,
             title = product.title,
             shortDescription = product.shortDescription,

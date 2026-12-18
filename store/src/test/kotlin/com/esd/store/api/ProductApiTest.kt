@@ -1,7 +1,7 @@
 package com.esd.store.api
 
 import com.esd.store.PostgresTestConfiguration
-import com.esd.store.storage.StoreProductRepository
+import com.esd.store.storage.ProductRepository
 import java.net.URI
 import java.net.URLEncoder
 import java.net.http.HttpClient
@@ -26,13 +26,13 @@ import org.springframework.context.annotation.Import
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class ProductApiTest(
     @param:LocalServerPort private val port: Int,
-    @param:Autowired private val storeProductRepository: StoreProductRepository,
+    @param:Autowired private val productRepository: ProductRepository,
 ) {
     private val client: HttpClient = HttpClient.newHttpClient()
 
     @BeforeEach
     fun reset() {
-        storeProductRepository.deleteAll()
+        productRepository.deleteAll()
     }
 
     @Test
@@ -242,7 +242,7 @@ class ProductApiTest(
         thumbnailUrl: String? = "https://cdn.example.com/t.png",
         firstReleasedAt: String = "2026-12-01T00:00:00Z",
     ) {
-        storeProductRepository.upsertIfNewer(
+        productRepository.upsertIfNewer(
             productCode = productCode,
             contentVersion = 3,
             title = title,

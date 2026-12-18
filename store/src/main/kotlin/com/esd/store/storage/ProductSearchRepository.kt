@@ -8,7 +8,7 @@ import org.springframework.stereotype.Repository
 // 조립하는 것은 고정 문자열뿐이고, 입력값은 모두 바인딩 파라미터로 넘긴다.
 // 목록에 쓰는 컬럼만 읽어 본문(큰 text)을 가져오지 않는다.
 @Repository
-class StoreProductSearchRepository(
+class ProductSearchRepository(
     private val jdbcClient: JdbcClient,
 ) {
     // 정렬. 마지막 키는 모두 상품 코드라 순서가 결정적이다.
@@ -20,17 +20,17 @@ class StoreProductSearchRepository(
 
     fun count(keyword: String?, genreCodes: List<String>): Long {
         val condition = Condition(keyword, genreCodes)
-        return jdbcClient.sql("select count(*) from store_product ${condition.where}")
+        return jdbcClient.sql("select count(*) from product ${condition.where}")
             .params(condition.params)
             .query(Long::class.java)
             .single()
     }
 
-    fun find(keyword: String?, genreCodes: List<String>, orderBy: OrderBy, limit: Int, offset: Long): List<StoreProductSummaryRow> {
+    fun find(keyword: String?, genreCodes: List<String>, orderBy: OrderBy, limit: Int, offset: Long): List<ProductSummaryRow> {
         val condition = Condition(keyword, genreCodes)
         val sql = """
             select product_code, title, short_description, thumbnail_url, price, currency, genres, first_released_at
-            from store_product ${condition.where}
+            from product ${condition.where}
             order by ${orderBy.sql}
             limit :limit offset :offset
         """
@@ -39,7 +39,7 @@ class StoreProductSearchRepository(
             .param("limit", limit)
             .param("offset", offset)
             .query { rs, _ ->
-                StoreProductSummaryRow(
+                ProductSummaryRow(
                     productCode = rs.getString("product_code"),
                     title = rs.getString("title"),
                     shortDescription = rs.getString("short_description"),
@@ -75,7 +75,7 @@ class StoreProductSearchRepository(
     }
 }
 
-class StoreProductSummaryRow(
+class ProductSummaryRow(
     val productCode: String,
     val title: String,
     val shortDescription: String,

@@ -265,7 +265,7 @@ curl -i localhost:8080/projects -H 'Authorization: Bearer <accessToken>' -H 'Con
 
 ## store
 
-출시된 상품의 조회를 맡는다. `catalog` 상품의 조회용 사본(`store_product`)을 자기 DB에 둔다. 정본은 `catalog`다. 조회 API는 인증 없이 응답한다([#368][issue-368]). `gateway` 라우팅은 아직 없다([#369][issue-369]).
+출시된 상품의 조회를 맡는다. `catalog` 상품의 조회용 사본(`product`)을 자기 DB에 둔다. 정본은 `catalog`다. 조회 API는 인증 없이 응답한다([#368][issue-368]). `gateway` 라우팅은 아직 없다([#369][issue-369]).
 
 | 요청 | 성공 | 실패 |
 |---|---|---|
@@ -277,7 +277,7 @@ curl -i localhost:8080/projects -H 'Authorization: Bearer <accessToken>' -H 'Con
 - `genres`: 고른 장르를 모두 가진 상품만 답한다(AND). `genres=RPG,ACTION`과 `genres=RPG&genres=ACTION` 둘 다 받는다. 모르는 코드나 중복은 `400`이다. 장르 코드는 `studio`와 같은 10개를 `store`의 `domain/Genre.kt`에 둔다.
 - `sort`: `NEWEST`(기본, 최초 출시 시각 내림차순), `PRICE_ASC`, `PRICE_DESC`. 마지막 정렬 키는 상품 코드다. 재출시는 최초 출시 시각을 바꾸지 않아 `NEWEST` 순서가 바뀌지 않는다.
 - 값이 빈 파라미터(`q=`, `genres=`, `sort=`)는 없는 것으로 본다.
-- 목록은 본문(`content`)을 select하지 않는다. 검색 SQL은 조건에 따라 where 절을 조립하고(`storage/StoreProductSearchRepository.kt`), 입력값은 모두 바인딩 파라미터다.
+- 목록은 본문(`content`)을 select하지 않는다. 검색 SQL은 조건에 따라 where 절을 조립하고(`storage/ProductSearchRepository.kt`), 입력값은 모두 바인딩 파라미터다.
 - 응답에 소유자, 프로젝트 id, 빌드 파일 정보는 없다. 사본에 옮기지 않는 값이다.
 - inbound 인증이 없어 Spring Security를 넣지 않았다. 컨트롤러에 있는 경로만 응답하고 나머지는 `404`다.
 - 오류 코드의 목록은 `store`의 `api/ErrorCode.kt`에 있다.

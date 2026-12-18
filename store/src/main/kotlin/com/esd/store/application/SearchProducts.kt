@@ -1,7 +1,7 @@
 package com.esd.store.application
 
-import com.esd.store.domain.ProductCopyPage
-import com.esd.store.domain.ProductCopyReader
+import com.esd.store.domain.ProductPage
+import com.esd.store.domain.ProductReader
 import com.esd.store.domain.ProductSearchValidator
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -10,12 +10,12 @@ import org.springframework.transaction.annotation.Transactional
 @Service
 class SearchProducts(
     private val productSearchValidator: ProductSearchValidator,
-    private val productCopyReader: ProductCopyReader,
+    private val productReader: ProductReader,
 ) {
     // 목록과 전체 수를 같은 시점의 값으로 읽으려고 묶는다.
     @Transactional(readOnly = true)
-    fun execute(page: Int, size: Int, rawKeyword: String?, rawGenres: List<String>?, rawSort: String): ProductCopyPage {
+    fun execute(page: Int, size: Int, rawKeyword: String?, rawGenres: List<String>?, rawSort: String): ProductPage {
         val search = productSearchValidator.validate(page, size, rawKeyword, rawGenres, rawSort)
-        return productCopyReader.search(search)
+        return productReader.search(search)
     }
 }
