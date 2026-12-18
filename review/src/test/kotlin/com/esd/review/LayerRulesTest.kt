@@ -3,6 +3,7 @@ package com.esd.review
 import com.tngtech.archunit.base.DescribedPredicate
 import com.tngtech.archunit.core.domain.JavaClass
 import com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAPackage
+import com.tngtech.archunit.core.domain.JavaClass.Predicates.simpleNameStartingWith
 import com.tngtech.archunit.core.domain.JavaClasses
 import com.tngtech.archunit.core.domain.properties.CanBeAnnotated.Predicates.annotatedWith
 import com.tngtech.archunit.core.importer.ClassFileImporter
@@ -105,6 +106,14 @@ class LayerRulesTest {
     fun dataAccessDoesNotUseUpperLayers() {
         noClasses().that().resideInAPackage(STORAGE)
             .should().dependOnClassesThat().resideInAnyPackage(API, APPLICATION, DOMAIN)
+            .check(classes)
+    }
+
+    @Test
+    @DisplayName("다른 서비스의 API는 인터페이스로만 참조한다 (HTTP 구현은 storage 밖에서 쓰지 않는다)")
+    fun serviceApisAreUsedThroughInterfaces() {
+        noClasses().that().resideOutsideOfPackage(STORAGE)
+            .should().dependOnClassesThat(resideInAPackage(STORAGE).and(simpleNameStartingWith("Http")))
             .check(classes)
     }
 

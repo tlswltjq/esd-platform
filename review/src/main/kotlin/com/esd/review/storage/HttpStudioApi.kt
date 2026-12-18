@@ -9,21 +9,19 @@ import org.springframework.web.client.RestClient
 import org.springframework.web.client.RestClientException
 import org.springframework.web.client.RestClientResponseException
 
-// Data Access 레이어. studio 서비스를 HTTP로 부른다. DB가 아니지만 "밖의 자원에 닿는 곳"이라 리포지토리와 같은 레이어다.
+// Data Access 레이어. StudioApi의 HTTP 구현이다.
 // RestClient.Builder는 Spring Boot가 만든 것을 쓴다. 타임아웃 설정(application.yml)과 traceId 전파가 거기에 들어 있다.
 @Component
 @EnableConfigurationProperties(StudioServiceProperties::class)
-class StudioClient(
+class HttpStudioApi(
     restClientBuilder: RestClient.Builder,
     studio: StudioServiceProperties,
-) {
+) : StudioApi {
     private val log = LoggerFactory.getLogger(javaClass)
     private val restClient: RestClient = restClientBuilder.baseUrl(studio.url).build()
     private val tokenSigner = ServiceTokenSigner(audience = "studio", kid = studio.internalToken.kid, base64Key = studio.internalToken.key)
 
-    // 심사 결과를 studio에 알린다. studio가 받아 적었다고 답(2xx)하면 돌아오고, 그 밖에는 모두 StudioCallFailedException이다.
-    // studio는 같은 결과를 다시 받아도 한 번만 적으므로, 답을 못 받아 다시 보내도 된다.
-    fun sendReviewResult(reviewRequestId: String, status: String, decidedAt: Instant, rejectionReason: String?) {
+    override fun sendReviewResult(reviewRequestId: String, status: String, decidedAt: Instant, rejectionReason: String?) {
         try {
             restClient.post()
                 .uri("/internal/review-results")
@@ -51,6 +49,3 @@ class StudioClient(
         val rejectionReason: String?,
     )
 }
-
-// studio를 부르는 데 실패했다. 닿지 못함, 시간 초과, 거절을 구분하지 않는다.
-class StudioCallFailedException(cause: Throwable) : RuntimeException("STUDIO_CALL_FAILED", cause)

@@ -81,14 +81,14 @@ class ApiExceptionHandler(
     @ExceptionHandler(ReviewInProgressException::class)
     fun reviewInProgress(e: ReviewInProgressException): ResponseEntity<Any> = respond(ErrorCode.REVIEW_IN_PROGRESS)
 
-    // 원인은 ReviewClient가 이미 로그에 남겼다.
+    // 원인은 ReviewApi가 이미 로그에 남겼다.
     @ExceptionHandler(ReviewUnavailableException::class)
     fun reviewUnavailable(e: ReviewUnavailableException): ResponseEntity<Any> = respond(ErrorCode.REVIEW_UNAVAILABLE)
 
     @ExceptionHandler(NotApprovedException::class)
     fun notApproved(e: NotApprovedException): ResponseEntity<Any> = respond(ErrorCode.NOT_APPROVED)
 
-    // 원인은 CatalogClient가 이미 로그에 남겼다.
+    // 원인은 CatalogApi가 이미 로그에 남겼다.
     @ExceptionHandler(CatalogUnavailableException::class)
     fun catalogUnavailable(e: CatalogUnavailableException): ResponseEntity<Any> = respond(ErrorCode.CATALOG_UNAVAILABLE)
 

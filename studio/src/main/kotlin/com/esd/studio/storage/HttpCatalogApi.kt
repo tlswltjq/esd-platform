@@ -11,22 +11,19 @@ import org.springframework.web.client.RestClient
 import org.springframework.web.client.RestClientException
 import org.springframework.web.client.RestClientResponseException
 
-// Data Access 레이어. catalog 서비스의 HTTP 클라이언트다. ReviewClient와 같은 구조다.
+// Data Access 레이어. CatalogApi의 HTTP 구현이다.
 // RestClient.Builder는 Spring Boot가 만든 것을 쓴다. 타임아웃 설정(application.yml)과 traceId 전파가 거기에 들어 있다.
 @Component
 @EnableConfigurationProperties(CatalogServiceProperties::class)
-class CatalogClient(
+class HttpCatalogApi(
     restClientBuilder: RestClient.Builder,
     catalog: CatalogServiceProperties,
-) {
+) : CatalogApi {
     private val log = LoggerFactory.getLogger(javaClass)
     private val restClient: RestClient = restClientBuilder.baseUrl(catalog.url).build()
     private val tokenSigner = ServiceTokenSigner(audience = "catalog", kid = catalog.internalToken.kid, base64Key = catalog.internalToken.key)
 
-    // 출시 요청을 catalog에 넘기고, catalog가 저장한 출시의 releasedAt을 돌려준다.
-    // 2xx와 releasedAt이 있는 본문이 아니면 모두 CatalogCallFailedException이다.
-    // catalog는 출시 요청 id에 멱등하다.
-    fun sendRelease(releaseRequestId: String, snapshotJson: String): Instant {
+    override fun sendRelease(releaseRequestId: String, snapshotJson: String): Instant {
         val answer = try {
             restClient.post()
                 .uri("/internal/releases")
@@ -63,6 +60,3 @@ class CatalogClient(
         val releasedAt: Instant? = null,
     )
 }
-
-// catalog 호출에 실패했다. 닿지 못함, 시간 초과, 거절, 읽지 못한 응답을 구분하지 않는다.
-class CatalogCallFailedException(cause: Throwable?) : RuntimeException("CATALOG_CALL_FAILED", cause)

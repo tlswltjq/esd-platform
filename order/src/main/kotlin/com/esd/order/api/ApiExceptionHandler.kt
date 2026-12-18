@@ -41,7 +41,7 @@ class ApiExceptionHandler(
     @ExceptionHandler(RequestIdReusedException::class)
     fun requestIdReused(e: RequestIdReusedException): ResponseEntity<Any> = respond(ErrorCode.REQUEST_ID_REUSED)
 
-    // 원인은 CatalogClient가 이미 로그에 남겼다.
+    // 원인은 CatalogApi가 이미 로그에 남겼다.
     @ExceptionHandler(CatalogUnavailableException::class)
     fun catalogUnavailable(e: CatalogUnavailableException): ResponseEntity<Any> = respond(ErrorCode.CATALOG_UNAVAILABLE)
 

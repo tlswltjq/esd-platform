@@ -27,7 +27,7 @@ class ProductSyncScheduler(
                 log.info("상품 사본 동기화: 읽음 {}, 반영 {}", result.scanned, result.applied)
             }
         } catch (e: CatalogUnavailableException) {
-            // 원인은 CatalogClient가 이미 로그에 남겼다. 다음 회차에 다시 시도한다.
+            // 원인은 CatalogApi가 이미 로그에 남겼다. 다음 회차에 다시 시도한다.
             log.warn("상품 사본 동기화를 중단했다. 다음 회차에 다시 시도한다.")
         } catch (e: Exception) {
             log.error("상품 사본 동기화 중 예상하지 못한 오류", e)
