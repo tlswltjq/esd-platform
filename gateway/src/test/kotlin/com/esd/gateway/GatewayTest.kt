@@ -101,6 +101,12 @@ class GatewayTest(
             "POST" to "/internal/review-requests",
             "POST" to "/internal/review-results",
             "GET" to "/internal/anything",
+            // catalog는 밖에 열지 않는다.
+            "POST" to "/internal/releases",
+            "GET" to "/internal/products",
+            "GET" to "/internal/products/my-game",
+            "GET" to "/products",
+            "GET" to "/projects/prj_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/release-requests",
             "POST" to "/reviews",
             "DELETE" to "/reviews/rvw_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             "GET" to "/reviews/rvw_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/approval",
@@ -128,6 +134,7 @@ class GatewayTest(
             Triple("PUT", "/projects/$projectId/store-page", """{"contentVersion":1}"""),
             Triple("POST", "/projects/$projectId/builds", """{"version":"1.0.0"}"""),
             Triple("POST", "/projects/$projectId/review-requests", """{"contentVersion":3}"""),
+            Triple("POST", "/projects/$projectId/release-requests", """{"contentVersion":3}"""),
         )
 
         routes.forEach { (method, path, body) ->
@@ -164,6 +171,7 @@ class GatewayTest(
             "PUT" to "/projects/$projectId/store-page",
             "POST" to "/projects/$projectId/builds",
             "POST" to "/projects/$projectId/review-requests",
+            "POST" to "/projects/$projectId/release-requests",
         )
 
         routes.forEach { (method, path) ->
