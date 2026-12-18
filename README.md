@@ -14,7 +14,7 @@
 | `studio/` | 창작자의 프로젝트·심사 요청·출시 요청 | 8092 | 6단계: 프로젝트, 스토어 페이지, 빌드 기록, 심사 요청, 출시 요청 |
 | `review/` | 심사자의 심사 | 8093 | 5단계: `studio`가 넘기는 심사 요청을 받아 저장한다. 심사자가 목록과 상세를 보고 승인하거나 반려하고, 판정을 `studio`에 알린다 |
 | `catalog/` | 출시된 상품의 정본 | 8094 | 6단계: `studio`의 출시 요청을 받아 상품으로 저장한다. 외부에 노출하지 않는다 |
-| `store/` | 출시된 상품의 조회 | 8095 | 7단계 시작: 뼈대만 있다. 기동해 health에 응답한다 |
+| `store/` | 출시된 상품의 조회 | 8095 | 7단계: `catalog`를 polling해 상품 사본을 동기화한다. 조회 API는 아직 없다 |
 
 밖에는 `gateway`의 포트만 연다. 뒤 서비스의 포트는 열지 않는다.
 
@@ -25,16 +25,16 @@
 ```bash
 cd auth      # 또는 cd gateway, cd studio, cd review, cd catalog, cd store
 ./gradlew build      # 컴파일과 전체 테스트
-./gradlew unitTest   # auth, studio, review, catalog만. DB가 필요 없는 테스트만 돌린다. Docker가 없어도 된다
+./gradlew unitTest   # auth, studio, review, catalog, store만. DB가 필요 없는 테스트만 돌린다. Docker가 없어도 된다
 ```
 
 맨 위에서 돌릴 때는 서비스 이름을 앞에 붙인다(예: `./gradlew :auth:build`). CI는 서비스 폴더에서 돌린다.
 
-JDK 21이 없으면 Gradle이 내려받는다. `auth`, `studio`, `review`, `catalog`의 DB를 쓰는 테스트는 PostgreSQL을 Docker 컨테이너로 띄운다. `gateway`와 `store`의 테스트는 Docker가 필요 없다. PR마다 CI가 전체 테스트를 돌린다.
+JDK 21이 없으면 Gradle이 내려받는다. `auth`, `studio`, `review`, `catalog`, `store`의 DB를 쓰는 테스트는 PostgreSQL을 Docker 컨테이너로 띄운다. `gateway`의 테스트는 Docker가 필요 없다. PR마다 CI가 전체 테스트를 돌린다.
 
 ### 함께 띄우기
 
-`auth`, `studio`, `review`, `catalog`가 기동하려면 PostgreSQL이 있어야 한다. 서비스마다 데이터베이스를 따로 둔다. 테이블은 기동할 때 Flyway가 만든다. 설정은 환경 변수로 준다.
+`auth`, `studio`, `review`, `catalog`, `store`가 기동하려면 PostgreSQL이 있어야 한다. 서비스마다 데이터베이스를 따로 둔다. 테이블은 기동할 때 Flyway가 만든다. 설정은 환경 변수로 준다.
 
 | 서비스 | 환경 변수 | 뜻 | 예 |
 |---|---|---|---|
@@ -58,6 +58,11 @@ JDK 21이 없으면 Gradle이 내려받는다. `auth`, `studio`, `review`, `cata
 | `review` | `STUDIO_INTERNAL_TOKEN_KID`, `STUDIO_INTERNAL_TOKEN_KEY` | `studio`에 결과를 알릴 때 내부 토큰에 서명하는 키. `studio`의 `INTERNAL_TOKEN_KEYS`에 `review:`로 적힌 짝과 같아야 한다. 없으면 뜨지 않는다 | `k2`, `<base64>` |
 | `catalog` | `SPRING_DATASOURCE_URL`, `..._USERNAME`, `..._PASSWORD` | `auth`와 같은 뜻. 데이터베이스는 따로 둔다 | `jdbc:postgresql://localhost:5432/catalog` |
 | `catalog` | `INTERNAL_TOKEN_KEYS` | 내부 토큰을 확인하는 키. `발급자:키 식별자:비밀 값`을 쉼표로 잇는다. `gateway`의 요청을 받지 않아서 발급자가 없는 항목은 받지 않는다. 없으면 뜨지 않는다 | `studio:k1:<base64>` |
+| `catalog` | `INTERNAL_TOKEN_KEYS`(추가) | `store`가 조회할 때 쓰는 키는 `store:`로 적는다 | `studio:k4:<base64>,store:k5:<base64>` |
+| `store` | `SPRING_DATASOURCE_URL`, `..._USERNAME`, `..._PASSWORD` | `auth`와 같은 뜻. 데이터베이스는 따로 둔다 | `jdbc:postgresql://localhost:5432/store` |
+| `store` | `CATALOG_URL` | `catalog`의 주소. 없으면 뜨지 않는다 | `http://localhost:8094` |
+| `store` | `CATALOG_INTERNAL_TOKEN_KID`, `CATALOG_INTERNAL_TOKEN_KEY` | `catalog`를 조회할 때 내부 토큰에 서명하는 키. `catalog`의 `INTERNAL_TOKEN_KEYS`에 `store:`로 적힌 짝과 같아야 한다. 없으면 뜨지 않는다 | `k5`, `<base64>` |
+| `store` | `STORE_SYNC_INTERVAL`, `STORE_SYNC_ENABLED` | 동기화 간격(기본 `10s`)과 주기 동기화 여부(기본 `true`) | `10s`, `true` |
 | `gateway` | `STUDIO_URL` | `studio`의 주소 | `http://localhost:8092` |
 | `gateway` | `STUDIO_INTERNAL_TOKEN_KID`, `STUDIO_INTERNAL_TOKEN_KEY` | `studio`에게 보낼 내부 토큰에 서명하는 키 | `k1`, `<base64>` |
 | `gateway` | `REVIEW_URL` | `review`의 주소. 없으면 뜨지 않는다 | `http://localhost:8093` |
@@ -72,6 +77,7 @@ REVIEW_KEY=$(openssl rand -base64 32)          # gateway가 review에 넘길 때
 STUDIO_REVIEW_KEY=$(openssl rand -base64 32)   # studio가 review를 부를 때 쓰는 키
 REVIEW_STUDIO_KEY=$(openssl rand -base64 32)   # review가 studio를 부를 때 쓰는 키. 방향마다 다르다
 STUDIO_CATALOG_KEY=$(openssl rand -base64 32)  # studio가 catalog를 부를 때 쓰는 키
+STORE_CATALOG_KEY=$(openssl rand -base64 32)   # store가 catalog를 조회할 때 쓰는 키
 
 # 터미널 1
 cd auth && INTERNAL_TOKEN_KEYS="k1:$AUTH_KEY" ./gradlew bootRun      # auth의 DB 환경 변수도 함께 준다
@@ -83,8 +89,11 @@ cd studio && INTERNAL_TOKEN_KEYS="k1:$STUDIO_KEY,review:k2:$REVIEW_STUDIO_KEY" R
 cd review && INTERNAL_TOKEN_KEYS="studio:k1:$STUDIO_REVIEW_KEY,k3:$REVIEW_KEY" STUDIO_URL=http://localhost:8092 \
   STUDIO_INTERNAL_TOKEN_KID=k2 STUDIO_INTERNAL_TOKEN_KEY="$REVIEW_STUDIO_KEY" ./gradlew bootRun  # review의 DB 환경 변수도 함께 준다
 # 터미널 4
-cd catalog && INTERNAL_TOKEN_KEYS="studio:k4:$STUDIO_CATALOG_KEY" ./gradlew bootRun  # catalog의 DB 환경 변수도 함께 준다
+cd catalog && INTERNAL_TOKEN_KEYS="studio:k4:$STUDIO_CATALOG_KEY,store:k5:$STORE_CATALOG_KEY" ./gradlew bootRun  # catalog의 DB 환경 변수도 함께 준다
 # 터미널 5
+cd store && CATALOG_URL=http://localhost:8094 CATALOG_INTERNAL_TOKEN_KID=k5 CATALOG_INTERNAL_TOKEN_KEY="$STORE_CATALOG_KEY" \
+  ./gradlew bootRun  # store의 DB 환경 변수도 함께 준다
+# 터미널 6
 cd gateway && AUTH_URL=http://localhost:8091 AUTH_INTERNAL_TOKEN_KID=k1 AUTH_INTERNAL_TOKEN_KEY="$AUTH_KEY" \
   STUDIO_URL=http://localhost:8092 STUDIO_INTERNAL_TOKEN_KID=k1 STUDIO_INTERNAL_TOKEN_KEY="$STUDIO_KEY" \
   REVIEW_URL=http://localhost:8093 REVIEW_INTERNAL_TOKEN_KID=k3 REVIEW_INTERNAL_TOKEN_KEY="$REVIEW_KEY" ./gradlew bootRun
@@ -248,11 +257,26 @@ curl -i localhost:8080/projects -H 'Authorization: Bearer <accessToken>' -H 'Con
 - 상품은 upsert 한 문장으로 반영한다. 상품 코드가 없으면 만들고, 같은 프로젝트의 더 높은 `contentVersion`이면 내용을 교체한다. 같거나 낮은 버전이면 이력만 남기고 상품은 그대로 둔다. `first_released_at`은 처음 값을 유지한다.
 - 다른 프로젝트가 출시한 상품 코드면 `409`(`CATALOG-004`)이고 이력도 롤백한다.
 - 스냅샷은 받은 그대로 JSON으로 저장한다. 내용의 규칙은 `studio`가 검증한 것을 믿고, 키로 쓰는 값의 모양만 본다.
-- 상품 조회는 `INTERNAL_TOKEN_KEYS`에 키가 등록된 서비스면 된다([#356][issue-356]). 지금 등록된 서비스는 `studio`뿐이고, `store`가 생기면 `store:`로 키를 추가한다. 목록은 projection으로 스냅샷 컬럼을 읽지 않는다.
+- 상품 조회는 `INTERNAL_TOKEN_KEYS`에 키가 등록된 서비스면 된다([#356][issue-356]). `store`의 키는 `store:`로 등록한다([#367][issue-367]). 목록은 projection으로 스냅샷 컬럼을 읽지 않는다.
 - 호출자는 서비스뿐이다. 내부 토큰의 principal은 `ServiceCaller` 하나이고, 경로 규칙은 `api/SecurityConfiguration.kt`에 있다.
 - 오류 코드의 목록은 `catalog`의 `api/ErrorCode.kt`에 있다.
 
 (근거: [#352][issue-352], [#355][issue-355])
+
+## store
+
+출시된 상품의 조회를 맡는다. `catalog` 상품의 조회용 사본(`store_product`)을 자기 DB에 둔다. 정본은 `catalog`다. 조회 API는 아직 없다([#368][issue-368]).
+
+- 동기화는 polling이다([#367][issue-367]). 기동 직후 한 번, 그 뒤로 회차가 끝나고 `STORE_SYNC_INTERVAL`(기본 10초)마다 돈다. 스케줄러 스레드가 하나라 회차가 겹치지 않는다.
+- 한 회차는 `catalog`의 `GET /internal/products`를 첫 페이지부터 끝까지(100개씩) 읽는다. 사본이 없거나 목록의 `contentVersion`이 사본보다 높은 상품만 `GET /internal/products/{productCode}`로 받아 반영한다. 바뀐 상품이 없으면 목록 호출만 한다.
+- 반영은 upsert 한 문장이고 조건은 "사본이 없거나 버전이 더 높다"이다. 같거나 낮은 버전으로는 바뀌지 않는다. 신구 판정은 `contentVersion`만 쓴다.
+- `catalog` 호출 동안 DB 트랜잭션을 열지 않는다. 호출이 실패하면(연결 실패, 타임아웃 1초/5초, `4xx`, `5xx`, 읽지 못한 응답) 그 회차를 중단하고 다음 회차에 처음부터 다시 읽는다. 그때까지 반영한 사본은 남는다.
+- 사본에는 공개 값만 옮긴다: 상품 코드, 버전, 제목, 짧은 소개, 썸네일, 영상, 본문, 가격, 통화, 장르, 빌드 버전, 최초 출시 시각, 출시 시각. 소유자, 프로젝트 id, 빌드 파일 정보는 옮기지 않는다.
+- 출시부터 사본 반영까지 최대 한 주기만큼 지연된다. `catalog`에서 상품이 삭제되는 경우는 아직 없어 사본 삭제도 없다.
+- 준비 상태(`NOT_READY`)는 없다. 첫 회차 전에는 사본이 비어 있을 뿐이다.
+- 회차마다 전체를 읽는 polling은 이벤트가 생기는 10단계에서 복구 경로로 남기고, 정상 경로는 이벤트 수신으로 바꾼다.
+
+(근거: [#364][issue-364], [#367][issue-367])
 
 ### 내부 토큰
 
@@ -405,6 +429,9 @@ curl -i localhost:8080/projects -H 'Authorization: Bearer <accessToken>' -H 'Con
 [issue-334]: https://github.com/tlswltjq/esd-platform/issues/334
 [issue-335]: https://github.com/tlswltjq/esd-platform/issues/335
 [issue-352]: https://github.com/tlswltjq/esd-platform/issues/352
+[issue-364]: https://github.com/tlswltjq/esd-platform/issues/364
+[issue-367]: https://github.com/tlswltjq/esd-platform/issues/367
+[issue-368]: https://github.com/tlswltjq/esd-platform/issues/368
 [issue-323]: https://github.com/tlswltjq/esd-platform/issues/323
 [issue-357]: https://github.com/tlswltjq/esd-platform/issues/357
 [issue-355]: https://github.com/tlswltjq/esd-platform/issues/355
