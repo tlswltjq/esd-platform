@@ -16,14 +16,21 @@ object InternalTokens {
     const val KEY_1 = "dGVzdC1rZXktMS10ZXN0LWtleS0xLXRlc3Qta2V5LTE="
     const val KEY_2 = "dGVzdC1rZXktMi10ZXN0LWtleS0yLXRlc3Qta2V5LTI="
 
-    // 다른 서비스의 키 둘. order는 아직 서비스의 호출을 받는 경로가 없다. 키의 주인을 확인하는 테스트에 쓴다.
+    // 다른 서비스의 키 둘. 키의 주인을 확인하는 테스트에 쓴다.
     const val STORE_KID = "store-key-1"
     const val STORE_KEY = "c3RvcmUta2V5LXN0b3JlLWtleS1zdG9yZS1rZXktMzI="
     const val CATALOG_KID = "catalog-key-1"
     const val CATALOG_KEY = "Y2F0YWxvZy1rZXktY2F0YWxvZy1rZXktY2F0YWxvZy0="
 
+    // payment의 키. 결제용 내부 API(/internal/orders/...)를 호출한다.
+    const val PAYMENT_KID = "payment-key-1"
+    const val PAYMENT_KEY = "cGF5bWVudC1rZXktcGF5bWVudC1rZXktcGF5bWVudC0="
+
     // application.yml의 테스트 키 설정과 같은 값.
-    const val KEYS = "$KID_1:$KEY_1, $KID_2:$KEY_2, store:$STORE_KID:$STORE_KEY, catalog:$CATALOG_KID:$CATALOG_KEY"
+    const val KEYS = "$KID_1:$KEY_1, $KID_2:$KEY_2, store:$STORE_KID:$STORE_KEY, catalog:$CATALOG_KID:$CATALOG_KEY, " +
+        "payment:$PAYMENT_KID:$PAYMENT_KEY"
+
+    fun signPayment(): String = signService(issuer = "payment", kid = PAYMENT_KID, key = PAYMENT_KEY)
 
     // 다른 서비스가 order를 부를 때의 토큰. 계정 id와 계정 타입이 없다.
     fun signService(issuer: String = "store", kid: String = STORE_KID, key: String = STORE_KEY): String =

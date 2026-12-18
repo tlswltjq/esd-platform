@@ -17,7 +17,7 @@ data class Order(
     val currency: String,
     val status: OrderStatus,
     val createdAt: Instant,
-    // 이 시각까지 결제할 수 있다. 만료 처리는 결제 단계에서 넣는다.
+    // 이 시각까지 결제를 시작할 수 있다.
     val expiresAt: Instant,
 ) {
     // 같은 멱등 키로 다시 온 요청이 처음 요청과 같은 내용인가.
@@ -30,9 +30,15 @@ data class Order(
     }
 }
 
-// 결제가 붙기 전이라 저장되는 상태는 PENDING뿐이다.
+// PENDING -> PAYMENT_PROCESSING -> PAID | FAILED. 결제가 취소되면 PAYMENT_PROCESSING -> PENDING.
+// 만료된 PENDING은 EXPIRED가 된다. PAID, FAILED, EXPIRED는 끝난 상태다.
 enum class OrderStatus {
     PENDING,
+    // payment가 결제 중이다. 만료 처리는 이 상태를 건드리지 않는다.
+    PAYMENT_PROCESSING,
+    PAID,
+    FAILED,
+    EXPIRED,
 }
 
 // 주문 생성의 결과. 같은 멱등 키의 주문이 이미 있어 그것을 돌려줬으면 created가 false다.
