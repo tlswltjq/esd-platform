@@ -15,7 +15,7 @@
 | `review/` | 심사자의 심사 | 8093 | 5단계: `studio`가 넘기는 심사 요청을 받아 저장한다. 심사자가 목록과 상세를 보고 승인하거나 반려하고, 판정을 `studio`에 알린다 |
 | `catalog/` | 출시된 상품의 정본 | 8094 | 6단계: `studio`의 출시 요청을 받아 상품으로 저장한다. 외부에 노출하지 않는다 |
 | `store/` | 출시된 상품의 조회 | 8095 | 7단계: `catalog`를 polling해 상품 사본을 동기화하고, 상품 목록·검색, 상세, 장르를 인증 없이 조회한다 |
-| `order/` | 구매자의 주문 | 8096 | 8단계 시작: 뼈대만 있다. 기동해 health에 응답한다 |
+| `order/` | 구매자의 주문 | 8096 | 8단계: `catalog`에서 상품을 읽어 주문을 만든다. `gateway` 라우팅은 아직 없다 |
 
 밖에는 `gateway`의 포트만 연다. 뒤 서비스의 포트는 열지 않는다.
 
@@ -26,16 +26,16 @@
 ```bash
 cd auth      # 또는 cd gateway, cd studio, cd review, cd catalog, cd store, cd order
 ./gradlew build      # 컴파일과 전체 테스트
-./gradlew unitTest   # auth, studio, review, catalog, store만. DB가 필요 없는 테스트만 돌린다. Docker가 없어도 된다
+./gradlew unitTest   # auth, studio, review, catalog, store, order만. DB가 필요 없는 테스트만 돌린다. Docker가 없어도 된다
 ```
 
 맨 위에서 돌릴 때는 서비스 이름을 앞에 붙인다(예: `./gradlew :auth:build`). CI는 서비스 폴더에서 돌린다.
 
-JDK 21이 없으면 Gradle이 내려받는다. `auth`, `studio`, `review`, `catalog`, `store`의 DB를 쓰는 테스트는 PostgreSQL을 Docker 컨테이너로 띄운다. `gateway`와 `order`의 테스트는 Docker가 필요 없다. PR마다 CI가 전체 테스트를 돌린다.
+JDK 21이 없으면 Gradle이 내려받는다. `auth`, `studio`, `review`, `catalog`, `store`, `order`의 DB를 쓰는 테스트는 PostgreSQL을 Docker 컨테이너로 띄운다. `gateway`의 테스트는 Docker가 필요 없다. PR마다 CI가 전체 테스트를 돌린다.
 
 ### 함께 띄우기
 
-`auth`, `studio`, `review`, `catalog`, `store`가 기동하려면 PostgreSQL이 있어야 한다. 서비스마다 데이터베이스를 따로 둔다. 테이블은 기동할 때 Flyway가 만든다. 설정은 환경 변수로 준다.
+`auth`, `studio`, `review`, `catalog`, `store`, `order`가 기동하려면 PostgreSQL이 있어야 한다. 서비스마다 데이터베이스를 따로 둔다. 테이블은 기동할 때 Flyway가 만든다. 설정은 환경 변수로 준다.
 
 | 서비스 | 환경 변수 | 뜻 | 예 |
 |---|---|---|---|
@@ -59,11 +59,15 @@ JDK 21이 없으면 Gradle이 내려받는다. `auth`, `studio`, `review`, `cata
 | `review` | `STUDIO_INTERNAL_TOKEN_KID`, `STUDIO_INTERNAL_TOKEN_KEY` | `studio`에 결과를 알릴 때 내부 토큰에 서명하는 키. `studio`의 `INTERNAL_TOKEN_KEYS`에 `review:`로 적힌 짝과 같아야 한다. 없으면 뜨지 않는다 | `k2`, `<base64>` |
 | `catalog` | `SPRING_DATASOURCE_URL`, `..._USERNAME`, `..._PASSWORD` | `auth`와 같은 뜻. 데이터베이스는 따로 둔다 | `jdbc:postgresql://localhost:5432/catalog` |
 | `catalog` | `INTERNAL_TOKEN_KEYS` | 내부 토큰을 확인하는 키. `발급자:키 식별자:비밀 값`을 쉼표로 잇는다. `gateway`의 요청을 받지 않아서 발급자가 없는 항목은 받지 않는다. 없으면 뜨지 않는다 | `studio:k1:<base64>` |
-| `catalog` | `INTERNAL_TOKEN_KEYS`(추가) | `store`가 조회할 때 쓰는 키는 `store:`로 적는다 | `studio:k4:<base64>,store:k5:<base64>` |
+| `catalog` | `INTERNAL_TOKEN_KEYS`(추가) | `store`와 `order`가 조회할 때 쓰는 키는 `store:`, `order:`로 적는다 | `studio:k4:<base64>,store:k5:<base64>,order:k6:<base64>` |
 | `store` | `SPRING_DATASOURCE_URL`, `..._USERNAME`, `..._PASSWORD` | `auth`와 같은 뜻. 데이터베이스는 따로 둔다 | `jdbc:postgresql://localhost:5432/store` |
 | `store` | `CATALOG_URL` | `catalog`의 주소. 없으면 뜨지 않는다 | `http://localhost:8094` |
 | `store` | `CATALOG_INTERNAL_TOKEN_KID`, `CATALOG_INTERNAL_TOKEN_KEY` | `catalog`를 조회할 때 내부 토큰에 서명하는 키. `catalog`의 `INTERNAL_TOKEN_KEYS`에 `store:`로 적힌 짝과 같아야 한다. 없으면 뜨지 않는다 | `k5`, `<base64>` |
 | `store` | `STORE_SYNC_INTERVAL`, `STORE_SYNC_ENABLED` | 동기화 간격(기본 `10s`)과 주기 동기화 여부(기본 `true`) | `10s`, `true` |
+| `order` | `SPRING_DATASOURCE_URL`, `..._USERNAME`, `..._PASSWORD` | `auth`와 같은 뜻. 데이터베이스는 따로 둔다 | `jdbc:postgresql://localhost:5432/order` |
+| `order` | `INTERNAL_TOKEN_KEYS` | 내부 토큰을 확인하는 키. 발급자를 적지 않은 항목은 `gateway`의 키다. 없으면 뜨지 않는다 | `k7:<base64>` |
+| `order` | `CATALOG_URL` | `catalog`의 주소. 없으면 뜨지 않는다 | `http://localhost:8094` |
+| `order` | `CATALOG_INTERNAL_TOKEN_KID`, `CATALOG_INTERNAL_TOKEN_KEY` | `catalog`에서 상품을 읽을 때 내부 토큰에 서명하는 키. `catalog`의 `INTERNAL_TOKEN_KEYS`에 `order:`로 적힌 짝과 같아야 한다. 없으면 뜨지 않는다 | `k6`, `<base64>` |
 | `gateway` | `STUDIO_URL` | `studio`의 주소 | `http://localhost:8092` |
 | `gateway` | `STUDIO_INTERNAL_TOKEN_KID`, `STUDIO_INTERNAL_TOKEN_KEY` | `studio`에게 보낼 내부 토큰에 서명하는 키 | `k1`, `<base64>` |
 | `gateway` | `REVIEW_URL` | `review`의 주소. 없으면 뜨지 않는다 | `http://localhost:8093` |
@@ -80,6 +84,8 @@ STUDIO_REVIEW_KEY=$(openssl rand -base64 32)   # studio가 review를 부를 때 
 REVIEW_STUDIO_KEY=$(openssl rand -base64 32)   # review가 studio를 부를 때 쓰는 키. 방향마다 다르다
 STUDIO_CATALOG_KEY=$(openssl rand -base64 32)  # studio가 catalog를 부를 때 쓰는 키
 STORE_CATALOG_KEY=$(openssl rand -base64 32)   # store가 catalog를 조회할 때 쓰는 키
+ORDER_CATALOG_KEY=$(openssl rand -base64 32)   # order가 catalog에서 상품을 읽을 때 쓰는 키
+ORDER_KEY=$(openssl rand -base64 32)           # gateway가 order에 넘길 때 쓰는 키
 
 # 터미널 1
 cd auth && INTERNAL_TOKEN_KEYS="k1:$AUTH_KEY" ./gradlew bootRun      # auth의 DB 환경 변수도 함께 준다
@@ -91,11 +97,14 @@ cd studio && INTERNAL_TOKEN_KEYS="k1:$STUDIO_KEY,review:k2:$REVIEW_STUDIO_KEY" R
 cd review && INTERNAL_TOKEN_KEYS="studio:k1:$STUDIO_REVIEW_KEY,k3:$REVIEW_KEY" STUDIO_URL=http://localhost:8092 \
   STUDIO_INTERNAL_TOKEN_KID=k2 STUDIO_INTERNAL_TOKEN_KEY="$REVIEW_STUDIO_KEY" ./gradlew bootRun  # review의 DB 환경 변수도 함께 준다
 # 터미널 4
-cd catalog && INTERNAL_TOKEN_KEYS="studio:k4:$STUDIO_CATALOG_KEY,store:k5:$STORE_CATALOG_KEY" ./gradlew bootRun  # catalog의 DB 환경 변수도 함께 준다
+cd catalog && INTERNAL_TOKEN_KEYS="studio:k4:$STUDIO_CATALOG_KEY,store:k5:$STORE_CATALOG_KEY,order:k6:$ORDER_CATALOG_KEY" ./gradlew bootRun  # catalog의 DB 환경 변수도 함께 준다
 # 터미널 5
 cd store && CATALOG_URL=http://localhost:8094 CATALOG_INTERNAL_TOKEN_KID=k5 CATALOG_INTERNAL_TOKEN_KEY="$STORE_CATALOG_KEY" \
   ./gradlew bootRun  # store의 DB 환경 변수도 함께 준다
 # 터미널 6
+cd order && INTERNAL_TOKEN_KEYS="k7:$ORDER_KEY" CATALOG_URL=http://localhost:8094 CATALOG_INTERNAL_TOKEN_KID=k6 \
+  CATALOG_INTERNAL_TOKEN_KEY="$ORDER_CATALOG_KEY" ./gradlew bootRun  # order의 DB 환경 변수도 함께 준다
+# 터미널 7
 cd gateway && AUTH_URL=http://localhost:8091 AUTH_INTERNAL_TOKEN_KID=k1 AUTH_INTERNAL_TOKEN_KEY="$AUTH_KEY" \
   STUDIO_URL=http://localhost:8092 STUDIO_INTERNAL_TOKEN_KID=k1 STUDIO_INTERNAL_TOKEN_KEY="$STUDIO_KEY" \
   REVIEW_URL=http://localhost:8093 REVIEW_INTERNAL_TOKEN_KID=k3 REVIEW_INTERNAL_TOKEN_KEY="$REVIEW_KEY" \
@@ -305,6 +314,25 @@ curl -i localhost:8080/genres
 
 (근거: [#364][issue-364], [#367][issue-367], [#368][issue-368])
 
+## order
+
+구매자의 주문을 맡는다. 상품의 값(`title`, `price`, `currency`, `contentVersion`)은 주문할 때 정본인 `catalog`에서 읽어 주문에 저장한다. 이후 상품이 바뀌어도 주문은 그대로다. `gateway` 라우팅은 아직 없다([#378][issue-378]).
+
+| 요청 | 호출 가능 | 성공 | 실패 |
+|---|---|---|---|
+| `POST /orders` 주문을 만든다. `requestId`(UUID), `productCode`, `contentVersion`, `amount`를 받는다 | 구매자(`MEMBER`) | 새 주문이면 `201`, 같은 `requestId`의 주문이 있으면 `200`. 본문은 `id`, `requestId`, `productCode`, `title`, `contentVersion`, `amount`, `currency`, `status`, `createdAt`, `expiresAt` | 입력이 규칙에 맞지 않으면 `400`, 없는 상품이면 `404`, 버전이나 가격이 다르면 `409`, 가격이 0이면 `409`, 같은 `requestId`로 다른 내용이면 `409`, `catalog`에서 읽지 못하면 `502` |
+
+- 요청의 `contentVersion`과 `amount`는 구매자가 본 값이다. `catalog`의 지금 값과 다르면 `409`(`ORDER-005`)로 답한다. 주문에는 요청 값이 아니라 `catalog`에서 읽은 값을 저장한다.
+- 멱등 키는 본문의 `requestId`다. unique는 (구매자, `requestId`)다. 같은 키의 재요청은 `catalog`를 호출하지 않고 저장된 주문을 답한다. 그 사이 상품이 바뀌었어도 같다. 대소문자만 다른 UUID는 같은 키다.
+- 같은 키의 요청이 동시에 오면 유일 제약이 하나만 통과시키고, 나머지는 저장된 주문을 `200`으로 답한다.
+- `catalog` 호출 동안 DB 트랜잭션을 열지 않는다. DB 쓰기는 주문 저장 하나다. 호출이 실패하면(연결 실패, 타임아웃 1초/5초, `404` 밖의 `4xx`, `5xx`, 읽지 못한 응답) 주문은 저장되지 않고, 같은 키로 다시 요청하면 된다.
+- 상태는 `PENDING` 하나다. `expiresAt`은 생성 30분 뒤이고 저장과 응답만 한다. 만료 처리와 `PAID`, `FAILED` 전환은 결제 단계에서 넣는다.
+- 같은 상품의 주문이 여러 개 생기는 것은 막지 않는다. 이미 보유한 상품인지는 license 단계에서 확인한다.
+- 응답에 구매자 id는 없다. table 이름은 `orders`다(`order`가 SQL 예약어다).
+- 오류 코드의 목록은 `order`의 `api/ErrorCode.kt`에 있다.
+
+(근거: [#374][issue-374], [#376][issue-376])
+
 ### 내부 토큰
 
 게이트웨이는 액세스 토큰을 검사한 뒤, 누구의 요청인지를 서명한 내부 토큰에 담아 뒤 서비스로 넘긴다. 뒤 서비스는 서명을 확인한 뒤에만 그 계정 id와 계정 타입을 쓴다.
@@ -460,6 +488,9 @@ curl -i localhost:8080/genres
 [issue-367]: https://github.com/tlswltjq/esd-platform/issues/367
 [issue-368]: https://github.com/tlswltjq/esd-platform/issues/368
 [issue-369]: https://github.com/tlswltjq/esd-platform/issues/369
+[issue-374]: https://github.com/tlswltjq/esd-platform/issues/374
+[issue-376]: https://github.com/tlswltjq/esd-platform/issues/376
+[issue-378]: https://github.com/tlswltjq/esd-platform/issues/378
 [issue-323]: https://github.com/tlswltjq/esd-platform/issues/323
 [issue-357]: https://github.com/tlswltjq/esd-platform/issues/357
 [issue-355]: https://github.com/tlswltjq/esd-platform/issues/355
