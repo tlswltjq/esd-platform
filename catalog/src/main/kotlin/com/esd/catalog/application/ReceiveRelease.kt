@@ -1,7 +1,7 @@
 package com.esd.catalog.application
 
 import com.esd.catalog.domain.CurrentTime
-import com.esd.catalog.domain.ProductUpdater
+import com.esd.catalog.domain.ReleaseApplier
 import com.esd.catalog.domain.ReceivedRelease
 import com.esd.catalog.domain.ReleaseAppender
 import com.esd.catalog.domain.ReleaseReader
@@ -15,7 +15,7 @@ import org.springframework.transaction.annotation.Transactional
 class ReceiveRelease(
     private val releaseValidator: ReleaseValidator,
     private val releaseAppender: ReleaseAppender,
-    private val productUpdater: ProductUpdater,
+    private val releaseApplier: ReleaseApplier,
     private val releaseReader: ReleaseReader,
     private val currentTime: CurrentTime,
 ) {
@@ -28,7 +28,7 @@ class ReceiveRelease(
 
         val created = releaseAppender.appendIfAbsent(releaseId, snapshot, releasedAt)
         if (created) {
-            productUpdater.apply(snapshot, releasedAt)
+            releaseApplier.apply(snapshot, releasedAt)
         }
 
         return ReceivedRelease(releaseReader.get(releaseId), created)

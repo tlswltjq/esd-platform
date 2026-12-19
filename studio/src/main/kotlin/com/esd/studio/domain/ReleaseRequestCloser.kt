@@ -6,7 +6,7 @@ import org.springframework.stereotype.Component
 
 // Implement 레이어. 출시 요청의 상태를 바꾼다. REQUESTED인 요청만 바꾼다. 이미 끝난 요청은 그대로 둔다.
 @Component
-class ReleaseRequestUpdater(
+class ReleaseRequestCloser(
     private val releaseRequestRepository: ReleaseRequestRepository,
 ) {
     // catalog가 출시를 저장했다. releasedAt은 catalog가 정한 값이다.

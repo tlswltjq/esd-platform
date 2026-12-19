@@ -5,7 +5,7 @@ import org.springframework.stereotype.Component
 
 // Implement 레이어. order에 주문을 결제의 몫으로 잡아 달라고(admission) 요청한다.
 @Component
-class OrderAdmitter(
+class OrderAdmissionRequester(
     private val orderPaymentSender: OrderPaymentSender,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)

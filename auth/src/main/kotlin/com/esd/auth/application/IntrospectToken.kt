@@ -1,6 +1,6 @@
 package com.esd.auth.application
 
-import com.esd.auth.domain.AccessTokenReader
+import com.esd.auth.domain.ActiveTokenFinder
 import com.esd.auth.domain.ActiveToken
 import org.springframework.stereotype.Service
 
@@ -8,7 +8,7 @@ import org.springframework.stereotype.Service
 // 읽기 한 번이라 트랜잭션을 열지 않는다.
 @Service
 class IntrospectToken(
-    private val accessTokenReader: AccessTokenReader,
+    private val activeTokenFinder: ActiveTokenFinder,
 ) {
-    fun execute(token: String): ActiveToken? = accessTokenReader.findActive(token)
+    fun execute(token: String): ActiveToken? = activeTokenFinder.findActive(token)
 }

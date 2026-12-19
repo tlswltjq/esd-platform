@@ -6,7 +6,7 @@ import org.springframework.stereotype.Component
 
 // Implement 레이어. 심사 요청의 상태를 바꾸는 일을 맡는다.
 @Component
-class ReviewRequestUpdater(
+class ReviewRequestCloser(
     private val reviewRequestRepository: ReviewRequestRepository,
 ) {
     // review가 심사 요청을 거절했다. 다시 전달하지 않으므로 요청을 FAILED로 끝낸다. REQUESTED인 요청만 바꾼다.
