@@ -3,18 +3,17 @@ package com.esd.payment.application
 import com.esd.outbox.OutboxInstantDeliverer
 import com.esd.payment.domain.AccountId
 import com.esd.payment.domain.OrderUnavailableException
-import com.esd.payment.domain.OutboxAppender
 import com.esd.payment.domain.PayResult
 import com.esd.payment.domain.PaymentAppender
 import com.esd.payment.domain.PaymentProcessor
 import com.esd.payment.domain.PaymentRequestValidator
 import org.springframework.stereotype.Service
-import org.springframework.transaction.support.TransactionTemplate
 
 // Business 레이어. 구매자가 주문을 재화로 결제한다.
 //
 // 순서는 셋이다. 단계마다 따로 커밋해서, 어디서 끊겨도 같은 요청을 다시 보내면 이어서 처리한다.
-// 그래서 @Transactional 하나로 묶지 않고 TransactionTemplate으로 단계별 트랜잭션을 연다.
+// 그래서 execute에는 @Transactional을 붙이지 않는다. 붙이면 세 단계가 한 트랜잭션이 되어 2의 커밋이 3 뒤로 밀린다.
+// 트랜잭션은 2와 3의 Implement가 각자 연다.
 //   1. 그 주문의 outbox에 남은 결과가 있으면 지금 전달한다(전에 취소된 결제의 CANCELED가 가야 주문이 PENDING으로 돌아간다).
 //      다른 thread가 그 결과를 전달하는 중이면 끝나기를 기다린다.
 //   2. 결제 행을 만든다(PROCESSING). 이미 있으면 그것을 쓴다. order를 호출하기 전에 커밋한다.
@@ -26,9 +25,7 @@ class PayOrder(
     private val paymentRequestValidator: PaymentRequestValidator,
     private val paymentAppender: PaymentAppender,
     private val paymentProcessor: PaymentProcessor,
-    private val outboxAppender: OutboxAppender,
     private val outboxInstantDeliverer: OutboxInstantDeliverer,
-    private val transactionTemplate: TransactionTemplate,
 ) {
     fun execute(accountId: AccountId, rawOrderId: String?): PayResult {
         val orderId = paymentRequestValidator.validate(rawOrderId)
@@ -37,13 +34,10 @@ class PayOrder(
             // 1.
             outboxInstantDeliverer.deliverNow(orderId.value)
             // 2.
-            val started = transactionTemplate.execute { paymentAppender.startIfAbsent(orderId, accountId) }
+            val started = paymentAppender.startIfAbsent(orderId, accountId)
             if (started != null) {
                 // 3.
-                val attempt = transactionTemplate.execute {
-                    paymentProcessor.process(started).also { outboxAppender.appendPaymentResult(it) }
-                }!!
-                attempt.result()?.let { return it }
+                paymentProcessor.process(started).result()?.let { return it }
             }
         }
         // 같은 주문의 요청이 계속 엇갈렸다. 다시 요청하면 된다.

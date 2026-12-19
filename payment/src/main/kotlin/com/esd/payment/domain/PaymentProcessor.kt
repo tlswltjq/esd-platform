@@ -2,10 +2,11 @@ package com.esd.payment.domain
 
 import com.esd.outbox.OutboxDeliverer
 import org.springframework.stereotype.Component
+import org.springframework.transaction.annotation.Transactional
 
 // Implement 레이어. 만들어 둔 결제 하나를 끝까지 처리한다(processor = 처리하는 것).
 // 결제 행을 잠그고, order에 admission을 요청하고, 잔액을 차감하고, 결제를 PAID나 CANCELED로 바꾼다.
-// Business가 연 트랜잭션 안에서 호출한다.
+// 그 결과를 outbox에 넣는 것까지 한 트랜잭션이고, 그 트랜잭션을 여기서 연다. 결제의 확정과 전달할 결과가 함께 저장되거나 함께 사라진다.
 //
 // order의 답을 기다리는 동안(최대 5초) 결제 행의 잠금과 DB 연결을 쥐고 있다.
 // 잠금이 없으면 같은 주문의 요청 둘이 엇갈려, 취소된 결제로 주문을 다시 잡아 두는 일이 생긴다.
@@ -16,9 +17,13 @@ class PaymentProcessor(
     private val walletUpdater: WalletUpdater,
     private val orderAdmitter: OrderAdmitter,
     private val outboxDeliverer: OutboxDeliverer,
+    private val outboxAppender: OutboxAppender,
     private val currentTime: CurrentTime,
 ) {
-    fun process(started: Payment): PayAttempt {
+    @Transactional
+    fun process(started: Payment): PayAttempt = attempt(started).also { outboxAppender.appendPaymentResult(it) }
+
+    private fun attempt(started: Payment): PayAttempt {
         val payment = paymentUpdater.lock(started.id)
         if (payment.isPaid()) {
             // 이미 결제한 주문이다.

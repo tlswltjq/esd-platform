@@ -7,7 +7,7 @@ import java.time.Instant
 import org.springframework.stereotype.Component
 
 // Implement 레이어. 잔액 변경을 맡는다. 잔액을 바꿀 때마다 원장에 한 줄을 더한다.
-// 모두 Business가 연 트랜잭션 안에서 호출한다.
+// 모두 트랜잭션 안에서 호출한다(ChargeWallet, PaymentProcessor).
 @Component
 class WalletUpdater(
     private val walletRepository: WalletRepository,

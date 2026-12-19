@@ -4,7 +4,7 @@ import com.esd.outbox.OutboxStore
 import org.springframework.stereotype.Component
 
 // Implement 레이어. 전달할 것을 outbox에 넣는다. 종류와 payload를 정하고, 저장은 outbox library(OutboxStore)가 한다.
-// Business가 연 트랜잭션 안에서, 그 업무 변경과 함께 호출한다. 그래야 변경과 전달할 것이 함께 저장되거나 함께 사라진다.
+// 업무 변경과 같은 트랜잭션 안에서 호출한다(PaymentProcessor). 그래야 변경과 전달할 것이 함께 저장되거나 함께 사라진다.
 @Component
 class OutboxAppender(
     private val outboxStore: OutboxStore,

@@ -476,7 +476,7 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
   - 전에 취소된 결제의 `CANCELED`가 아직 전달되지 않은 주문은 새 결제를 받지 않고 `502`다. 주문이 앞 결제의 몫으로 잡혀 있어서다. 1단계에서 전달을 시도했는데도 `order`가 받지 못했을 때만 그렇다. 전달하는 중이었을 뿐이면 기다렸다가 결제한다.
   - outbox와 relay의 코드는 `libs/outbox`에 있다([공유 library](#공유-library)). `payment`에는 종류와 payload를 정하는 `OutboxAppender`(`domain`)와 `order`로 보내는 `HttpOutboxSender`(`storage`)만 있다. 전송은 library의 port `OutboxSender`를 구현한 것이라, Kafka로 바꿀 때 이 구현을 교체한다([#401][issue-401]).
   - 발행된 행은 지우지 않는다. 정리는 아직 없다.
-- `PayOrder`(`application`)에는 단계의 순서와 transaction 경계만 있다. 3단계의 세부(잠금, admission, 차감, 상태 변경)는 `PaymentProcessor`(`domain`, process = 처리하다)가 한다. 입력 검사는 `PaymentRequestValidator`다. 단계마다 따로 커밋해야 해서 `@Transactional` 하나가 아니라 `TransactionTemplate`을 쓴다([#415][issue-415]).
+- `PayOrder`(`application`)에는 단계의 순서만 있다([#415][issue-415]). 단계마다 따로 커밋해야 해서 `execute`에 `@Transactional`을 붙이지 않고, transaction은 단계를 맡은 Implement가 연다([코드 규칙](#코드-규칙)). 2단계는 `PaymentAppender.startIfAbsent`, 3단계는 `PaymentProcessor.process`(`domain`, process = 처리하다)다. `process`는 잠금, admission, 차감, 상태 변경과 outbox 추가(`OutboxAppender`)를 한 transaction으로 한다. 입력 검사는 `PaymentRequestValidator`다.
 - 3단계는 `order`의 답을 기다리는 동안(타임아웃 1초/5초) 결제 행의 잠금과 DB 연결을 쥔다. 같은 주문의 요청이 엇갈려 취소된 결제로 주문을 다시 잡아 두는 일을 막기 위해서다. 잔액 행은 `order`의 답을 받은 뒤에 잠그므로 그동안 충전은 막히지 않는다.
 - admission 호출은 port `OrderPaymentSender`(`domain`)와 구현 `HttpOrderPaymentSender`(`storage`)다. `KRW`가 아닌 금액을 받으면 차감하지 않고 `502`다.
 - 오류 코드의 목록은 `payment`의 `api/ErrorCode.kt`에 있다.
@@ -519,7 +519,9 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 - Business 클래스는 `@Service`이고 공개 메서드는 `execute` 하나다. 그 기능의 흐름만 적는다. 조건 판단, 값 조립, 반복, 예외를 잡아 다시 처리하는 일은 Implement로 내린다.
 - Implement의 이름은 table이 아니라 업무에서 하는 일로 짓는다(`OrderPlacer` = 주문을 넣는다, `OrderableProductFinder` = 주문할 수 있는 상품을 찾는다). `...Reader`, `...Appender`, `...Updater`는 조회나 저장만 할 때 쓴다. 판단이 들어가면 그 판단을 이름으로 가진 Implement를 따로 둔다. 이미 있는 이름은 그 class를 고칠 때 맞춘다([#415][issue-415]).
 - Implement 클래스는 `@Component`다. port는 interface이고 구현(`storage`)이 `@Component`다. `domain`의 나머지 타입(값, 예외)은 레이어 사이를 오가는 타입이다.
-- 트랜잭션은 Business에서 연다. 여러 DB 작업을 하나로 묶어야 할 때만 연다.
+- 트랜잭션은 Business에서 연다(`execute`의 `@Transactional`). 여러 DB 작업을 하나로 묶어야 할 때만 연다.
+  - 한 기능이 커밋을 여러 번 해야 하면 Business에는 열지 않고, 단계를 맡은 Implement의 메서드에 `@Transactional`을 둔다. Business에는 단계의 순서만 남는다. `TransactionTemplate`은 Business에 쓰지 않는다. 예: `payment`의 `PayOrder`는 `PaymentAppender.startIfAbsent`와 `PaymentProcessor.process`가 각자 커밋한다.
+  - 이런 Business에는 `@Transactional`을 붙이면 안 되는 이유를 주석으로 적는다. 붙이면 Implement의 트랜잭션이 거기에 합쳐져 커밋이 한 번이 된다.
 - 참조 규칙과 패키지 배치는 테스트(`LayerRulesTest`, ArchUnit)가 검사한다.
 
 (근거: [#4][issue-4], [#306][issue-306])
