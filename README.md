@@ -261,7 +261,7 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
   - outbox의 key는 프로젝트 id다. 같은 프로젝트의 행은 넣은 순서대로 전달한다. payload는 요청 id, 요청 시각, 저장한 것과 같은 스냅샷이다.
   - 같은 내용으로 다시 요청하면 `200`이고 outbox에 더 넣지 않는다. 앞의 전달이 실패해 남아 있으면 이때 바로 다시 전달한다.
   - 연결 실패, timeout, `5xx`는 1초부터 두 배씩(최대 5분) 간격을 늘려 다시 시도한다.
-  - `4xx`는 다시 시도하지 않고 `failed_at`, `failed_status`를 남긴다. 이때 심사 요청의 상태는 바꾸지 않아 `REQUESTED`로 남고, 그 프로젝트는 새 심사를 요청하지 못한다. `4xx`는 키 설정이나 두 서비스의 계약이 어긋난 경우라 원인을 고친 뒤 실패한 행을 다시 발행해야 하는데, 그 수단은 아직 없다.
+  - `4xx`는 다시 시도하지 않고 `failed_at`, `failed_status`를 남긴다. 이때 심사 요청을 `FAILED`로 바꾼다([#420][issue-420]). outbox 행에 실패를 적는 것과 같은 transaction이다(`ReviewRequestUpdater`가 library의 `OutboxListener`를 구현한다). `FAILED`는 진행 중이 아니라서 창작자는 같은 내용으로 다시 요청할 수 있고, 그때 새 심사 요청(새 id)이 생긴다. `FAILED`에는 심사 결과가 없다.
   - 전달이 끝나기 전에는 `studio`에는 요청이 있고 `review`의 대기 목록에는 없다.
   - outbox와 relay는 `libs/outbox`를 쓴다([공유 library](#공유-library)). `studio`에는 `OutboxAppender`(`domain`)와 `HttpOutboxSender`(`storage`)만 있다.
 - 출시 요청([#323][issue-323]): 지금 `contentVersion`이 `APPROVED`인 심사 요청이 있어야 한다. 그 심사 요청의 스냅샷을 그대로 `catalog`의 `POST /internal/releases`에 넘긴다. 승인 뒤 내용을 고쳤으면 버전이 올라 다시 심사받아야 한다.
@@ -637,6 +637,7 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 [issue-408]: https://github.com/tlswltjq/esd-platform/issues/408
 [issue-409]: https://github.com/tlswltjq/esd-platform/issues/409
 [issue-410]: https://github.com/tlswltjq/esd-platform/issues/410
+[issue-420]: https://github.com/tlswltjq/esd-platform/issues/420
 [issue-323]: https://github.com/tlswltjq/esd-platform/issues/323
 [issue-357]: https://github.com/tlswltjq/esd-platform/issues/357
 [issue-355]: https://github.com/tlswltjq/esd-platform/issues/355

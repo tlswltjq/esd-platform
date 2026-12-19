@@ -16,11 +16,14 @@ data class ReviewRequest(
     val rejectionReason: String? = null,
 )
 
-// REQUESTED에서 review가 알린 결과(APPROVED, REJECTED)로 한 번만 바뀐다.
+// REQUESTED에서 한 번만 바뀐다. review가 알린 결과(APPROVED, REJECTED)나 FAILED로 간다.
 enum class ReviewStatus {
     REQUESTED,
     APPROVED,
     REJECTED,
+
+    // review가 이 요청을 4xx로 거절했다. 심사받지 못한 채 끝났다. 창작자는 다시 요청할 수 있다.
+    FAILED,
 }
 
 // review가 알린 심사 결과. 검증을 거친 값이다(ReviewResultValidator).

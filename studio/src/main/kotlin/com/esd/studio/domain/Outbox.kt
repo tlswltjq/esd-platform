@@ -12,6 +12,11 @@ enum class OutboxType {
     RELEASE_REQUEST,
 }
 
+// 심사 요청의 payload(OutboxAppender.appendReviewRequest가 만든 것)에서 id를 읽는다. 모양이 다르면 흐름이 잘못된 것이라 예외다.
+fun reviewRequestIdOf(payload: String): ReviewRequestId =
+    Regex("""^\{"reviewRequestId":"(rvw_[0-9a-f]{32})",""").find(payload)?.let { ReviewRequestId(it.groupValues[1]) }
+        ?: throw IllegalStateException("심사 요청의 payload가 아니다")
+
 // 출시 요청의 payload. id는 "rel_" + 16진수라 따옴표나 역슬래시가 들어가지 않는다.
 fun releaseRequestPayload(releaseRequestId: ReleaseRequestId): String = """{"releaseRequestId":"${releaseRequestId.value}"}"""
 
