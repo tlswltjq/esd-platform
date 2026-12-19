@@ -34,3 +34,9 @@ data class PaymentAdmission(
     val currency: String,
     val expiresAt: Instant,
 )
+
+// 주문의 지금 상태와 그 주문을 잡은 결제. 결제 중이거나 결제가 끝난 주문에만 paymentId가 있다.
+data class OrderPaymentState(
+    val status: OrderStatus,
+    val paymentId: PaymentId?,
+)
