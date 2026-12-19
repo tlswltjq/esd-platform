@@ -6,6 +6,7 @@ import com.esd.store.domain.CatalogProductReader
 import com.esd.store.domain.CatalogProductVersion
 import com.esd.store.domain.CatalogUnavailableException
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties
+import java.time.Clock
 import java.time.Instant
 import org.slf4j.LoggerFactory
 import org.springframework.boot.context.properties.EnableConfigurationProperties
@@ -22,10 +23,11 @@ import org.springframework.web.client.RestClientResponseException
 class HttpCatalogProductReader(
     restClientBuilder: RestClient.Builder,
     catalog: CatalogServiceProperties,
+    clock: Clock,
 ) : CatalogProductReader {
     private val log = LoggerFactory.getLogger(javaClass)
     private val restClient: RestClient = restClientBuilder.baseUrl(catalog.url).build()
-    private val tokenSigner = ServiceTokenSigner(audience = "catalog", kid = catalog.internalToken.kid, base64Key = catalog.internalToken.key)
+    private val tokenSigner = ServiceTokenSigner(audience = "catalog", kid = catalog.internalToken.kid, base64Key = catalog.internalToken.key, clock = clock)
 
     // GET /internal/products
     override fun readPage(page: Int, size: Int): CatalogProductPage {

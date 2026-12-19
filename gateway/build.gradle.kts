@@ -46,6 +46,7 @@ dependencies {
     implementation("io.micrometer:micrometer-tracing-bridge-brave")
 
     testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")
+    testImplementation("com.tngtech.archunit:archunit:1.4.1")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 

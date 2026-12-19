@@ -2,6 +2,7 @@ package com.esd.auth.api
 
 import com.esd.auth.domain.AccountId
 import com.nimbusds.jose.JWSAlgorithm
+import java.time.Clock
 import java.time.Instant
 import java.util.Base64
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -15,6 +16,7 @@ class InternalTokenVerifierTest {
     private val verifier = InternalTokenVerifier(
         // 쉼표 뒤의 공백은 봐준다.
         InternalTokenProperties("${InternalTokens.KID_1}:${InternalTokens.KEY_1}, ${InternalTokens.KID_2}:${InternalTokens.KEY_2}"),
+        Clock.systemUTC(),
     )
 
     @Test
@@ -76,7 +78,7 @@ class InternalTokenVerifierTest {
         val payload = InternalTokens.sign().split(".")[1]
         val unsigned = encoder.encodeToString("""{"alg":"none","kid":"${InternalTokens.KID_1}"}""".toByteArray()) + ".$payload."
         // 등록된 키가 48바이트 이상이어도 HS384 토큰은 받지 않는다.
-        val longKeyVerifier = InternalTokenVerifier(InternalTokenProperties("long:${InternalTokens.UNKNOWN_KEY}"))
+        val longKeyVerifier = InternalTokenVerifier(InternalTokenProperties("long:${InternalTokens.UNKNOWN_KEY}"), Clock.systemUTC())
         val hs384 = InternalTokens.sign(kid = "long", key = InternalTokens.UNKNOWN_KEY, algorithm = JWSAlgorithm.HS384)
 
         assertThrows(UnauthenticatedException::class.java) { verifier.verify(unsigned) }
@@ -132,11 +134,11 @@ class InternalTokenVerifierTest {
         val notBase64 = "not base64 !!"
 
         listOf("", " ", ",").forEach { keys ->
-            assertThrows(IllegalStateException::class.java, { InternalTokenVerifier(InternalTokenProperties(keys)) }, "키: '$keys'")
+            assertThrows(IllegalStateException::class.java, { InternalTokenVerifier(InternalTokenProperties(keys), Clock.systemUTC()) }, "키: '$keys'")
         }
         // 키 식별자 없이 비밀 값만 적은 경우도 포함한다.
         listOf("k:$shortKey", "k:$notBase64", InternalTokens.KEY_1, ":${InternalTokens.KEY_1}").forEach { keys ->
-            val e = assertThrows(IllegalStateException::class.java) { InternalTokenVerifier(InternalTokenProperties(keys)) }
+            val e = assertThrows(IllegalStateException::class.java) { InternalTokenVerifier(InternalTokenProperties(keys), Clock.systemUTC()) }
             assertFalse(e.message!!.contains(keys.substringAfter(":")), e.message)
         }
     }

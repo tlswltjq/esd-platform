@@ -5,6 +5,7 @@ import com.nimbusds.jose.JWSHeader
 import com.nimbusds.jose.crypto.MACSigner
 import com.nimbusds.jwt.JWTClaimsSet
 import com.nimbusds.jwt.SignedJWT
+import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.util.Base64
@@ -18,6 +19,7 @@ class ServiceTokenSigner(
     private val audience: String,
     private val kid: String,
     base64Key: String,
+    private val clock: Clock,
 ) {
     private val signer: MACSigner
 
@@ -35,7 +37,7 @@ class ServiceTokenSigner(
     }
 
     fun sign(): String {
-        val now = Instant.now()
+        val now = Instant.now(clock)
         val claims = JWTClaimsSet.Builder()
             .issuer(ISSUER)
             .audience(audience)

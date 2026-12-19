@@ -1,15 +1,16 @@
 package com.esd.outbox
 
+import java.time.Clock
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
 import org.mockito.ArgumentMatchers
+import org.mockito.Mockito.`when`
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
 import org.mockito.Mockito.times
 import org.mockito.Mockito.verify
-import org.mockito.Mockito.`when`
 import org.springframework.transaction.TransactionDefinition
 import org.springframework.transaction.support.AbstractPlatformTransactionManager
 import org.springframework.transaction.support.DefaultTransactionStatus
@@ -19,7 +20,7 @@ class OutboxInstantDelivererTest {
     private val transactionManager = FakeTransactionManager()
     private val outboxDeliverer = mock(OutboxDeliverer::class.java)
     private val transactionTemplate = TransactionTemplate(transactionManager)
-    private val instantDeliverer = OutboxInstantDeliverer(outboxDeliverer, transactionTemplate)
+    private val instantDeliverer = OutboxInstantDeliverer(outboxDeliverer, transactionTemplate, Clock.systemUTC())
 
     // 전달은 다른 thread에서 한다. 닫으면 넘긴 전달이 끝날 때까지 기다리므로, 닫은 뒤에 확인한다.
     private fun awaitDeliveries() = instantDeliverer.close()

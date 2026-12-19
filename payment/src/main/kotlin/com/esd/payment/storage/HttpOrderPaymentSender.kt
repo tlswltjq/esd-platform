@@ -10,6 +10,7 @@ import com.esd.payment.domain.OrderPaymentSender
 import com.esd.payment.domain.OrderUnavailableException
 import com.esd.payment.domain.PaymentId
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties
+import java.time.Clock
 import java.time.Instant
 import org.slf4j.LoggerFactory
 import org.springframework.boot.context.properties.EnableConfigurationProperties
@@ -27,10 +28,11 @@ import org.springframework.web.client.RestClientResponseException
 class HttpOrderPaymentSender(
     restClientBuilder: RestClient.Builder,
     order: OrderServiceProperties,
+    clock: Clock,
 ) : OrderPaymentSender {
     private val log = LoggerFactory.getLogger(javaClass)
     private val restClient: RestClient = restClientBuilder.baseUrl(order.url).build()
-    private val tokenSigner = ServiceTokenSigner(audience = "order", kid = order.internalToken.kid, base64Key = order.internalToken.key)
+    private val tokenSigner = ServiceTokenSigner(audience = "order", kid = order.internalToken.kid, base64Key = order.internalToken.key, clock = clock)
 
     // POST /internal/orders/{orderId}/payment-admission
     override fun admit(paymentId: PaymentId, orderId: OrderId, buyerId: AccountId): OrderAdmission {

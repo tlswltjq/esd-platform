@@ -1,5 +1,6 @@
 package com.esd.outbox
 
+import java.time.Clock
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import org.springframework.transaction.support.TransactionTemplate
@@ -9,6 +10,7 @@ import org.springframework.transaction.support.TransactionTemplate
 class OutboxRelay(
     private val outboxDeliverer: OutboxDeliverer,
     private val transactionTemplate: TransactionTemplate,
+    private val clock: Clock,
 ) {
     // 시도할 시각이 된 것을 넣은 순서대로 전달한다. 전달한 건수를 돌려준다.
     // 한 회차에 100건까지만 처리한다. 남은 것은 다음 회차가 이어서 한다.
@@ -17,7 +19,7 @@ class OutboxRelay(
         var delivered = 0
         repeat(BATCH) {
             // DB(timestamptz)는 마이크로초까지 담는다.
-            val now = Instant.now().truncatedTo(ChronoUnit.MICROS)
+            val now = Instant.now(clock).truncatedTo(ChronoUnit.MICROS)
             val delivery = transactionTemplate.execute { outboxDeliverer.deliverNextDue(now) }
             if (delivery == Delivery.NOTHING) {
                 return delivered

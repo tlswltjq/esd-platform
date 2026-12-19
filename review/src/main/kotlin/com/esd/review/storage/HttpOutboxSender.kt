@@ -5,6 +5,7 @@ import com.esd.outbox.OutboxRejectedException
 import com.esd.outbox.OutboxSender
 import com.esd.outbox.OutboxUnavailableException
 import com.esd.review.domain.OutboxType
+import java.time.Clock
 import org.slf4j.LoggerFactory
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.http.MediaType
@@ -22,10 +23,11 @@ import org.springframework.web.client.RestClientResponseException
 class HttpOutboxSender(
     restClientBuilder: RestClient.Builder,
     studio: StudioServiceProperties,
+    clock: Clock,
 ) : OutboxSender {
     private val log = LoggerFactory.getLogger(javaClass)
     private val studioClient: RestClient = restClientBuilder.baseUrl(studio.url).build()
-    private val studioTokenSigner = ServiceTokenSigner(audience = "studio", kid = studio.internalToken.kid, base64Key = studio.internalToken.key)
+    private val studioTokenSigner = ServiceTokenSigner(audience = "studio", kid = studio.internalToken.kid, base64Key = studio.internalToken.key, clock = clock)
 
     override fun send(message: OutboxMessage): String? {
         try {

@@ -6,6 +6,7 @@ import com.esd.outbox.OutboxSender
 import com.esd.outbox.OutboxUnavailableException
 import com.esd.studio.domain.OutboxType
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties
+import java.time.Clock
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import org.slf4j.LoggerFactory
@@ -26,12 +27,13 @@ class HttpOutboxSender(
     restClientBuilder: RestClient.Builder,
     review: ReviewServiceProperties,
     catalog: CatalogServiceProperties,
+    clock: Clock,
 ) : OutboxSender {
     private val log = LoggerFactory.getLogger(javaClass)
     private val reviewClient: RestClient = restClientBuilder.clone().baseUrl(review.url).build()
-    private val reviewTokenSigner = ServiceTokenSigner(audience = "review", kid = review.internalToken.kid, base64Key = review.internalToken.key)
+    private val reviewTokenSigner = ServiceTokenSigner(audience = "review", kid = review.internalToken.kid, base64Key = review.internalToken.key, clock = clock)
     private val catalogClient: RestClient = restClientBuilder.clone().baseUrl(catalog.url).build()
-    private val catalogTokenSigner = ServiceTokenSigner(audience = "catalog", kid = catalog.internalToken.kid, base64Key = catalog.internalToken.key)
+    private val catalogTokenSigner = ServiceTokenSigner(audience = "catalog", kid = catalog.internalToken.kid, base64Key = catalog.internalToken.key, clock = clock)
 
     override fun send(message: OutboxMessage): String? {
         try {

@@ -2,6 +2,7 @@ package com.esd.order.api
 
 import com.esd.order.domain.AccountId
 import com.nimbusds.jose.JWSAlgorithm
+import java.time.Clock
 import java.time.Instant
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
@@ -10,7 +11,7 @@ import org.junit.jupiter.api.Test
 
 // DB도 Spring도 쓰지 않는다.
 class InternalTokenVerifierTest {
-    private val verifier = InternalTokenVerifier(InternalTokenProperties(InternalTokens.KEYS))
+    private val verifier = InternalTokenVerifier(InternalTokenProperties(InternalTokens.KEYS), Clock.systemUTC())
     private val subject = "usr_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 
     @Test
@@ -113,7 +114,7 @@ class InternalTokenVerifierTest {
     @DisplayName("키가 없거나 모양이 틀리면 만들 때 실패한다")
     fun failsFastOnBadKeys() {
         listOf("", "no-colon", ":${InternalTokens.KEY_1}", "kid:not base64!", "kid:c2hvcnQ=").forEach { keys ->
-            assertThrows(IllegalStateException::class.java, { InternalTokenVerifier(InternalTokenProperties(keys)) }, "키: $keys")
+            assertThrows(IllegalStateException::class.java, { InternalTokenVerifier(InternalTokenProperties(keys), Clock.systemUTC()) }, "키: $keys")
         }
     }
 }

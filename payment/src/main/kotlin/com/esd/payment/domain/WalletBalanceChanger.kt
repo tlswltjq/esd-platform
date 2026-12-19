@@ -2,6 +2,7 @@ package com.esd.payment.domain
 
 import com.esd.payment.storage.WalletEntryRepository
 import com.esd.payment.storage.WalletRepository
+import java.time.Clock
 import java.time.Instant
 import org.springframework.stereotype.Component
 
@@ -11,7 +12,7 @@ import org.springframework.stereotype.Component
 class WalletBalanceChanger(
     private val walletRepository: WalletRepository,
     private val walletEntryRepository: WalletEntryRepository,
-    private val currentTime: CurrentTime,
+    private val clock: Clock,
 ) {
     // 그 계정의 잔액 행을 잠근다. 행이 없으면 잔액 0으로 만든 뒤 잠근다.
     // 트랜잭션이 끝날 때까지 같은 계정의 다른 잔액 변경은 여기서 기다린다. 그래서 한 계정의 변경은 하나씩 순서대로 반영된다.
@@ -25,7 +26,7 @@ class WalletBalanceChanger(
     //   같은 키인데 금액이 다르다   -> RequestIdReusedException
     //   잔액 상한을 넘는다          -> BalanceLimitExceededException
     fun charge(accountId: AccountId, request: ChargeRequest): ChargeResult {
-        val now = currentTime.now()
+        val now = Instant.now(clock)
         lock(accountId, now)
         val existing = walletEntryRepository.findByRequestId(accountId, request.requestId)
         if (existing != null) {

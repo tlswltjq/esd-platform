@@ -1,6 +1,8 @@
 package com.esd.payment.domain
 
 import com.esd.outbox.OutboxDeliverer
+import java.time.Clock
+import java.time.Instant
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
 
@@ -18,7 +20,7 @@ class PaymentProcessor(
     private val orderAdmissionRequester: OrderAdmissionRequester,
     private val outboxDeliverer: OutboxDeliverer,
     private val outboxAppender: OutboxAppender,
-    private val currentTime: CurrentTime,
+    private val clock: Clock,
 ) {
     @Transactional
     fun process(started: Payment): PayAttempt = attempt(started).also { outboxAppender.appendPaymentResult(it) }
@@ -48,7 +50,7 @@ class PaymentProcessor(
 
     // 잔액에서 차감한다. 부족하면 결제를 취소한다.
     private fun pay(payment: Payment, order: OrderAdmission): PayAttempt {
-        val now = currentTime.now()
+        val now = Instant.now(clock)
         return if (walletBalanceChanger.pay(payment.accountId, payment.id, order.amount, now)) {
             PayAttempt.Paid(paymentUpdater.markPaid(payment.id, order, now), created = true)
         } else {

@@ -4,6 +4,7 @@ import com.esd.gateway.authn.Authentication
 import com.esd.gateway.authn.InternalTokenSigner
 import com.esd.gateway.error.UpstreamErrorPolicy
 import java.net.URI
+import java.time.Clock
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.cloud.gateway.server.mvc.filter.BeforeFilterFunctions.uri
 import org.springframework.cloud.gateway.server.mvc.handler.GatewayRouterFunctions.route
@@ -27,12 +28,13 @@ import org.springframework.web.servlet.function.ServerResponse
 class Routes(
     private val authentication: Authentication,
     private val upstreamErrorPolicy: UpstreamErrorPolicy,
+    private val clock: Clock,
 ) {
     @Bean
     fun authRoutes(auth: AuthServiceProperties): RouterFunction<ServerResponse> {
         val authUrl = URI.create(auth.url)
         val requireLogin = authentication.requireLogin(
-            InternalTokenSigner(audience = "auth", kid = auth.internalToken.kid, base64Key = auth.internalToken.key),
+            InternalTokenSigner(audience = "auth", kid = auth.internalToken.kid, base64Key = auth.internalToken.key, clock = clock),
         )
 
         // 로그인 없이 부르는 경로
@@ -60,7 +62,7 @@ class Routes(
     fun studioRoutes(studio: StudioServiceProperties): RouterFunction<ServerResponse> {
         val studioUrl = URI.create(studio.url)
         val requireLogin = authentication.requireLogin(
-            InternalTokenSigner(audience = "studio", kid = studio.internalToken.kid, base64Key = studio.internalToken.key),
+            InternalTokenSigner(audience = "studio", kid = studio.internalToken.kid, base64Key = studio.internalToken.key, clock = clock),
         )
 
         val routes = listOf(
@@ -86,7 +88,7 @@ class Routes(
     fun reviewRoutes(review: ReviewServiceProperties): RouterFunction<ServerResponse> {
         val reviewUrl = URI.create(review.url)
         val requireLogin = authentication.requireLogin(
-            InternalTokenSigner(audience = "review", kid = review.internalToken.kid, base64Key = review.internalToken.key),
+            InternalTokenSigner(audience = "review", kid = review.internalToken.kid, base64Key = review.internalToken.key, clock = clock),
         )
 
         val routes = listOf(
@@ -126,7 +128,7 @@ class Routes(
     fun orderRoutes(order: OrderServiceProperties): RouterFunction<ServerResponse> {
         val orderUrl = URI.create(order.url)
         val requireLogin = authentication.requireLogin(
-            InternalTokenSigner(audience = "order", kid = order.internalToken.kid, base64Key = order.internalToken.key),
+            InternalTokenSigner(audience = "order", kid = order.internalToken.kid, base64Key = order.internalToken.key, clock = clock),
         )
 
         val routes = listOf(
@@ -147,7 +149,7 @@ class Routes(
     fun paymentRoutes(payment: PaymentServiceProperties): RouterFunction<ServerResponse> {
         val paymentUrl = URI.create(payment.url)
         val requireLogin = authentication.requireLogin(
-            InternalTokenSigner(audience = "payment", kid = payment.internalToken.kid, base64Key = payment.internalToken.key),
+            InternalTokenSigner(audience = "payment", kid = payment.internalToken.kid, base64Key = payment.internalToken.key, clock = clock),
         )
 
         val routes = listOf(
