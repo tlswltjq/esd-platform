@@ -30,7 +30,6 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.test.web.server.LocalServerPort
 import org.springframework.context.annotation.Import
-import org.springframework.transaction.support.TransactionTemplate
 
 // 실제 포트에 서버를 띄운다. order 자리에는 가짜 서버(FakeOrder)를 세운다. 테스트마다 새 구매자와 새 주문을 쓴다.
 @Tag("db")
@@ -42,7 +41,6 @@ class PaymentApiTest(
     @param:Autowired private val walletEntryRepository: WalletEntryRepository,
     @param:Autowired private val outboxStore: OutboxStore,
     @param:Autowired private val outboxRelay: OutboxRelay,
-    @param:Autowired private val transactionTemplate: TransactionTemplate,
 ) {
     private val payment = PaymentClient(port)
 
@@ -363,10 +361,8 @@ class PaymentApiTest(
         payment.pay(blocked.orderId, buyer)
         payment.pay(other.orderId, buyer)
         // blocked 주문의 key에 뒤따르는 한 건을 더 넣는다.
-        val now = Instant.now()
-        transactionTemplate.executeWithoutResult {
-            outboxStore.append("PAYMENT_RESULT", blocked.orderId, """{"paymentId":"pay_${"0".repeat(32)}","outcome":"CANCELED"}""", now)
-        }
+        // transaction 밖에서 넣는다. transaction 안에서 넣으면 commit 직후 library가 그 key를 바로 전달해 본다.
+        outboxStore.append("PAYMENT_RESULT", blocked.orderId, """{"paymentId":"pay_${"0".repeat(32)}","outcome":"CANCELED"}""", Instant.now())
 
         // 앞선 것은 다음 시도 시각 전이다. 뒤의 것은 시각이 됐어도 집지 않는다.
         outboxRelay.run()

@@ -233,8 +233,8 @@ class ReleaseRequestApiTest(
     }
 
     @Test
-    @DisplayName("전달에 실패한 출시를 다시 요청하면 relay를 기다리지 않고 바로 전달한다. 응답은 200이고 조회하면 COMPLETED다")
-    fun requestingAgainDeliversNow() {
+    @DisplayName("전달에 실패한 출시를 다시 요청해도 바로 전달하지 않는다. 응답은 200과 REQUESTED고 relay가 전달하면 COMPLETED다")
+    fun requestingAgainLeavesDeliveryToRelay() {
         val (projectId, _) = approvedProject("release-outbox-3")
         FakeCatalog.status = 500
         val first = release(projectId, 3)
@@ -246,6 +246,11 @@ class ReleaseRequestApiTest(
         assertEquals(200, again.statusCode(), again.body())
         val id = field(first, "id")
         assertEquals(id, field(again, "id"))
+        assertEquals("REQUESTED", field(again, "status"))
+        assertEquals(1, outboxStore.findByKey(projectId).single { it.type == "RELEASE_REQUEST" }.attempts)
+
+        awaitDue(projectId)
+        outboxRelay.run()
         assertEquals("COMPLETED", field(studio.get("/projects/$projectId/release-requests/$id"), "status"))
         assertEquals(1, releaseRequestRepository.findAll().count { it.projectId == projectId })
     }

@@ -15,7 +15,7 @@ class OutboxDeliverer(
     fun deliverNextDue(now: Instant): Delivery = deliver(outboxStore.lockNextDue(now), now)
 
     // 그 key의 가장 먼저 넣은 것을 지금 전달한다. 시도할 시각을 기다리지 않는다.
-    // 서비스가 업무 변경을 커밋한 직후 한 번 바로 전달할 때 쓴다.
+    // commit 직후의 즉시 전달(OutboxInstantDeliverer)이 쓴다.
     fun deliverNextOf(key: String, now: Instant): Delivery = deliver(outboxStore.lockNextOfKey(key), now)
 
     // 그 key에 아직 끝나지 않은 것이 있는가.

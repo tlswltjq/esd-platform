@@ -172,8 +172,8 @@ class ReviewRequestApiTest(
     }
 
     @Test
-    @DisplayName("전달에 실패한 심사 요청을 다시 요청하면 relay를 기다리지 않고 바로 전달한 뒤 200이다")
-    fun requestingAgainDeliversNow() {
+    @DisplayName("전달에 실패한 심사 요청을 다시 요청해도 바로 전달하지 않는다. 200이고 남은 것은 relay가 전달한다")
+    fun requestingAgainLeavesDeliveryToRelay() {
         val projectId = studio.createProject("review-outbox-3")
         studio.makeReady(projectId)
         FakeReview.status = 500
@@ -185,6 +185,11 @@ class ReviewRequestApiTest(
 
         assertEquals(200, again.statusCode(), again.body())
         assertEquals(first.body(), again.body())
+        assertEquals(1, outboxStore.findByKey(projectId).single().attempts)
+        assertEquals(1, FakeReview.receivedFor(field(first, "id")).size)
+
+        awaitDue(projectId)
+        outboxRelay.run()
         val row = outboxStore.findByKey(projectId).single()
         assertEquals(2, row.attempts)
         assertNotNull(row.publishedAt)
