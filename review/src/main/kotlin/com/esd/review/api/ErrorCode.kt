@@ -22,8 +22,8 @@ enum class ErrorCode(
     REVIEW_ALREADY_DECIDED("REVIEW-006", HttpStatus.CONFLICT, "이미 판정이 끝난 심사입니다."),
     INVALID_REJECTION_REASON("REVIEW-007", HttpStatus.BAD_REQUEST, "반려 사유는 1~2000자여야 합니다."),
 
-    // 판정을 studio에 전하지 못했다. 판정은 저장되지 않았다.
-    STUDIO_UNAVAILABLE("REVIEW-008", HttpStatus.BAD_GATEWAY, "판정을 전하지 못했습니다. 잠시 뒤 다시 판정해 주세요."),
+    // REVIEW-008은 쓰지 않는다. "판정을 studio에 전하지 못했다"(502)였고, 판정 결과를 outbox로 전달하면서 없어졌다(#408).
+    // 다른 뜻으로 다시 쓰지 않는다.
 
     // Spring이 컨트롤러에 닿기 전에 거절한 요청(깨진 JSON, 빠진 필드, 없는 경로, 지원하지 않는 메서드 등). 상태 코드는 Spring이 정한 것을 쓴다.
     REQUEST_REJECTED("REVIEW-900", HttpStatus.BAD_REQUEST, "요청을 처리할 수 없습니다. 주소, 메서드, 본문 형식을 확인해 주세요."),

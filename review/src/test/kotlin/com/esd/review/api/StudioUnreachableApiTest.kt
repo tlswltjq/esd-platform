@@ -1,6 +1,7 @@
 package com.esd.review.api
 
 import com.esd.review.PostgresTestConfiguration
+import com.esd.review.storage.OutboxRepository
 import com.esd.review.storage.ReviewRepository
 import java.net.URI
 import java.net.http.HttpClient
@@ -8,6 +9,7 @@ import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.util.UUID
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Tag
@@ -24,26 +26,34 @@ import org.springframework.context.annotation.Import
 class StudioUnreachableApiTest(
     @param:LocalServerPort private val port: Int,
     @param:Autowired private val reviewRepository: ReviewRepository,
+    @param:Autowired private val outboxRepository: OutboxRepository,
 ) {
     private val client: HttpClient = HttpClient.newHttpClient()
 
     @Test
-    @DisplayName("studio에 닿지 못하면 502이고 판정은 남지 않는다. 심사는 그대로 읽을 수 있다")
-    fun failsWhenStudioIsDown() {
-        val id = receive()
+    @DisplayName("studio에 닿지 못해도 판정은 저장되고 200이다. 결과는 outbox에 남아 다시 시도할 시각을 기다린다")
+    fun decidesWhenStudioIsDown() {
+        val approved = receive()
+        val rejected = receive()
 
-        val approval = send("POST", "/reviews/$id/approval", InternalTokens.signAccount())
-        val rejection = send("POST", "/reviews/$id/rejection", InternalTokens.signAccount(), """{"reason":"사유"}""")
+        val approval = send("POST", "/reviews/$approved/approval", InternalTokens.signAccount())
+        val rejection = send("POST", "/reviews/$rejected/rejection", InternalTokens.signAccount(), """{"reason":"사유"}""")
 
-        listOf(approval, rejection).forEach { response ->
-            assertEquals(502, response.statusCode(), response.body())
-            assertTrue(response.body().contains("\"code\":\"REVIEW-008\""), response.body())
+        assertEquals(200, approval.statusCode(), approval.body())
+        assertEquals(200, rejection.statusCode(), rejection.body())
+        assertEquals("APPROVED", reviewRepository.findById(approved).orElseThrow().status)
+        assertEquals("REJECTED", reviewRepository.findById(rejected).orElseThrow().status)
+        listOf(approved, rejected).forEach { id ->
+            val row = outboxRepository.findAll().single { it.key == id }
+            assertEquals(1, row.attempts)
+            assertNull(row.publishedAt)
+            assertNull(row.failedAt)
+            assertTrue(row.nextAttemptAt.isAfter(row.createdAt))
         }
-        assertEquals("REQUESTED", reviewRepository.findById(id).orElseThrow().status)
         // 행 잠금이 풀려 있다.
-        val detail = send("GET", "/reviews/$id", InternalTokens.signAccount())
+        val detail = send("GET", "/reviews/$approved", InternalTokens.signAccount())
         assertEquals(200, detail.statusCode(), detail.body())
-        assertTrue(detail.body().contains("\"status\":\"REQUESTED\""), detail.body())
+        assertTrue(detail.body().contains("\"status\":\"APPROVED\""), detail.body())
     }
 
     private fun send(method: String, path: String, token: String, body: String? = null): HttpResponse<String> {

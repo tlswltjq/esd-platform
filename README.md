@@ -12,7 +12,7 @@
 | `gateway/` | 밖에서 들어오는 요청의 입구 | 8080 | 4단계: 라우팅, 토큰 검사, 오류 응답 정책, traceId |
 | `auth/` | 계정·역할·로그인 | 8091 | 3단계: 계정 가입, 로그인, 토큰 검사, 내 계정 조회 |
 | `studio/` | 창작자의 프로젝트·심사 요청·출시 요청 | 8092 | 6단계: 프로젝트, 스토어 페이지, 빌드 기록, 심사 요청, 출시 요청 |
-| `review/` | 심사자의 심사 | 8093 | 5단계: `studio`가 넘기는 심사 요청을 받아 저장한다. 심사자가 목록과 상세를 보고 승인하거나 반려하고, 판정을 `studio`에 알린다 |
+| `review/` | 심사자의 심사 | 8093 | 5단계: `studio`가 넘기는 심사 요청을 받아 저장한다. 심사자가 목록과 상세를 보고 승인하거나 반려하고, 판정 결과를 outbox로 `studio`에 전달한다 |
 | `catalog/` | 출시된 상품의 정본 | 8094 | 6단계: `studio`의 출시 요청을 받아 상품으로 저장한다. 외부에 노출하지 않는다 |
 | `store/` | 출시된 상품의 조회 | 8095 | 7단계: `catalog`를 polling해 상품 사본을 동기화하고, 상품 목록·검색, 상세, 장르를 인증 없이 조회한다 |
 | `order/` | 구매자의 주문 | 8096 | 8단계: `catalog`에서 상품을 읽어 주문을 만들고, 구매자가 자기 주문을 조회한다 |
@@ -75,6 +75,7 @@ JDK 21이 없으면 Gradle이 내려받는다. `auth`, `studio`, `review`, `cata
 | `payment` | `ORDER_URL` | `order`의 주소. 없으면 뜨지 않는다 | `http://localhost:8096` |
 | `payment` | `ORDER_INTERNAL_TOKEN_KID`, `ORDER_INTERNAL_TOKEN_KEY` | `order`의 결제용 내부 API를 호출할 때 내부 토큰에 서명하는 키. `order`의 `INTERNAL_TOKEN_KEYS`에 `payment:`로 적힌 짝과 같아야 한다. 없으면 뜨지 않는다 | `k8`, `<base64>` |
 | `payment` | `PAYMENT_OUTBOX_INTERVAL`, `PAYMENT_OUTBOX_ENABLED` | outbox relay의 간격(기본 `1s`)과 주기 실행 여부(기본 `true`) | `1s`, `true` |
+| `review` | `REVIEW_OUTBOX_INTERVAL`, `REVIEW_OUTBOX_ENABLED` | outbox relay의 간격(기본 `1s`)과 주기 실행 여부(기본 `true`) | `1s`, `true` |
 | `gateway` | `STUDIO_URL` | `studio`의 주소 | `http://localhost:8092` |
 | `gateway` | `STUDIO_INTERNAL_TOKEN_KID`, `STUDIO_INTERNAL_TOKEN_KEY` | `studio`에게 보낼 내부 토큰에 서명하는 키 | `k1`, `<base64>` |
 | `gateway` | `REVIEW_URL` | `review`의 주소. 없으면 뜨지 않는다 | `http://localhost:8093` |
@@ -272,8 +273,8 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 | `POST /internal/review-requests` 심사 요청 넘기기. 심사 요청 id, 요청 시각, 스냅샷을 받는다 | `studio` | 새로 저장하면 `201`, 이미 받은 요청이면 `200`. 둘 다 저장된 심사를 답한다 | 토큰이 없거나 확인에 실패하면 `401`, `studio`가 아닌 서비스면 `403`, id 모양이나 값이 틀리면 `400` |
 | `GET /reviews?page=0&size=20` 대기 중인 심사의 목록. 먼저 요청한 것부터다 | 심사자(`REVIEWER`) | `200`과 `items`, `page`, `size`, `total` | `page`가 0~10000, `size`가 1~100을 벗어나면 `400` |
 | `GET /reviews/{id}` 심사 하나. 스냅샷을 포함한다 | 심사자(`REVIEWER`) | `200`과 심사 | 없는 심사(id 모양이 틀린 경우 포함)면 `404` |
-| `POST /reviews/{id}/approval` 승인. 본문을 받지 않는다 | 심사자(`REVIEWER`) | `200`과 심사 | 없는 심사면 `404`, 이미 반려된 심사면 `409`, `studio`에 전하지 못하면 `502` |
-| `POST /reviews/{id}/rejection` 반려. `reason`(1~2000자)을 받는다 | 심사자(`REVIEWER`) | `200`과 심사 | 사유가 없거나 길면 `400`, 없는 심사면 `404`, 이미 승인된 심사면 `409`, `studio`에 전하지 못하면 `502` |
+| `POST /reviews/{id}/approval` 승인. 본문을 받지 않는다 | 심사자(`REVIEWER`) | `200`과 심사 | 없는 심사면 `404`, 이미 반려된 심사면 `409` |
+| `POST /reviews/{id}/rejection` 반려. `reason`(1~2000자)을 받는다 | 심사자(`REVIEWER`) | `200`과 심사 | 사유가 없거나 길면 `400`, 없는 심사면 `404`, 이미 승인된 심사면 `409` |
 
 심사자의 경로에 공통으로, 내부 토큰이 없거나 확인에 실패하면 `401`, `REVIEWER` 계정이 아니면(다른 서비스 포함) `403`이다.
 
@@ -283,15 +284,19 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 - 심사자는 누구나 모든 심사를 본다. 담당자를 나누지 않는다. 목록은 `REQUESTED`인 것만 싣고, 스냅샷은 싣지 않는다(DB에서도 읽지 않는다)([#332][issue-332]).
 - 판정은 한 번이다. `REQUESTED`에서 `APPROVED`나 `REJECTED`로 바뀌고, 누가 언제 했는지와 반려 사유가 남는다. 확정된 판정은 바꿀 수 없다. 같은 판정을 다시 보내면 처음 것(사람, 시각, 사유)을 그대로 둔 채 `200`으로 답한다([#333][issue-333]).
 - 두 심사자가 동시에 판정해도 하나만 남는다. "판정 전일 때만 적는다"를 DB의 한 문장(`update ... where status = 'REQUESTED'`)으로 한다.
-- 판정은 저장하면서 `studio`의 `POST /internal/review-results`로 알린다([#334][issue-334]). `studio`가 받았다고 답해야 판정이 저장된다. `studio`가 꺼져 있거나 거절하면 `502`(`REVIEW-008`)로 답하고 판정은 남지 않으므로, 다시 판정하면 된다. 이미 같은 판정이 있어 그대로 답하는 `200`에서는 다시 알리지 않는다.
-- 알리는 호출은 심사 행을 잠근 채로 한다(연결 1초, 응답 5초까지 기다린다). `studio`는 받았는데 `review`의 저장이 실패하면 `studio`에만 결과가 남는다. 같은 판정을 다시 보내면 맞춰지지만, 다른 판정으로 바꿔 보내면 `studio`가 거절해 `502`가 된다. 이 틈은 알리는 일을 판정과 떼어 내는 10단계에서 메운다.
+- 판정 결과의 전달은 outbox다([#408][issue-408]). 판정과 같은 transaction에 table `outbox`의 한 행을 넣고, 커밋한 직후 `studio`의 `POST /internal/review-results`를 한 번 호출한다. 실패하면 relay(scheduler)가 `REVIEW_OUTBOX_INTERVAL`(기본 1초)마다 다시 전달한다. 그래서 `studio`가 꺼져 있어도 판정은 저장되고 응답은 `200`이다. 이전의 `502`(`REVIEW-008`)는 없어졌다.
+  - 심사 행의 잠금을 쥔 채 `studio`를 호출하지 않는다. `studio`만 결과를 갖고 `review`에는 판정이 없는 경우도 생기지 않는다.
+  - outbox의 key는 심사 요청 id다. 판정은 심사마다 한 번이라 key마다 행이 하나다. 이미 같은 판정이 있어 그대로 답하는 `200`에서는 행을 넣지 않는다.
+  - 연결 실패, timeout, `5xx`는 1초부터 두 배씩(최대 5분) 간격을 늘려 다시 시도한다. `4xx`는 다시 시도하지 않고 `failed_at`, `failed_status`를 남긴다. 이때 `review`의 판정은 그대로고 `studio`의 심사 요청은 진행 중으로 남는다. 다시 발행하는 수단은 아직 없다.
+  - 전달이 끝나기 전에는 `review`는 판정됨, `studio`는 진행 중으로 잠시 다르다.
+  - 구조는 `payment`의 outbox와 같다(`OutboxAppender`, `OutboxDeliverer`, port `OutboxSender`와 `HttpOutboxSender`, Business `RelayOutbox`, `api/OutboxRelayScheduler`). 서비스 사이에 코드를 공유하지 않아 같은 코드를 둔다.
 - 심사자는 `auth`가 기동할 때 만든 계정으로 로그인해 게이트웨이로 이 경로를 쓴다([#335][issue-335]). 창작자나 일반 회원의 토큰으로 부르면 게이트웨이는 넘기고 `review`가 `403`으로 답한다.
 - `review`는 부르는 쪽을 둘 받는다. `studio`의 토큰은 `/internal/`만, `gateway`가 넘긴 계정의 토큰은 계정 타입에 따라 `/reviews`만 쓴다. 어느 쪽인지는 토큰의 `iss`와 키의 주인으로 가리고, 경로 규칙은 `api/SecurityConfiguration.kt`에 있다.
 - 내용의 규칙(제목 길이, 장르 등)은 `studio`가 확인한 것을 믿는다. `review`는 열쇠로 쓰는 값의 모양만 본다.
 - `review`는 `studio`의 DB를 읽지 않고, 프로젝트를 가리키는 외래 키도 없다.
 - 오류 코드의 목록은 `review`의 `api/ErrorCode.kt`에 있다.
 
-(근거: [#324][issue-324], [#330][issue-330])
+(근거: [#324][issue-324], [#330][issue-330], [#401][issue-401], [#408][issue-408])
 
 ## catalog
 
@@ -583,6 +588,7 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 [issue-394]: https://github.com/tlswltjq/esd-platform/issues/394
 [issue-401]: https://github.com/tlswltjq/esd-platform/issues/401
 [issue-407]: https://github.com/tlswltjq/esd-platform/issues/407
+[issue-408]: https://github.com/tlswltjq/esd-platform/issues/408
 [issue-323]: https://github.com/tlswltjq/esd-platform/issues/323
 [issue-357]: https://github.com/tlswltjq/esd-platform/issues/357
 [issue-355]: https://github.com/tlswltjq/esd-platform/issues/355
