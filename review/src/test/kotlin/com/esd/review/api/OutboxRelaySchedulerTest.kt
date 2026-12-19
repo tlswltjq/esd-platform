@@ -1,7 +1,7 @@
 package com.esd.review.api
 
 import com.esd.review.PostgresTestConfiguration
-import com.esd.review.storage.ReviewRepository
+import com.esd.review.storage.ReviewJpaRepository
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -27,7 +27,7 @@ import org.springframework.test.annotation.DirtiesContext
 )
 class OutboxRelaySchedulerTest(
     @param:LocalServerPort private val port: Int,
-    @param:Autowired private val reviewRepository: ReviewRepository,
+    @param:Autowired private val reviewJpaRepository: ReviewJpaRepository,
 ) {
     private val client: HttpClient = HttpClient.newHttpClient()
 
@@ -38,7 +38,7 @@ class OutboxRelaySchedulerTest(
         FakeStudio.reset()
         FakeStudio.status = 500
         assertEquals(200, send("POST", "/reviews/$id/approval", InternalTokens.signAccount(), null).statusCode())
-        assertEquals("APPROVED", reviewRepository.findById(id).orElseThrow().status)
+        assertEquals("APPROVED", reviewJpaRepository.findById(id).orElseThrow().status)
 
         FakeStudio.status = 200
         val deadline = System.currentTimeMillis() + 10000

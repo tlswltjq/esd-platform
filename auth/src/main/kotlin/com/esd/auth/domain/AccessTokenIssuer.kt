@@ -1,6 +1,6 @@
 package com.esd.auth.domain
 
-import com.esd.auth.storage.AccessTokenStore
+import com.esd.auth.storage.AccessTokenRepository
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.time.Duration
@@ -12,7 +12,7 @@ import org.springframework.stereotype.Component
 // Implement 레이어. 액세스 토큰을 만들고 저장한다.
 @Component
 class AccessTokenIssuer(
-    private val accessTokenStore: AccessTokenStore,
+    private val accessTokenRepository: AccessTokenRepository,
 ) {
     private val random = SecureRandom()
 
@@ -20,7 +20,7 @@ class AccessTokenIssuer(
         val token = newToken()
         val now = Instant.now()
         // 원문은 저장하지 않는다. 해시만 저장한다.
-        accessTokenStore.append(hash(token), accountId, now.plus(LIFETIME), now)
+        accessTokenRepository.append(hash(token), accountId, now.plus(LIFETIME), now)
         return IssuedToken(value = token, expiresInSeconds = LIFETIME.seconds)
     }
 

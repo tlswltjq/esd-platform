@@ -6,7 +6,7 @@ import jakarta.persistence.Id
 import jakarta.persistence.Table
 import java.time.Instant
 
-// 주문 결제의 시도 하나. 행은 PaymentRepository.insertIfAbsent가 만들고, 상태는 잠근 뒤에 바꾼다.
+// 주문 결제의 시도 하나. 행은 PaymentJpaRepository.insertIfAbsent가 만들고, 상태는 잠근 뒤에 바꾼다.
 @Entity
 @Table(name = "payment")
 class PaymentEntity(

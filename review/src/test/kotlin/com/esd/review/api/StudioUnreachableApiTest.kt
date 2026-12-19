@@ -2,7 +2,7 @@ package com.esd.review.api
 
 import com.esd.outbox.OutboxStore
 import com.esd.review.PostgresTestConfiguration
-import com.esd.review.storage.ReviewRepository
+import com.esd.review.storage.ReviewJpaRepository
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -25,7 +25,7 @@ import org.springframework.context.annotation.Import
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class StudioUnreachableApiTest(
     @param:LocalServerPort private val port: Int,
-    @param:Autowired private val reviewRepository: ReviewRepository,
+    @param:Autowired private val reviewJpaRepository: ReviewJpaRepository,
     @param:Autowired private val outboxStore: OutboxStore,
 ) {
     private val client: HttpClient = HttpClient.newHttpClient()
@@ -41,8 +41,8 @@ class StudioUnreachableApiTest(
 
         assertEquals(200, approval.statusCode(), approval.body())
         assertEquals(200, rejection.statusCode(), rejection.body())
-        assertEquals("APPROVED", reviewRepository.findById(approved).orElseThrow().status)
-        assertEquals("REJECTED", reviewRepository.findById(rejected).orElseThrow().status)
+        assertEquals("APPROVED", reviewJpaRepository.findById(approved).orElseThrow().status)
+        assertEquals("REJECTED", reviewJpaRepository.findById(rejected).orElseThrow().status)
         listOf(approved, rejected).forEach { id ->
             val row = outboxStore.findByKey(id).single()
             assertEquals(1, row.attempts)

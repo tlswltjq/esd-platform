@@ -7,7 +7,7 @@ import com.esd.order.api.OrderClient.Companion.assertProblem
 import com.esd.order.api.OrderClient.Companion.field
 import com.esd.order.api.OrderClient.Companion.memberToken
 import com.esd.order.api.OrderClient.Companion.orderBody
-import com.esd.order.storage.OrderRepository
+import com.esd.order.storage.OrderJpaRepository
 import com.nimbusds.jose.JWSAlgorithm
 import com.nimbusds.jose.crypto.MACVerifier
 import com.nimbusds.jwt.SignedJWT
@@ -36,7 +36,7 @@ import org.springframework.context.annotation.Import
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class OrderApiTest(
     @param:LocalServerPort private val port: Int,
-    @param:Autowired private val orderRepository: OrderRepository,
+    @param:Autowired private val orderJpaRepository: OrderJpaRepository,
 ) {
     private val order = OrderClient(port)
 
@@ -64,7 +64,7 @@ class OrderApiTest(
         val createdAt = Instant.parse(field(response, "createdAt"))
         assertEquals(Duration.ofMinutes(30), Duration.between(createdAt, Instant.parse(field(response, "expiresAt"))))
 
-        val saved = orderRepository.findById(id).orElseThrow()
+        val saved = orderJpaRepository.findById(id).orElseThrow()
         assertEquals(BUYER_A, saved.buyerId)
         assertEquals(requestId, saved.requestId)
         assertEquals("order-1", saved.productCode)
@@ -120,7 +120,7 @@ class OrderApiTest(
         assertEquals(200, second.statusCode(), second.body())
         assertEquals(first.body(), second.body())
         assertEquals(1, FakeCatalog.requestsFor("order-4").size)
-        assertEquals(1, orderRepository.findAll().count { it.requestId == requestId })
+        assertEquals(1, orderJpaRepository.findAll().count { it.requestId == requestId })
     }
 
     @Test
@@ -151,7 +151,7 @@ class OrderApiTest(
         assertProblem(otherProduct, 409, "ORDER-007")
         assertProblem(otherVersion, 409, "ORDER-007")
         assertProblem(otherAmount, 409, "ORDER-007")
-        assertEquals(1, orderRepository.findAll().count { it.requestId == requestId })
+        assertEquals(1, orderJpaRepository.findAll().count { it.requestId == requestId })
     }
 
     @Test
@@ -199,7 +199,7 @@ class OrderApiTest(
         assertEquals(1, responses.count { it.statusCode() == 201 }, responses.map { it.statusCode() }.toString())
         assertEquals(5, responses.count { it.statusCode() == 200 }, responses.map { it.statusCode() }.toString())
         assertEquals(1, responses.map { field(it, "id") }.distinct().size)
-        assertEquals(1, orderRepository.findAll().count { it.requestId == requestId })
+        assertEquals(1, orderJpaRepository.findAll().count { it.requestId == requestId })
     }
 
     @Test
@@ -220,7 +220,7 @@ class OrderApiTest(
         assertProblem(order.createOrder("order-10", requestId = staleVersion, contentVersion = 3, amount = 15000), 409, "ORDER-005")
         assertProblem(order.createOrder("order-10", requestId = staleAmount, contentVersion = 4, amount = 12000), 409, "ORDER-005")
 
-        assertEquals(0, orderRepository.findAll().count { it.requestId == staleVersion || it.requestId == staleAmount })
+        assertEquals(0, orderJpaRepository.findAll().count { it.requestId == staleVersion || it.requestId == staleAmount })
         // 거절된 키는 쓰이지 않았다. 맞는 값으로 다시 보내면 주문이 된다.
         assertEquals(201, order.createOrder("order-10", requestId = staleVersion, contentVersion = 4, amount = 15000).statusCode())
     }
@@ -288,7 +288,7 @@ class OrderApiTest(
         FakeCatalog.detailBody = """{"productCode":"other","contentVersion":3,"snapshot":{"title":"t","price":12000,"currency":"KRW"}}"""
         assertProblem(order.createOrder("order-14", requestId = requestId), 502, "ORDER-008")
 
-        assertEquals(0, orderRepository.findAll().count { it.requestId == requestId })
+        assertEquals(0, orderJpaRepository.findAll().count { it.requestId == requestId })
         // catalog가 돌아오면 같은 키로 주문이 된다.
         FakeCatalog.detailBody = null
         assertEquals(201, order.createOrder("order-14", requestId = requestId).statusCode())

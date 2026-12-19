@@ -1,6 +1,6 @@
 package com.esd.order.domain
 
-import com.esd.order.storage.OrderStore
+import com.esd.order.storage.OrderRepository
 import java.time.Instant
 import org.springframework.stereotype.Component
 
@@ -8,7 +8,7 @@ import org.springframework.stereotype.Component
 // 전환은 모두 "지금 상태를 보고 바꾼다"를 DB의 한 문장(조건부 update)으로 한다. 만료와 동시에 와도 하나만 통과한다.
 @Component
 class OrderPaymentUpdater(
-    private val orderStore: OrderStore,
+    private val orderRepository: OrderRepository,
 ) {
     // PENDING이고 만료 전인 그 구매자의 주문을 PAYMENT_PROCESSING으로 바꾼다.
     //   없는 주문, 남의 주문                       -> OrderNotFoundException
@@ -16,10 +16,10 @@ class OrderPaymentUpdater(
     //   만료됐다(EXPIRED, 또는 시각이 지난 PENDING)  -> OrderExpiredException
     //   그 밖의 상태, 다른 결제가 진행 중            -> OrderNotPayableException
     fun admit(request: PaymentAdmissionRequest, now: Instant) {
-        if (orderStore.admitIfPending(request.orderId, request.buyerId, request.paymentId, now)) {
+        if (orderRepository.admitIfPending(request.orderId, request.buyerId, request.paymentId, now)) {
             return
         }
-        val existing = orderStore.findPaymentState(request.orderId, request.buyerId) ?: throw OrderNotFoundException()
+        val existing = orderRepository.findPaymentState(request.orderId, request.buyerId) ?: throw OrderNotFoundException()
         when (existing.status) {
             OrderStatus.PAYMENT_PROCESSING ->
                 if (existing.paymentId != request.paymentId) throw OrderNotPayableException()
@@ -36,14 +36,14 @@ class OrderPaymentUpdater(
         val orderId = request.orderId
         val paymentId = request.paymentId
         val applied = when (request.outcome) {
-            PaymentOutcome.PAID -> orderStore.closeIfProcessing(orderId, paymentId, OrderStatus.PAID)
-            PaymentOutcome.FAILED -> orderStore.closeIfProcessing(orderId, paymentId, OrderStatus.FAILED)
-            PaymentOutcome.CANCELED -> orderStore.reopenIfProcessing(orderId, paymentId)
+            PaymentOutcome.PAID -> orderRepository.closeIfProcessing(orderId, paymentId, OrderStatus.PAID)
+            PaymentOutcome.FAILED -> orderRepository.closeIfProcessing(orderId, paymentId, OrderStatus.FAILED)
+            PaymentOutcome.CANCELED -> orderRepository.reopenIfProcessing(orderId, paymentId)
         }
         if (applied) {
             return
         }
-        val existing = orderStore.findPaymentState(orderId) ?: throw OrderNotFoundException()
+        val existing = orderRepository.findPaymentState(orderId) ?: throw OrderNotFoundException()
         val status = existing.status
         val alreadyApplied = when (request.outcome) {
             PaymentOutcome.PAID -> status == OrderStatus.PAID && existing.paymentId == paymentId

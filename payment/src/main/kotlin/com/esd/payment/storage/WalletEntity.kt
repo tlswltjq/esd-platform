@@ -6,7 +6,7 @@ import jakarta.persistence.Id
 import jakarta.persistence.Table
 import java.time.Instant
 
-// 계정 하나의 잔액. 행은 WalletRepository.insertIfAbsent가 만들고, 잔액은 잠근 뒤에 바꾼다.
+// 계정 하나의 잔액. 행은 WalletJpaRepository.insertIfAbsent가 만들고, 잔액은 잠근 뒤에 바꾼다.
 @Entity
 @Table(name = "wallet")
 class WalletEntity(

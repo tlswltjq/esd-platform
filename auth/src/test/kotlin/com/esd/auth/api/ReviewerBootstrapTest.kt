@@ -5,7 +5,7 @@ import com.esd.auth.application.EnsureReviewerAccount
 import com.esd.auth.domain.DuplicateEmailException
 import com.esd.auth.domain.InvalidSignupInputException
 import com.esd.auth.domain.LoginIdTakenByOtherTypeException
-import com.esd.auth.storage.AccountRepository
+import com.esd.auth.storage.AccountJpaRepository
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -43,7 +43,7 @@ private const val PASSWORD = "boot-reviewer-password"
 )
 class ReviewerBootstrapTest(
     @param:LocalServerPort private val port: Int,
-    @param:Autowired private val accountRepository: AccountRepository,
+    @param:Autowired private val accountJpaRepository: AccountJpaRepository,
     @param:Autowired private val runner: ReviewerBootstrapRunner,
     @param:Autowired private val ensureReviewerAccount: EnsureReviewerAccount,
 ) {
@@ -52,7 +52,7 @@ class ReviewerBootstrapTest(
     @Test
     @DisplayName("기동하면 설정에 적힌 심사자 계정이 있고, 그 아이디와 비밀번호로 로그인된다")
     fun createsReviewerOnStartup(output: CapturedOutput) {
-        val account = accountRepository.findByLoginId("boot_reviewer")!!
+        val account = accountJpaRepository.findByLoginId("boot_reviewer")!!
 
         assertEquals("REVIEWER", account.type)
         assertEquals(200, login("boot_reviewer", PASSWORD).statusCode())
@@ -62,14 +62,14 @@ class ReviewerBootstrapTest(
     @Test
     @DisplayName("다시 기동해도 계정은 하나이고 그대로다")
     fun runningAgainChangesNothing() {
-        val before = accountRepository.findByLoginId("boot_reviewer")!!
+        val before = accountJpaRepository.findByLoginId("boot_reviewer")!!
 
         runner.run(DefaultApplicationArguments())
 
-        val after = accountRepository.findByLoginId("boot_reviewer")!!
+        val after = accountJpaRepository.findByLoginId("boot_reviewer")!!
         assertEquals(before.id, after.id)
         assertEquals(before.passwordHash, after.passwordHash)
-        assertEquals(1, accountRepository.findAll().count { it.type == "REVIEWER" && it.loginId == "boot_reviewer" })
+        assertEquals(1, accountJpaRepository.findAll().count { it.type == "REVIEWER" && it.loginId == "boot_reviewer" })
     }
 
     @Test
@@ -88,7 +88,7 @@ class ReviewerBootstrapTest(
         val created = ensureReviewerAccount.execute("second_reviewer", "second@example.com", "second-password-1")
 
         assertTrue(created)
-        assertEquals("REVIEWER", accountRepository.findByLoginId("second_reviewer")!!.type)
+        assertEquals("REVIEWER", accountJpaRepository.findByLoginId("second_reviewer")!!.type)
     }
 
     @Test
@@ -99,7 +99,7 @@ class ReviewerBootstrapTest(
         assertThrows(LoginIdTakenByOtherTypeException::class.java) {
             ensureReviewerAccount.execute("taken_member", "taken-reviewer@example.com", "reviewer-password-1")
         }
-        assertEquals("MEMBER", accountRepository.findByLoginId("taken_member")!!.type)
+        assertEquals("MEMBER", accountJpaRepository.findByLoginId("taken_member")!!.type)
     }
 
     @Test
@@ -108,7 +108,7 @@ class ReviewerBootstrapTest(
         assertThrows(DuplicateEmailException::class.java) {
             ensureReviewerAccount.execute("third_reviewer", "boot.reviewer@example.com", "third-password-1")
         }
-        assertNull(accountRepository.findByLoginId("third_reviewer"))
+        assertNull(accountJpaRepository.findByLoginId("third_reviewer"))
     }
 
     @Test
@@ -123,8 +123,8 @@ class ReviewerBootstrapTest(
         assertThrows(InvalidSignupInputException::class.java) {
             ensureReviewerAccount.execute("bad_email", "not-an-email", "long-enough-password")
         }
-        assertNull(accountRepository.findByLoginId("short_pw"))
-        assertNull(accountRepository.findByLoginId("bad_email"))
+        assertNull(accountJpaRepository.findByLoginId("short_pw"))
+        assertNull(accountJpaRepository.findByLoginId("bad_email"))
     }
 
     private fun signup(loginId: String, type: String, email: String) {

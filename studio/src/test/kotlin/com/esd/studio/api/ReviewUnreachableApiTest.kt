@@ -2,7 +2,7 @@ package com.esd.studio.api
 
 import com.esd.outbox.OutboxStore
 import com.esd.studio.PostgresTestConfiguration
-import com.esd.studio.storage.ReviewRequestRepository
+import com.esd.studio.storage.ReviewRequestJpaRepository
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -20,7 +20,7 @@ import org.springframework.context.annotation.Import
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class ReviewUnreachableApiTest(
     @param:LocalServerPort private val port: Int,
-    @param:Autowired private val reviewRequestRepository: ReviewRequestRepository,
+    @param:Autowired private val reviewRequestJpaRepository: ReviewRequestJpaRepository,
     @param:Autowired private val outboxStore: OutboxStore,
 ) {
     private val studio = StudioClient(port)
@@ -34,7 +34,7 @@ class ReviewUnreachableApiTest(
         val response = studio.post("/projects/$projectId/review-requests", """{"contentVersion":3}""")
 
         assertEquals(201, response.statusCode(), response.body())
-        assertEquals(1, reviewRequestRepository.findAll().count { it.projectId == projectId })
+        assertEquals(1, reviewRequestJpaRepository.findAll().count { it.projectId == projectId })
         val row = outboxStore.findByKey(projectId).single()
         assertEquals(1, row.attempts)
         assertNull(row.publishedAt)

@@ -7,8 +7,8 @@ import com.esd.auth.domain.AccountType
 import com.esd.auth.domain.NewAccount
 import com.esd.auth.domain.PasswordHasher
 import com.esd.auth.storage.AccessTokenEntity
-import com.esd.auth.storage.AccessTokenRepository
-import com.esd.auth.storage.AccountRepository
+import com.esd.auth.storage.AccessTokenJpaRepository
+import com.esd.auth.storage.AccountJpaRepository
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -36,8 +36,8 @@ import org.springframework.context.annotation.Import
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class TokenIntrospectApiTest(
     @param:LocalServerPort private val port: Int,
-    @param:Autowired private val accountRepository: AccountRepository,
-    @param:Autowired private val accessTokenRepository: AccessTokenRepository,
+    @param:Autowired private val accountJpaRepository: AccountJpaRepository,
+    @param:Autowired private val accessTokenJpaRepository: AccessTokenJpaRepository,
     @param:Autowired private val accountAppender: AccountAppender,
     @param:Autowired private val passwordHasher: PasswordHasher,
 ) {
@@ -48,7 +48,7 @@ class TokenIntrospectApiTest(
     fun answersActive() {
         val before = Instant.now()
         val token = signupAndLogin("introspect", type = "CREATOR")
-        val accountId = accountRepository.findByLoginId("introspect")!!.id
+        val accountId = accountJpaRepository.findByLoginId("introspect")!!.id
 
         val response = introspect(token)
 
@@ -100,10 +100,10 @@ class TokenIntrospectApiTest(
     @DisplayName("만료된 토큰은 active=false이고, 없는 토큰과 응답이 같다")
     fun answersInactiveForExpiredToken() {
         signupAndLogin("introspect_expired")
-        val accountId = accountRepository.findByLoginId("introspect_expired")!!.id
+        val accountId = accountJpaRepository.findByLoginId("introspect_expired")!!.id
         val expiredToken = "expired-token-for-test"
         val now = Instant.now()
-        accessTokenRepository.save(
+        accessTokenJpaRepository.save(
             AccessTokenEntity(
                 tokenHash = AccessTokenIssuer.hash(expiredToken),
                 accountId = accountId,

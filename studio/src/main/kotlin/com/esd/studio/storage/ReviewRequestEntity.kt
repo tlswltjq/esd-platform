@@ -36,7 +36,7 @@ class ReviewRequestEntity(
     @Column(name = "created_at", nullable = false)
     val createdAt: Instant,
 
-    // 아래 둘은 review가 결과를 알린 뒤에 있다. ReviewRequestRepository.applyResultIfRequested가 쓴다.
+    // 아래 둘은 review가 결과를 알린 뒤에 있다. ReviewRequestJpaRepository.applyResultIfRequested가 쓴다.
     @Column(name = "decided_at")
     val decidedAt: Instant? = null,
 

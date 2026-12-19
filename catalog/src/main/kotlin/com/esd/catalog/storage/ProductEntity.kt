@@ -6,7 +6,7 @@ import jakarta.persistence.Id
 import jakarta.persistence.Table
 import java.time.Instant
 
-// 읽기에만 쓴다. 저장과 교체는 ProductRepository.upsertIfNewer가 한다.
+// 읽기에만 쓴다. 저장과 교체는 ProductJpaRepository.upsertIfNewer가 한다.
 @Entity
 @Table(name = "product")
 class ProductEntity(

@@ -113,11 +113,11 @@ class LayerRulesTest {
     }
 
     @Test
-    @DisplayName("Implement는 Entity, JPA repository, Spring Data, JPA, Hibernate, DB 예외를 참조하지 않는다 (storage의 Store만 쓴다)")
+    @DisplayName("Implement는 Entity, JPA repository, Spring Data, JPA, Hibernate, DB 예외를 참조하지 않는다 (storage의 Repository만 쓴다)")
     fun implementDoesNotUsePersistenceTechnology() {
         noClasses().that().resideInAPackage(DOMAIN)
             .should().dependOnClassesThat(
-                resideInAPackage(STORAGE).and(simpleNameEndingWith("Entity").or(simpleNameEndingWith("Repository")))
+                resideInAPackage(STORAGE).and(simpleNameEndingWith("Entity").or(simpleNameEndingWith("JpaRepository")))
                     .or(resideInAnyPackage("org.springframework.data..", "org.springframework.dao..", "jakarta.persistence..", "org.hibernate..")),
             )
             .check(classes)

@@ -6,7 +6,7 @@ import jakarta.persistence.Id
 import jakarta.persistence.Table
 import java.time.Instant
 
-// 읽기에만 쓴다. 저장은 ReleaseRepository.insertIfAbsent가 한다.
+// 읽기에만 쓴다. 저장은 ReleaseJpaRepository.insertIfAbsent가 한다.
 @Entity
 @Table(name = "release")
 class ReleaseEntity(

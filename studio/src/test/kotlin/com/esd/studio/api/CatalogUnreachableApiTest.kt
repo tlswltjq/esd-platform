@@ -3,7 +3,7 @@ package com.esd.studio.api
 import com.esd.outbox.OutboxStore
 import com.esd.studio.PostgresTestConfiguration
 import com.esd.studio.api.StudioClient.Companion.field
-import com.esd.studio.storage.ReleaseRequestRepository
+import com.esd.studio.storage.ReleaseRequestJpaRepository
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -21,7 +21,7 @@ import org.springframework.context.annotation.Import
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class CatalogUnreachableApiTest(
     @param:LocalServerPort private val port: Int,
-    @param:Autowired private val releaseRequestRepository: ReleaseRequestRepository,
+    @param:Autowired private val releaseRequestJpaRepository: ReleaseRequestJpaRepository,
     @param:Autowired private val outboxStore: OutboxStore,
 ) {
     private val studio = StudioClient(port)
@@ -39,7 +39,7 @@ class CatalogUnreachableApiTest(
 
         assertEquals(201, response.statusCode(), response.body())
         assertEquals("REQUESTED", field(response, "status"))
-        assertEquals("REQUESTED", releaseRequestRepository.findAll().single { it.projectId == projectId }.status)
+        assertEquals("REQUESTED", releaseRequestJpaRepository.findAll().single { it.projectId == projectId }.status)
         val row = outboxStore.findByKey(projectId).single { it.type == "RELEASE_REQUEST" }
         assertEquals(1, row.attempts)
         assertNull(row.publishedAt)

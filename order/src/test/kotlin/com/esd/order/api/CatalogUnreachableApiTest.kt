@@ -2,7 +2,7 @@ package com.esd.order.api
 
 import com.esd.order.PostgresTestConfiguration
 import com.esd.order.api.OrderClient.Companion.assertProblem
-import com.esd.order.storage.OrderRepository
+import com.esd.order.storage.OrderJpaRepository
 import java.util.UUID
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.DisplayName
@@ -19,7 +19,7 @@ import org.springframework.context.annotation.Import
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class CatalogUnreachableApiTest(
     @param:LocalServerPort private val port: Int,
-    @param:Autowired private val orderRepository: OrderRepository,
+    @param:Autowired private val orderJpaRepository: OrderJpaRepository,
 ) {
     private val order = OrderClient(port)
 
@@ -31,6 +31,6 @@ class CatalogUnreachableApiTest(
         val response = order.createOrder("catalog-down-1", requestId = requestId)
 
         assertProblem(response, 502, "ORDER-008")
-        assertEquals(0, orderRepository.findAll().count { it.requestId == requestId })
+        assertEquals(0, orderJpaRepository.findAll().count { it.requestId == requestId })
     }
 }

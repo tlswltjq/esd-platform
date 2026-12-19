@@ -2,8 +2,8 @@ package com.esd.auth.api
 
 import com.esd.auth.PostgresTestConfiguration
 import com.esd.auth.domain.PasswordHasher
-import com.esd.auth.storage.AccessTokenRepository
-import com.esd.auth.storage.AccountRepository
+import com.esd.auth.storage.AccessTokenJpaRepository
+import com.esd.auth.storage.AccountJpaRepository
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -42,8 +42,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class LoginApiTest(
     @param:LocalServerPort private val port: Int,
-    @param:Autowired private val accountRepository: AccountRepository,
-    @param:Autowired private val accessTokenRepository: AccessTokenRepository,
+    @param:Autowired private val accountJpaRepository: AccountJpaRepository,
+    @param:Autowired private val accessTokenJpaRepository: AccessTokenJpaRepository,
 ) {
     // 진짜 PasswordHasher를 그대로 쓰면서 호출만 지켜본다.
     @MockitoSpyBean
@@ -67,12 +67,12 @@ class LoginApiTest(
     @DisplayName("토큰은 해시로만 저장하고, 가입한 계정과 한 시간 뒤 만료 시각을 함께 둔다")
     fun storesTokenHashOnly() {
         signup("token_hash", "password-1234")
-        val accountId = accountRepository.findAll().single { it.loginId == "token_hash" }.id
+        val accountId = accountJpaRepository.findAll().single { it.loginId == "token_hash" }.id
         val before = Instant.now()
 
         val token = tokenOf(login("token_hash", "password-1234"))!!
 
-        val all = accessTokenRepository.findAll()
+        val all = accessTokenJpaRepository.findAll()
         assertTrue(all.none { it.tokenHash == token }, "토큰 원문이 저장됐다")
         val stored = all.single { it.tokenHash == sha256Hex(token) }
         assertEquals(accountId, stored.accountId)
@@ -110,7 +110,7 @@ class LoginApiTest(
     @DisplayName("없는 아이디와 틀린 비밀번호는 상태, 헤더, 본문이 같은 401이다")
     fun failsTheSameWayForUnknownLoginIdAndWrongPassword() {
         signup("known_user", "password-1234")
-        val tokensBefore = accessTokenRepository.count()
+        val tokensBefore = accessTokenJpaRepository.count()
 
         val wrongPassword = login("known_user", "wrong-password")
         val unknownLoginId = login("unknown_user", "password-1234")
@@ -131,7 +131,7 @@ class LoginApiTest(
             )
             assertEquals(withoutTraceId(wrongPassword.body()), withoutTraceId(other.body()))
         }
-        assertEquals(tokensBefore, accessTokenRepository.count())
+        assertEquals(tokensBefore, accessTokenJpaRepository.count())
     }
 
     @Test
