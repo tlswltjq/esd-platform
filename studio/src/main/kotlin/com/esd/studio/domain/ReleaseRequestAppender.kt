@@ -1,14 +1,13 @@
 package com.esd.studio.domain
 
 import com.esd.studio.storage.ReleaseRequestRepository
-import java.time.Instant
-import java.time.temporal.ChronoUnit
 import org.springframework.stereotype.Component
 
 // Implement 레이어. 출시 요청 저장을 맡는다.
 @Component
 class ReleaseRequestAppender(
     private val releaseRequestRepository: ReleaseRequestRepository,
+    private val currentTime: CurrentTime,
 ) {
     // 프로젝트의 지금 버전에 대한 새 출시 요청을 REQUESTED로 저장하고 돌려준다. approved는 그 버전을 승인한 심사 요청이다.
     fun append(project: Project, approved: ApprovedReview): ReleaseRequest {
@@ -19,7 +18,7 @@ class ReleaseRequestAppender(
             contentVersion = project.contentVersion,
             status = ReleaseStatus.REQUESTED,
             // DB(timestamptz)는 마이크로초까지 담는다. 처음 돌려주는 값과 다시 읽은 값이 같도록 미리 맞춘다.
-            createdAt = Instant.now().truncatedTo(ChronoUnit.MICROS),
+            createdAt = currentTime.now(),
             releasedAt = null,
         )
         releaseRequestRepository.append(releaseRequest)

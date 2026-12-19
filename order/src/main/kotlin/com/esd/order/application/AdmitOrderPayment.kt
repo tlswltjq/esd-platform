@@ -4,7 +4,6 @@ import com.esd.order.domain.OrderPaymentAdmitter
 import com.esd.order.domain.OrderPaymentValidator
 import com.esd.order.domain.OrderReader
 import com.esd.order.domain.PaymentAdmission
-import java.time.Instant
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 
@@ -19,7 +18,7 @@ class AdmitOrderPayment(
     @Transactional
     fun execute(orderId: String, buyerId: String?, paymentId: String?): PaymentAdmission {
         val request = orderPaymentValidator.validateAdmission(orderId, buyerId, paymentId)
-        orderPaymentAdmitter.admit(request, Instant.now())
+        orderPaymentAdmitter.admit(request)
 
         val order = orderReader.get(request.buyerId, request.orderId.value)
         return PaymentAdmission(order.id, request.paymentId, order.amount, order.currency, order.expiresAt)

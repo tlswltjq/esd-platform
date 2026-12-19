@@ -1,14 +1,13 @@
 package com.esd.review.domain
 
 import com.esd.review.storage.ReviewRepository
-import java.time.Instant
-import java.time.temporal.ChronoUnit
 import org.springframework.stereotype.Component
 
 // Implement 레이어. 심사에 판정을 남기는 일을 맡는다.
 @Component
 class ReviewDecider(
     private val reviewRepository: ReviewRepository,
+    private val currentTime: CurrentTime,
 ) {
     // 둘 다, 이번에 판정을 적었으면 판정이 적힌 심사를 돌려준다. 이미 같은 판정이 있어 그대로 두었으면 null이다.
     fun approve(rawReviewId: String, reviewerId: String): Review? = decide(rawReviewId, ReviewStatus.APPROVED, reviewerId, null)
@@ -22,7 +21,7 @@ class ReviewDecider(
     private fun decide(rawReviewId: String, status: ReviewStatus, reviewerId: String, rejectionReason: String?): Review? {
         val reviewId = ReviewId.parse(rawReviewId) ?: throw ReviewNotFoundException()
         // DB(timestamptz)는 마이크로초까지 담는다.
-        val decision = Decision(reviewerId, Instant.now().truncatedTo(ChronoUnit.MICROS), rejectionReason)
+        val decision = Decision(reviewerId, currentTime.now(), rejectionReason)
         if (reviewRepository.decideIfRequested(reviewId, status, decision)) {
             return reviewRepository.find(reviewId) ?: throw IllegalStateException("심사가 없다")
         }
