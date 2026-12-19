@@ -19,3 +19,9 @@ catalog:
     # 테스트용 키. 운영 키가 아니다.
     kid: studio-catalog-test-key
     key: c3R1ZGlvLXRvLWNhdGFsb2ctdGVzdC1rZXktMzJieXRl
+
+# outbox library(libs/outbox)의 설정.
+esd:
+  outbox:
+    # 테스트는 relay를 직접 호출한다. 주기 실행이 다른 테스트의 전달을 가로채지 않게 끈다.
+    enabled: false

@@ -13,7 +13,6 @@ import com.esd.studio.domain.InvalidReviewResultException
 import com.esd.studio.domain.ReviewAlreadyDecidedException
 import com.esd.studio.domain.ReviewInProgressException
 import com.esd.studio.domain.ReviewRequestNotFoundException
-import com.esd.studio.domain.ReviewUnavailableException
 import com.esd.studio.domain.StaleContentVersionException
 import org.slf4j.LoggerFactory
 import org.springframework.http.HttpHeaders
@@ -80,10 +79,6 @@ class ApiExceptionHandler(
 
     @ExceptionHandler(ReviewInProgressException::class)
     fun reviewInProgress(e: ReviewInProgressException): ResponseEntity<Any> = respond(ErrorCode.REVIEW_IN_PROGRESS)
-
-    // 원인은 HttpReviewRequestSender가 이미 로그에 남겼다.
-    @ExceptionHandler(ReviewUnavailableException::class)
-    fun reviewUnavailable(e: ReviewUnavailableException): ResponseEntity<Any> = respond(ErrorCode.REVIEW_UNAVAILABLE)
 
     @ExceptionHandler(NotApprovedException::class)
     fun notApproved(e: NotApprovedException): ResponseEntity<Any> = respond(ErrorCode.NOT_APPROVED)

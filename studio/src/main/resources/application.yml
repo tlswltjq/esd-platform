@@ -5,7 +5,7 @@ spring:
   # SPRING_DATASOURCE_PASSWORD로 받는다.
   http:
     clients:
-      # review, catalog를 부를 때의 상한. 넘으면 심사 요청, 출시 요청을 502로 답한다.
+      # review, catalog를 호출할 때의 상한. 넘으면 심사 요청의 전달은 실패로 보고 relay가 다시 시도하고, 출시 요청은 502로 답한다.
       # 상한이 없으면 상대가 멈출 때 studio의 스레드와 DB 연결이 함께 묶인다.
       connect-timeout: 1s
       read-timeout: 5s
@@ -38,6 +38,14 @@ catalog:
     # 서명 키의 식별자와 비밀 값(base64, 32바이트 이상). catalog의 INTERNAL_TOKEN_KEYS에 "studio:식별자:비밀 값"으로 같은 짝이 있어야 한다.
     kid: ${CATALOG_INTERNAL_TOKEN_KID}
     key: ${CATALOG_INTERNAL_TOKEN_KEY}
+
+# outbox library(libs/outbox)의 설정.
+esd:
+  outbox:
+    # false면 relay를 실행하지 않는다. outbox에는 계속 쌓이고, 요청 처리 중의 즉시 전달만 남는다.
+    enabled: ${STUDIO_OUTBOX_ENABLED:true}
+    # 한 회차가 끝난 뒤 다음 회차까지의 간격. 즉시 전달에 실패한 것이 다시 전달되기까지 최소 이만큼 걸린다.
+    interval: ${STUDIO_OUTBOX_INTERVAL:1s}
 
 server:
   port: 8092
