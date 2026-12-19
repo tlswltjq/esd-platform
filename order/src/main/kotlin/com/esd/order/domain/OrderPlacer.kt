@@ -1,14 +1,13 @@
 package com.esd.order.domain
 
 import com.esd.order.storage.OrderRepository
-import java.time.Instant
-import java.time.temporal.ChronoUnit
 import org.springframework.stereotype.Component
 
 // Implement 레이어. 주문을 넣는다(place). 같은 멱등 키의 요청은 주문 하나로 모은다.
 @Component
 class OrderPlacer(
     private val orderRepository: OrderRepository,
+    private val currentTime: CurrentTime,
 ) {
     // 그 구매자가 같은 멱등 키로 이미 넣은 주문. 없으면 null이다.
     // 같은 키인데 내용이 다르면 RequestIdReusedException이다.
@@ -23,7 +22,7 @@ class OrderPlacer(
     // 상품의 지금 값을 주문에 담아 저장한다. 이후 상품이 바뀌어도 주문은 그대로다.
     fun place(buyerId: AccountId, request: OrderRequest, product: CatalogProduct): PlacedOrder {
         // DB(timestamptz)는 마이크로초까지 담는다.
-        val createdAt = Instant.now().truncatedTo(ChronoUnit.MICROS)
+        val createdAt = currentTime.now()
         val order = Order(
             id = OrderId.generate(),
             buyerId = buyerId,

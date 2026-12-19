@@ -4,7 +4,6 @@ import com.esd.auth.storage.AccessTokenRepository
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.time.Duration
-import java.time.Instant
 import java.util.Base64
 import java.util.HexFormat
 import org.springframework.stereotype.Component
@@ -13,12 +12,13 @@ import org.springframework.stereotype.Component
 @Component
 class AccessTokenIssuer(
     private val accessTokenRepository: AccessTokenRepository,
+    private val currentTime: CurrentTime,
 ) {
     private val random = SecureRandom()
 
     fun issue(accountId: AccountId): IssuedToken {
         val token = newToken()
-        val now = Instant.now()
+        val now = currentTime.now()
         // 원문은 저장하지 않는다. 해시만 저장한다.
         accessTokenRepository.append(hash(token), accountId, now.plus(LIFETIME), now)
         return IssuedToken(value = token, expiresInSeconds = LIFETIME.seconds)

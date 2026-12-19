@@ -1,7 +1,6 @@
 package com.esd.order.application
 
 import com.esd.order.domain.OrderExpirer
-import java.time.Instant
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 
@@ -12,5 +11,5 @@ class ExpireOrders(
 ) {
     // update 한 문장이다. 수정 query라 트랜잭션이 있어야 실행된다.
     @Transactional
-    fun execute(): Int = orderExpirer.expire(Instant.now())
+    fun execute(): Int = orderExpirer.expire()
 }

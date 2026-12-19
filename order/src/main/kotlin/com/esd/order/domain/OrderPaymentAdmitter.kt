@@ -9,13 +9,15 @@ import org.springframework.stereotype.Component
 @Component
 class OrderPaymentAdmitter(
     private val orderRepository: OrderRepository,
+    private val currentTime: CurrentTime,
 ) {
     // PENDING이고 만료 전인 그 구매자의 주문을 PAYMENT_PROCESSING으로 바꾼다.
     //   없는 주문, 남의 주문                       -> OrderNotFoundException
     //   같은 결제로 이미 PAYMENT_PROCESSING이다     -> 그대로 둔다. 응답을 못 받아 다시 보낸 요청을 받아 준다.
     //   만료됐다(EXPIRED, 또는 시각이 지난 PENDING)  -> OrderExpiredException
     //   그 밖의 상태, 다른 결제가 진행 중            -> OrderNotPayableException
-    fun admit(request: PaymentAdmissionRequest, now: Instant) {
+    fun admit(request: PaymentAdmissionRequest) {
+        val now = currentTime.now()
         if (orderRepository.admitIfPending(request.orderId, request.buyerId, request.paymentId, now)) {
             return
         }

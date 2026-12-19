@@ -1,8 +1,6 @@
 package com.esd.studio.domain
 
 import com.esd.studio.storage.ReviewRequestRepository
-import java.time.Instant
-import java.time.temporal.ChronoUnit
 import org.springframework.stereotype.Component
 import tools.jackson.databind.json.JsonMapper
 
@@ -11,6 +9,7 @@ import tools.jackson.databind.json.JsonMapper
 class ReviewRequestAppender(
     private val reviewRequestRepository: ReviewRequestRepository,
     private val jsonMapper: JsonMapper,
+    private val currentTime: CurrentTime,
 ) {
     // 저장한 심사 요청과, 함께 저장한 스냅샷(JSON)을 돌려준다. review에 넘길 때 같은 글자를 보내려고 스냅샷도 돌려준다.
     fun append(project: Project, build: Build): AppendedReviewRequest {
@@ -21,7 +20,7 @@ class ReviewRequestAppender(
             buildId = build.id,
             status = ReviewStatus.REQUESTED,
             // DB(timestamptz)는 마이크로초까지 담는다. 처음 돌려주는 값과 다시 읽은 값이 같도록 미리 맞춘다.
-            createdAt = Instant.now().truncatedTo(ChronoUnit.MICROS),
+            createdAt = currentTime.now(),
         )
         val snapshotJson = jsonMapper.writeValueAsString(ReviewSnapshot.of(project, build))
         reviewRequestRepository.append(reviewRequest, snapshotJson)
