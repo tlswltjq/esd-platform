@@ -19,10 +19,11 @@ import org.springframework.web.servlet.function.ServerResponse
 //
 // 일부러 넣지 않은 것: auth의 POST /tokens/introspect(게이트웨이만 부른다), 뒤 서비스의 /actuator,
 // 서비스끼리 부르는 /internal/ 아래의 경로(studio의 /internal/review-results, review의 /internal/review-requests),
+// order의 /internal/orders/.../payment-admission, payment-result(payment만 호출한다),
 // catalog의 모든 경로(/internal/releases, /internal/products). catalog는 라우팅 대상이 아니다.
 // 상품 조회는 store의 /products로만 나간다.
 @Configuration(proxyBeanMethods = false)
-@EnableConfigurationProperties(AuthServiceProperties::class, StudioServiceProperties::class, ReviewServiceProperties::class, StoreServiceProperties::class, OrderServiceProperties::class)
+@EnableConfigurationProperties(AuthServiceProperties::class, StudioServiceProperties::class, ReviewServiceProperties::class, StoreServiceProperties::class, OrderServiceProperties::class, PaymentServiceProperties::class)
 class Routes(
     private val authentication: Authentication,
     private val upstreamErrorPolicy: UpstreamErrorPolicy,
@@ -133,6 +134,28 @@ class Routes(
             route("order-get").GET("/orders/{orderId}", http()),
         ).map { builder ->
             builder.before(uri(orderUrl))
+                .filter(upstreamErrorPolicy)
+                .filter(requireLogin)
+                .build()
+        }
+        return routes.reduce { all, next -> all.and(next) }
+    }
+
+    // payment의 경로는 모두 로그인이 필요하다. 구매자 계정인지는 payment가 확인한다.
+    @Bean
+    fun paymentRoutes(payment: PaymentServiceProperties): RouterFunction<ServerResponse> {
+        val paymentUrl = URI.create(payment.url)
+        val requireLogin = authentication.requireLogin(
+            InternalTokenSigner(audience = "payment", kid = payment.internalToken.kid, base64Key = payment.internalToken.key),
+        )
+
+        val routes = listOf(
+            route("wallet-get").GET("/wallet", http()),
+            route("wallet-charge").POST("/wallet/charges", http()),
+            route("payment-pay").POST("/payments", http()),
+            route("payment-get").GET("/payments/{paymentId}", http()),
+        ).map { builder ->
+            builder.before(uri(paymentUrl))
                 .filter(upstreamErrorPolicy)
                 .filter(requireLogin)
                 .build()

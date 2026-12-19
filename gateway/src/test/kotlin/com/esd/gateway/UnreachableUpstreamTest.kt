@@ -90,6 +90,9 @@ class UnreachableUpstreamTest(
             registry.add("gateway.order.url") { "http://127.0.0.1:$UPSTREAM_PORT" }
             registry.add("gateway.order.internal-token.kid") { GatewayTest.ORDER_KID }
             registry.add("gateway.order.internal-token.key") { GatewayTest.ORDER_KEY }
+            registry.add("gateway.payment.url") { "http://127.0.0.1:$UPSTREAM_PORT" }
+            registry.add("gateway.payment.internal-token.kid") { GatewayTest.PAYMENT_KID }
+            registry.add("gateway.payment.internal-token.key") { GatewayTest.PAYMENT_KEY }
         }
     }
 }

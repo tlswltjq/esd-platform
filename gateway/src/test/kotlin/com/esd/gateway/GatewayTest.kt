@@ -29,7 +29,7 @@ import org.springframework.boot.test.web.server.LocalServerPort
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
 
-// 게이트웨이를 실제 포트에 띄우고 HTTP로 두드린다. 뒤 서비스(auth, studio, review, store, order) 자리에는 가짜 HTTP 서버를 세운다.
+// 게이트웨이를 실제 포트에 띄우고 HTTP로 두드린다. 뒤 서비스(auth, studio, review, store, order, payment) 자리에는 가짜 HTTP 서버를 세운다.
 // DB도 Docker도 쓰지 않는다. 실제 auth와 함께 띄워 확인하는 절차는 README에 있다.
 @ExtendWith(OutputCaptureExtension::class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -122,6 +122,14 @@ class GatewayTest(
             "DELETE" to "/orders/ord_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             "POST" to "/orders/ord_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             "GET" to "/orders/ord_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/payments",
+            // payment는 잔액 조회, 충전, 결제, 결제 조회만 연다.
+            "POST" to "/wallet",
+            "GET" to "/wallet/charges",
+            "GET" to "/wallet/entries",
+            "GET" to "/payments",
+            "DELETE" to "/payments/pay_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "POST" to "/payments/pay_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/cancel",
+            "POST" to "/internal/orders/ord_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/payment-admission",
             "GET" to "/",
         )
 
@@ -349,6 +357,86 @@ class GatewayTest(
         val response = send("POST", "/orders", body = "{}", headers = mapOf("Authorization" to "Bearer valid-token"))
 
         assertProblem(response, 409, "ORDER-005")
+    }
+
+    @Test
+    @DisplayName("payment의 경로는 메서드, 경로, 본문을 그대로 넘기고, payment의 키로 서명한 내부 토큰을 싣는다")
+    fun forwardsPaymentRoutes() {
+        val routes = listOf(
+            Triple("GET", "/wallet", null),
+            Triple("POST", "/wallet/charges", """{"requestId":"0b0e7c0e-6f0a-4a57-9d55-0f3f3a3c1a11","amount":10000}"""),
+            Triple("POST", "/payments", """{"orderId":"ord_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}"""),
+            Triple("GET", "/payments/pay_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", null),
+        )
+
+        routes.forEach { (method, path, body) ->
+            upstream.reset()
+            upstream.activeTokens["valid-token"] = "usr_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            upstream.reply(path, FakeUpstream.Reply(200, "application/json", """{"ok":true}"""))
+
+            val response = send(method, path, body = body, headers = mapOf("Authorization" to "Bearer valid-token"))
+
+            assertEquals(200, response.statusCode(), "$method $path 응답: ${response.body()}")
+            val forwarded = upstream.receivedAt(path).single()
+            assertEquals(method, forwarded.method)
+            assertEquals(body.orEmpty(), forwarded.body)
+            assertNull(forwarded.header("Authorization"), "액세스 토큰이 뒤로 넘어갔다")
+            val jwt = SignedJWT.parse(forwarded.header("X-Internal-Token"))
+            assertEquals(PAYMENT_KID, jwt.header.keyID)
+            assertTrue(jwt.verify(MACVerifier(Base64.getDecoder().decode(PAYMENT_KEY))), "payment의 키로 서명하지 않았다")
+            // 다른 서비스의 키로는 확인되지 않는다.
+            assertFalse(jwt.verify(MACVerifier(Base64.getDecoder().decode(KEY))))
+            assertFalse(jwt.verify(MACVerifier(Base64.getDecoder().decode(ORDER_KEY))))
+            assertEquals("gateway", jwt.jwtClaimsSet.issuer)
+            assertEquals(listOf("payment"), jwt.jwtClaimsSet.audience)
+            assertEquals("usr_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", jwt.jwtClaimsSet.subject)
+        }
+    }
+
+    @Test
+    @DisplayName("payment의 결제 응답은 상태 코드(201)와 본문을 그대로 돌려준다")
+    fun passesPaymentCreated() {
+        upstream.activeTokens["valid-token"] = "usr_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        upstream.reply("/payments", FakeUpstream.Reply(201, "application/json", """{"id":"pay_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","status":"PAID"}"""))
+
+        val response = send("POST", "/payments", body = "{}", headers = mapOf("Authorization" to "Bearer valid-token"))
+
+        assertEquals(201, response.statusCode(), response.body())
+        assertEquals("""{"id":"pay_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","status":"PAID"}""", response.body())
+    }
+
+    @Test
+    @DisplayName("payment의 경로는 토큰이 없으면 401이고 뒤 서비스를 부르지 않는다")
+    fun requiresLoginForPaymentRoutes() {
+        val routes = listOf(
+            "GET" to "/wallet",
+            "POST" to "/wallet/charges",
+            "POST" to "/payments",
+            "GET" to "/payments/pay_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        )
+
+        routes.forEach { (method, path) ->
+            assertProblem(send(method, path, body = "{}"), 401, "GATEWAY-001", "$method $path")
+        }
+        assertTrue(upstream.received.isEmpty(), "뒤 서비스가 받은 요청: ${upstream.received.map { it.method + " " + it.path }}")
+    }
+
+    @Test
+    @DisplayName("payment의 4xx는 다른 뒤 서비스와 같은 정책으로 넘긴다")
+    fun passesPayment4xx() {
+        upstream.activeTokens["valid-token"] = "usr_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        upstream.reply(
+            "/payments",
+            FakeUpstream.Reply(
+                409,
+                "application/problem+json",
+                """{"type":"about:blank","title":"Conflict","status":409,"detail":"잔액이 부족합니다.","code":"PAYMENT-010","traceId":"aaaaaaaaaaaaaaaa"}""",
+            ),
+        )
+
+        val response = send("POST", "/payments", body = "{}", headers = mapOf("Authorization" to "Bearer valid-token"))
+
+        assertProblem(response, 409, "PAYMENT-010")
     }
 
     @Test
@@ -744,6 +832,9 @@ class GatewayTest(
         const val ORDER_KID = "test-order-key"
         const val ORDER_KEY = "dGVzdC1rZXktNC10ZXN0LWtleS00LXRlc3Qta2V5LTQ="
 
+        const val PAYMENT_KID = "test-payment-key"
+        const val PAYMENT_KEY = "dGVzdC1rZXktNS10ZXN0LWtleS01LXRlc3Qta2V5LTU="
+
         val upstream = FakeUpstream()
 
         @JvmStatic
@@ -763,6 +854,9 @@ class GatewayTest(
             registry.add("gateway.order.url") { "http://127.0.0.1:${upstream.port}" }
             registry.add("gateway.order.internal-token.kid") { ORDER_KID }
             registry.add("gateway.order.internal-token.key") { ORDER_KEY }
+            registry.add("gateway.payment.url") { "http://127.0.0.1:${upstream.port}" }
+            registry.add("gateway.payment.internal-token.kid") { PAYMENT_KID }
+            registry.add("gateway.payment.internal-token.key") { PAYMENT_KEY }
             // 시간 초과 테스트가 오래 걸리지 않게 상한을 줄인다.
             registry.add("spring.http.clients.read-timeout") { "1s" }
         }

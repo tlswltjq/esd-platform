@@ -16,7 +16,7 @@
 | `catalog/` | 출시된 상품의 정본 | 8094 | 6단계: `studio`의 출시 요청을 받아 상품으로 저장한다. 외부에 노출하지 않는다 |
 | `store/` | 출시된 상품의 조회 | 8095 | 7단계: `catalog`를 polling해 상품 사본을 동기화하고, 상품 목록·검색, 상세, 장르를 인증 없이 조회한다 |
 | `order/` | 구매자의 주문 | 8096 | 8단계: `catalog`에서 상품을 읽어 주문을 만들고, 구매자가 자기 주문을 조회한다 |
-| `payment/` | 재화(캐시)와 주문 결제 | 8097 | 9단계 진행 중: 구매자가 재화를 충전하고, 잔액을 조회하고, 주문을 재화로 결제한다. `gateway` 라우팅은 아직 없다 |
+| `payment/` | 재화(캐시)와 주문 결제 | 8097 | 9단계: 구매자가 재화를 충전하고, 잔액을 조회하고, 주문을 재화로 결제한다 |
 
 밖에는 `gateway`의 포트만 연다. 뒤 서비스의 포트는 열지 않는다.
 
@@ -36,7 +36,7 @@ JDK 21이 없으면 Gradle이 내려받는다. `auth`, `studio`, `review`, `cata
 
 ### 함께 띄우기
 
-`auth`, `studio`, `review`, `catalog`, `store`, `order`가 기동하려면 PostgreSQL이 있어야 한다. 서비스마다 데이터베이스를 따로 둔다. 테이블은 기동할 때 Flyway가 만든다. 설정은 환경 변수로 준다.
+`auth`, `studio`, `review`, `catalog`, `store`, `order`, `payment`가 기동하려면 PostgreSQL이 있어야 한다. 서비스마다 데이터베이스를 따로 둔다. 테이블은 기동할 때 Flyway가 만든다. 설정은 환경 변수로 준다.
 
 | 서비스 | 환경 변수 | 뜻 | 예 |
 |---|---|---|---|
@@ -81,6 +81,8 @@ JDK 21이 없으면 Gradle이 내려받는다. `auth`, `studio`, `review`, `cata
 | `gateway` | `STORE_URL` | `store`의 주소. 없으면 뜨지 않는다. 익명 조회라 서명 키는 없다 | `http://localhost:8095` |
 | `gateway` | `ORDER_URL` | `order`의 주소. 없으면 뜨지 않는다 | `http://localhost:8096` |
 | `gateway` | `ORDER_INTERNAL_TOKEN_KID`, `ORDER_INTERNAL_TOKEN_KEY` | `order`에게 보낼 내부 토큰에 서명하는 키. `order`의 `INTERNAL_TOKEN_KEYS`에 발급자 없이 적힌 짝과 같아야 한다 | `k7`, `<base64>` |
+| `gateway` | `PAYMENT_URL` | `payment`의 주소. 없으면 뜨지 않는다 | `http://localhost:8097` |
+| `gateway` | `PAYMENT_INTERNAL_TOKEN_KID`, `PAYMENT_INTERNAL_TOKEN_KEY` | `payment`에게 보낼 내부 토큰에 서명하는 키. `payment`의 `INTERNAL_TOKEN_KEYS`에 발급자 없이 적힌 짝과 같아야 한다 | `k9`, `<base64>` |
 
 비밀 값은 32바이트 이상의 무작위 값을 base64로 적은 것이다. `gateway`의 키 식별자와 비밀 값이 받는 서비스의 `INTERNAL_TOKEN_KEYS`에 같은 짝으로 들어 있어야 한다. 키는 서비스마다 다르게 둔다.
 
@@ -94,6 +96,8 @@ STUDIO_CATALOG_KEY=$(openssl rand -base64 32)  # studio가 catalog를 부를 때
 STORE_CATALOG_KEY=$(openssl rand -base64 32)   # store가 catalog를 조회할 때 쓰는 키
 ORDER_CATALOG_KEY=$(openssl rand -base64 32)   # order가 catalog에서 상품을 읽을 때 쓰는 키
 ORDER_KEY=$(openssl rand -base64 32)           # gateway가 order에 넘길 때 쓰는 키
+PAYMENT_ORDER_KEY=$(openssl rand -base64 32)   # payment가 order의 결제용 내부 API를 호출할 때 쓰는 키
+PAYMENT_KEY=$(openssl rand -base64 32)         # gateway가 payment에 넘길 때 쓰는 키
 
 # 터미널 1
 cd auth && INTERNAL_TOKEN_KEYS="k1:$AUTH_KEY" ./gradlew bootRun      # auth의 DB 환경 변수도 함께 준다
@@ -110,14 +114,18 @@ cd catalog && INTERNAL_TOKEN_KEYS="studio:k4:$STUDIO_CATALOG_KEY,store:k5:$STORE
 cd store && CATALOG_URL=http://localhost:8094 CATALOG_INTERNAL_TOKEN_KID=k5 CATALOG_INTERNAL_TOKEN_KEY="$STORE_CATALOG_KEY" \
   ./gradlew bootRun  # store의 DB 환경 변수도 함께 준다
 # 터미널 6
-cd order && INTERNAL_TOKEN_KEYS="k7:$ORDER_KEY" CATALOG_URL=http://localhost:8094 CATALOG_INTERNAL_TOKEN_KID=k6 \
+cd order && INTERNAL_TOKEN_KEYS="k7:$ORDER_KEY,payment:k8:$PAYMENT_ORDER_KEY" CATALOG_URL=http://localhost:8094 CATALOG_INTERNAL_TOKEN_KID=k6 \
   CATALOG_INTERNAL_TOKEN_KEY="$ORDER_CATALOG_KEY" ./gradlew bootRun  # order의 DB 환경 변수도 함께 준다
 # 터미널 7
+cd payment && INTERNAL_TOKEN_KEYS="k9:$PAYMENT_KEY" ORDER_URL=http://localhost:8096 ORDER_INTERNAL_TOKEN_KID=k8 \
+  ORDER_INTERNAL_TOKEN_KEY="$PAYMENT_ORDER_KEY" ./gradlew bootRun  # payment의 DB 환경 변수도 함께 준다
+# 터미널 8
 cd gateway && AUTH_URL=http://localhost:8091 AUTH_INTERNAL_TOKEN_KID=k1 AUTH_INTERNAL_TOKEN_KEY="$AUTH_KEY" \
   STUDIO_URL=http://localhost:8092 STUDIO_INTERNAL_TOKEN_KID=k1 STUDIO_INTERNAL_TOKEN_KEY="$STUDIO_KEY" \
   REVIEW_URL=http://localhost:8093 REVIEW_INTERNAL_TOKEN_KID=k3 REVIEW_INTERNAL_TOKEN_KEY="$REVIEW_KEY" \
   STORE_URL=http://localhost:8095 \
-  ORDER_URL=http://localhost:8096 ORDER_INTERNAL_TOKEN_KID=k7 ORDER_INTERNAL_TOKEN_KEY="$ORDER_KEY" ./gradlew bootRun
+  ORDER_URL=http://localhost:8096 ORDER_INTERNAL_TOKEN_KID=k7 ORDER_INTERNAL_TOKEN_KEY="$ORDER_KEY" \
+  PAYMENT_URL=http://localhost:8097 PAYMENT_INTERNAL_TOKEN_KID=k9 PAYMENT_INTERNAL_TOKEN_KEY="$PAYMENT_KEY" ./gradlew bootRun
 
 # 요청은 게이트웨이(8080)로 보낸다
 curl localhost:8080/actuator/health
@@ -140,6 +148,13 @@ curl -i localhost:8080/genres
 curl -i localhost:8080/orders -H 'Authorization: Bearer <accessToken>' -H 'Content-Type: application/json' \
   -d '{"requestId":"0b0e7c0e-6f0a-4a57-9d55-0f3f3a3c1a11","productCode":"my-game","contentVersion":1,"amount":12000}'
 curl -i localhost:8080/orders -H 'Authorization: Bearer <accessToken>'
+
+# payment도 MEMBER 계정의 토큰으로 호출한다. 충전한 뒤 주문 생성에서 받은 id로 결제한다
+curl -i localhost:8080/wallet/charges -H 'Authorization: Bearer <accessToken>' -H 'Content-Type: application/json' \
+  -d '{"requestId":"5c1d2e3f-0a1b-4c2d-8e3f-4a5b6c7d8e9f","amount":20000}'
+curl -i localhost:8080/wallet -H 'Authorization: Bearer <accessToken>'
+curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Content-Type: application/json' \
+  -d '{"orderId":"<주문 생성에서 받은 id>"}'
 ```
 
 ## gateway
@@ -409,7 +424,7 @@ curl -i localhost:8080/orders -H 'Authorization: Bearer <accessToken>'
 
 ## payment
 
-구매자의 재화(캐시)를 맡는다. 1 캐시는 1원이다. 주문 결제는 재화 차감으로 한다([#385][issue-385]). `gateway` 라우팅([#394][issue-394])은 아직 없다.
+구매자의 재화(캐시)를 맡는다. 1 캐시는 1원이다. 주문 결제는 재화 차감으로 한다([#385][issue-385]). 밖에서는 `gateway`를 거쳐 호출한다([#394][issue-394]).
 
 | 요청 | 호출 가능 | 성공 | 실패 |
 |---|---|---|---|
