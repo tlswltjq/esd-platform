@@ -34,9 +34,10 @@ data class RequestedRelease(
     val created: Boolean,
 )
 
-// 승인된 심사 요청. 출시할 때 이 요청의 스냅샷을 그대로 catalog에 넘긴다.
+// 승인된 심사 요청과 그 스냅샷(JSON). 출시할 때 스냅샷을 그대로 catalog에 넘긴다.
 class ApprovedReview(
     val reviewRequestId: ReviewRequestId,
+    val snapshotJson: String,
 )
 
 // 그런 출시 요청이 없다. id의 모양이 틀렸거나 다른 프로젝트의 것인 경우도 같다.

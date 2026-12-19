@@ -192,7 +192,7 @@ class ReviewRequestApiTest(
     }
 
     @Test
-    @DisplayName("review가 4xx로 거절하면 201과 FAILED다. 그 요청은 다시 보내지 않고, 다시 요청하면 새 심사 요청이 생긴다")
+    @DisplayName("review가 4xx로 거절하면 응답은 201과 REQUESTED고 심사 요청은 FAILED가 된다. 그 요청은 다시 보내지 않고, 다시 요청하면 새 심사 요청이 생긴다")
     fun rejectedRequestIsNotRetried() {
         listOf(400, 401, 403, 409).forEachIndexed { index, status ->
             val projectId = studio.createProject("review-outbox-4-$index")
@@ -203,7 +203,8 @@ class ReviewRequestApiTest(
 
             assertEquals(201, response.statusCode(), "review $status: ${response.body()}")
             val id = field(response, "id")
-            assertEquals("FAILED", field(response, "status"))
+            // 응답은 전달 결과를 싣지 않는다.
+            assertEquals("REQUESTED", field(response, "status"))
             assertEquals("FAILED", reviewRequestRepository.findById(id).orElseThrow().status)
             val failed = outboxStore.findByKey(projectId).single()
             assertNotNull(failed.failedAt)

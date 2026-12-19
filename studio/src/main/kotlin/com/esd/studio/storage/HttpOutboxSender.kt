@@ -5,7 +5,6 @@ import com.esd.outbox.OutboxRejectedException
 import com.esd.outbox.OutboxSender
 import com.esd.outbox.OutboxUnavailableException
 import com.esd.studio.domain.OutboxType
-import com.esd.studio.domain.releaseRequestIdOf
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties
 import java.time.Instant
 import java.time.temporal.ChronoUnit
@@ -18,7 +17,7 @@ import org.springframework.web.client.RestClientException
 import org.springframework.web.client.RestClientResponseException
 
 // Data Access 레이어. outbox library의 port OutboxSender의 HTTP 구현이다. outbox의 한 건을 받는 서비스의 내부 API로 보낸다.
-// 종류마다 받는 서비스와 경로가 정해져 있다.
+// 종류마다 받는 서비스와 경로가 정해져 있다. 본문은 outbox에 저장된 payload를 그대로 보낸다. DB는 읽지 않는다.
 // RestClient.Builder는 Spring Boot가 만든 것을 쓴다. 타임아웃 설정(application.yml)과 traceId 전파가 거기에 들어 있다.
 // Kafka로 바꿀 때는 이 class 대신 다른 구현을 둔다(#401).
 @Component
@@ -27,8 +26,6 @@ class HttpOutboxSender(
     restClientBuilder: RestClient.Builder,
     review: ReviewServiceProperties,
     catalog: CatalogServiceProperties,
-    private val releaseRequestRepository: ReleaseRequestRepository,
-    private val reviewRequestRepository: ReviewRequestRepository,
 ) : OutboxSender {
     private val log = LoggerFactory.getLogger(javaClass)
     private val reviewClient: RestClient = restClientBuilder.clone().baseUrl(review.url).build()
@@ -70,19 +67,14 @@ class HttpOutboxSender(
         return null
     }
 
-    // catalog의 POST /internal/releases. payload에는 출시 요청 id만 있다. 스냅샷은 그 출시 요청이 가리키는 승인된 심사 요청에서 읽는다.
-    // 스냅샷은 저장한 뒤 바뀌지 않으므로 언제 읽어도 같다. 심사한 내용과 글자 하나 다르지 않게 보낸다.
+    // catalog의 POST /internal/releases. 본문은 outbox에 저장된 payload 그대로다.
     // catalog가 정한 releasedAt을 돌려준다. 2xx인데 releasedAt이 없으면 전달하지 못한 것으로 본다(다시 시도한다).
     private fun sendReleaseRequest(message: OutboxMessage): String {
-        val releaseRequestId = releaseRequestIdOf(message.payload).value
-        val releaseRequest = releaseRequestRepository.findById(releaseRequestId).orElseThrow { IllegalStateException("출시 요청이 없다") }
-        val snapshot = reviewRequestRepository.findById(releaseRequest.reviewRequestId)
-            .orElseThrow { IllegalStateException("심사 요청이 없다") }.snapshot
         val answer = catalogClient.post()
             .uri("/internal/releases")
             .header(ServiceTokenSigner.HEADER, catalogTokenSigner.sign())
             .contentType(MediaType.APPLICATION_JSON)
-            .body("""{"releaseRequestId":"$releaseRequestId","snapshot":$snapshot}""")
+            .body(message.payload)
             .retrieve()
             .body(ReleaseAnswer::class.java)
         val releasedAt = answer?.releasedAt ?: run {

@@ -18,13 +18,13 @@ class ReviewRequestReader(
     fun findLatest(projectId: ProjectId): ReviewRequest? =
         reviewRequestRepository.findFirstByProjectIdOrderByCreatedAtDesc(projectId.value)?.toReviewRequest()
 
-    // 그 버전이 승인된 심사 요청. 없으면 null이다.
+    // 그 버전이 승인된 심사 요청과 스냅샷. 없으면 null이다.
     fun findApproved(projectId: ProjectId, contentVersion: Long): ApprovedReview? =
         reviewRequestRepository.findFirstByProjectIdAndContentVersionAndStatusOrderByCreatedAtDesc(
             projectId.value,
             contentVersion,
             ReviewStatus.APPROVED.name,
-        )?.let { ApprovedReview(ReviewRequestId(it.reviewRequestId)) }
+        )?.let { ApprovedReview(ReviewRequestId(it.reviewRequestId), it.snapshot) }
 
     // 결과를 적은 직후에 그 요청을 읽는다. 없으면 흐름이 잘못된 것이라 예외다.
     fun get(reviewRequestId: ReviewRequestId): ReviewRequest =

@@ -36,9 +36,11 @@ class RequestRelease(
     // 1. 트랜잭션 하나에서 프로젝트를 잠그고 "기존 출시 요청 확인, 새 요청을 REQUESTED로 저장, outbox에 넣기"를 한다.
     //    동시 요청에도 버전마다 하나만 생긴다. 이 트랜잭션 안에서는 catalog를 호출하지 않는다.
     // 2. 아직 REQUESTED면 커밋한 뒤 그 프로젝트의 outbox에 남은 것을 바로 전달해 본다.
-    //    전달되면 같은 트랜잭션에서 출시 요청이 COMPLETED가 되고 releasedAt이 적힌다(ReleaseRequestUpdater).
+    //    전달되면 같은 트랜잭션에서 출시 요청이 COMPLETED가 되고 releasedAt이 적힌다(OutboxResultListener).
     //    catalog가 4xx로 거절하면 FAILED가 된다. 전달하지 못하면 REQUESTED로 남고 relay가 다시 전달한다.
-    // 3. 출시 요청을 다시 읽어 지금 상태로 답한다.
+    //
+    // 응답은 전달 결과를 싣지 않는다. 1번에서 저장하거나 읽은 그대로 답하므로 새 요청은 항상 REQUESTED다.
+    // 창작자는 출시 요청 조회(GetReleaseRequest)로 결과를 확인한다.
     //
     // 멱등하다. 이 버전에 REQUESTED나 COMPLETED인 출시 요청이 있으면 새로 만들지 않고 그것을 돌려준다.
     // FAILED만 있으면 새 출시 요청(새 id)을 만든다. catalog가 거절한 버전을 같은 버전으로 다시 출시할 수 있다.
@@ -50,7 +52,7 @@ class RequestRelease(
             return requested
         }
         deliverNow(releaseRequest.projectId.value)
-        return RequestedRelease(releaseRequestReader.get(releaseRequest.id), requested.created)
+        return requested
     }
 
     private fun request(creatorId: AccountId, rawProjectId: String, contentVersion: Long): RequestedRelease {
@@ -77,7 +79,7 @@ class RequestRelease(
             releasedAt = null,
         )
         releaseRequestAppender.append(releaseRequest)
-        outboxAppender.appendReleaseRequest(releaseRequest, releaseRequest.createdAt)
+        outboxAppender.appendReleaseRequest(releaseRequest, approved.snapshotJson, releaseRequest.createdAt)
         return RequestedRelease(releaseRequest, created = true)
     }
 

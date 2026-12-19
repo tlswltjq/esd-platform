@@ -49,7 +49,7 @@ class ReleaseRequestApiTest(
     }
 
     @Test
-    @DisplayName("승인된 버전을 출시하면 201이고 COMPLETED로 저장된다. releasedAt은 catalog의 응답 값이다")
+    @DisplayName("승인된 버전을 출시하면 201과 REQUESTED다. catalog에 전달되면 COMPLETED가 되고 releasedAt은 catalog의 응답 값이다")
     fun releasesApprovedVersion() {
         val (projectId, reviewRequestId) = approvedProject("release-1")
 
@@ -58,10 +58,15 @@ class ReleaseRequestApiTest(
         assertEquals(201, response.statusCode(), response.body())
         val id = field(response, "id")
         assertTrue(Regex("^rel_[0-9a-f]{32}$").matches(id), id)
-        assertEquals("COMPLETED", field(response, "status"))
+        // 응답은 전달 결과를 싣지 않는다. 새 요청은 항상 REQUESTED다.
+        assertEquals("REQUESTED", field(response, "status"))
         assertEquals(reviewRequestId, field(response, "reviewRequestId"))
-        assertEquals(FakeCatalog.RELEASED_AT, field(response, "releasedAt"))
+        assertTrue(response.body().contains("\"releasedAt\":null"), response.body())
         assertTrue(response.body().contains("\"contentVersion\":3"), response.body())
+        // 결과는 출시 요청 조회로 확인한다.
+        val completed = studio.get("/projects/$projectId/release-requests/$id")
+        assertEquals("COMPLETED", field(completed, "status"))
+        assertEquals(FakeCatalog.RELEASED_AT, field(completed, "releasedAt"))
         val saved = releaseRequestRepository.findById(id).orElseThrow()
         assertEquals(projectId, saved.projectId)
         assertEquals(reviewRequestId, saved.reviewRequestId)
@@ -116,7 +121,8 @@ class ReleaseRequestApiTest(
         val second = release(projectId, 3)
 
         assertEquals(200, second.statusCode(), second.body())
-        assertEquals(first.body(), second.body())
+        assertEquals(field(first, "id"), field(second, "id"))
+        assertEquals("COMPLETED", field(second, "status"))
         assertEquals(1, FakeCatalog.receivedFor(projectId).size)
 
         val (concurrent, _) = approvedProject("release-5")
@@ -177,15 +183,17 @@ class ReleaseRequestApiTest(
     }
 
     @Test
-    @DisplayName("출시를 요청하면 outbox에 한 행이 남고 바로 전달된다. payload에는 출시 요청 id만 있고 key는 프로젝트 id다")
+    @DisplayName("출시를 요청하면 outbox에 한 행이 남고 바로 전달된다. payload는 catalog에 보내는 본문 그대로고 key는 프로젝트 id다")
     fun publishesThroughOutbox() {
-        val (projectId, _) = approvedProject("release-outbox-1")
+        val (projectId, reviewRequestId) = approvedProject("release-outbox-1")
 
         val id = field(release(projectId, 3), "id")
 
         // 심사 요청의 행이 같은 key에 먼저 있다.
         val row = outboxStore.findByKey(projectId).single { it.type == "RELEASE_REQUEST" }
-        assertEquals("""{"releaseRequestId":"$id"}""", row.payload)
+        val snapshot = reviewRequestRepository.findById(reviewRequestId).orElseThrow().snapshot
+        assertEquals("""{"releaseRequestId":"$id","snapshot":$snapshot}""", row.payload)
+        assertEquals(row.payload, FakeCatalog.receivedFor(id).single().body)
         assertEquals(1, row.attempts)
         assertNotNull(row.publishedAt)
     }
@@ -225,7 +233,7 @@ class ReleaseRequestApiTest(
     }
 
     @Test
-    @DisplayName("전달에 실패한 출시를 다시 요청하면 relay를 기다리지 않고 바로 전달하고 200과 COMPLETED다")
+    @DisplayName("전달에 실패한 출시를 다시 요청하면 relay를 기다리지 않고 바로 전달한다. 응답은 200이고 조회하면 COMPLETED다")
     fun requestingAgainDeliversNow() {
         val (projectId, _) = approvedProject("release-outbox-3")
         FakeCatalog.status = 500
@@ -236,13 +244,14 @@ class ReleaseRequestApiTest(
         val again = release(projectId, 3)
 
         assertEquals(200, again.statusCode(), again.body())
-        assertEquals(field(first, "id"), field(again, "id"))
-        assertEquals("COMPLETED", field(again, "status"))
+        val id = field(first, "id")
+        assertEquals(id, field(again, "id"))
+        assertEquals("COMPLETED", field(studio.get("/projects/$projectId/release-requests/$id"), "status"))
         assertEquals(1, releaseRequestRepository.findAll().count { it.projectId == projectId })
     }
 
     @Test
-    @DisplayName("catalog가 4xx로 거절하면 201과 FAILED다. 그 요청은 다시 전달하지 않고, 같은 버전을 다시 요청하면 새 출시 요청이 생긴다")
+    @DisplayName("catalog가 4xx로 거절하면 응답은 201과 REQUESTED고 출시 요청은 FAILED가 된다. 그 요청은 다시 전달하지 않고, 같은 버전을 다시 요청하면 새 출시 요청이 생긴다")
     fun rejectedReleaseFails() {
         listOf(400, 401, 403, 409).forEachIndexed { index, status ->
             val (projectId, _) = approvedProject("release-outbox-4-$index")
@@ -252,7 +261,7 @@ class ReleaseRequestApiTest(
 
             assertEquals(201, response.statusCode(), "catalog $status: ${response.body()}")
             val id = field(response, "id")
-            assertEquals("FAILED", field(response, "status"))
+            assertEquals("REQUESTED", field(response, "status"))
             val saved = releaseRequestRepository.findById(id).orElseThrow()
             assertEquals("FAILED", saved.status)
             assertNull(saved.releasedAt)
@@ -271,7 +280,8 @@ class ReleaseRequestApiTest(
             assertEquals(201, again.statusCode(), again.body())
             val newId = field(again, "id")
             assertFalse(id == newId)
-            assertEquals("COMPLETED", field(again, "status"))
+            assertEquals("REQUESTED", field(again, "status"))
+            assertEquals("COMPLETED", field(studio.get("/projects/$projectId/release-requests/$newId"), "status"))
             assertEquals(1, FakeCatalog.receivedFor(newId).size)
             assertEquals(listOf("COMPLETED", "FAILED"), releaseRequestRepository.findAll().filter { it.projectId == projectId }.map { it.status }.sorted())
             // 그 뒤로는 COMPLETED인 요청을 돌려준다.

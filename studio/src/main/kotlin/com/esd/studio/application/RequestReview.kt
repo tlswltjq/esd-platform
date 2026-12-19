@@ -37,15 +37,17 @@ class RequestReview(
     //    이 트랜잭션 안에서는 review를 호출하지 않는다. 프로젝트 행의 잠금을 쥔 채 review의 답을 기다리지 않는다.
     // 2. 커밋한 뒤 그 프로젝트의 outbox에 남은 것을 바로 전달해 본다. 실패해도 요청은 저장됐고 응답은 성공이다.
     //    남은 것은 relay가 전달한다(outbox library의 OutboxRelay).
-    //    review가 4xx로 거절하면 같은 트랜잭션에서 심사 요청이 FAILED가 된다(ReviewRequestUpdater).
-    // 3. 심사 요청을 다시 읽어 지금 상태로 답한다.
+    //    review가 4xx로 거절하면 같은 트랜잭션에서 심사 요청이 FAILED가 된다(OutboxResultListener).
+    //
+    // 응답은 전달 결과를 싣지 않는다. 1번에서 저장하거나 읽은 그대로 답하므로 항상 REQUESTED다.
+    // 창작자는 프로젝트 조회로 심사 요청의 상태를 확인한다.
     //
     // 같은 내용으로 이미 요청했으면 새로 만들지 않고 그 요청을 돌려준다. outbox에 더 넣지 않는다.
     // 이때도 2번은 한다. 앞의 전달이 실패해 남아 있으면 다시 요청하는 것으로 바로 전달된다.
     fun execute(creatorId: AccountId, rawProjectId: String, contentVersion: Long): RequestedReview {
         val requested = transactionTemplate.execute { request(creatorId, rawProjectId, contentVersion) }
         deliverNow(requested.reviewRequest.projectId.value)
-        return RequestedReview(reviewRequestReader.get(requested.reviewRequest.id), requested.created)
+        return requested
     }
 
     private fun request(creatorId: AccountId, rawProjectId: String, contentVersion: Long): RequestedReview {

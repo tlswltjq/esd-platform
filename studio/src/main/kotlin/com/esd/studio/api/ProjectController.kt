@@ -95,7 +95,7 @@ class ProjectController(
     }
 
     // 새로 만들었으면 201, 이 버전의 출시 요청이 이미 있어 그것을 돌려줬으면 200이다.
-    // status는 catalog에 바로 전달됐으면 COMPLETED, 아직이면 REQUESTED다.
+    // 새 요청의 status는 항상 REQUESTED다. 전달 결과는 아래의 출시 요청 조회로 확인한다.
     @PostMapping("/projects/{projectId}/release-requests")
     fun requestRelease(
         @AuthenticationPrincipal creator: AccountCaller,

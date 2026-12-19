@@ -242,8 +242,8 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 | `PUT /projects/{id}/store-page` 스토어 페이지를 통째로 바꾼다. 내가 본 `contentVersion`을 함께 보낸다 | `200`과 프로젝트 | 입력이 규칙에 맞지 않으면 `400`, 버전이 다르면 `409` |
 | `POST /projects/{id}/builds` 빌드 기록 더하기. 버전, 파일 이름, 크기, 체크섬을 받는다 | `201`과 프로젝트 | 입력이 규칙에 맞지 않으면 `400`, 이미 있는 빌드 버전이면 `409` |
 | `POST /projects/{id}/review-requests` 심사 요청. 내가 본 `contentVersion`을 보낸다 | 새로 만들면 `201`, 같은 내용의 요청이 이미 있으면 그것과 `200` | 버전이 다르거나, 준비가 덜 됐거나, 이전 내용의 심사가 진행 중이면 `409` |
-| `POST /projects/{id}/release-requests` 출시 요청. 내가 본 `contentVersion`을 보낸다 | 새로 만들면 `201`, 그 버전에 `FAILED`가 아닌 출시 요청이 이미 있으면 그 요청과 `200`. 둘 다 출시 요청(`id`, `status`, `contentVersion`, `reviewRequestId`, `createdAt`, `releasedAt`)을 답한다. `status`는 `catalog`에 바로 전달됐으면 `COMPLETED`, 아직이면 `REQUESTED`, `catalog`가 거절했으면 `FAILED`다 | 버전이 다르거나(`STUDIO-013`) 그 버전이 승인되지 않았으면(`STUDIO-023`) `409` |
-| `GET /projects/{id}/release-requests/{releaseRequestId}` 출시 요청 하나. 출시의 상태를 확인한다 | `200`과 출시 요청 | 없는 출시 요청(id 모양이 틀렸거나 다른 프로젝트의 것 포함)이면 `404`(`STUDIO-025`) |
+| `POST /projects/{id}/release-requests` 출시 요청. 내가 본 `contentVersion`을 보낸다 | 새로 만들면 `201`, 그 버전에 `FAILED`가 아닌 출시 요청이 이미 있으면 그 요청과 `200`. 둘 다 출시 요청(`id`, `status`, `contentVersion`, `reviewRequestId`, `createdAt`, `releasedAt`)을 답한다. 새 요청의 `status`는 항상 `REQUESTED`다. 전달 결과(`COMPLETED`, `FAILED`)는 아래의 출시 요청 조회로 확인한다 | 버전이 다르거나(`STUDIO-013`) 그 버전이 승인되지 않았으면(`STUDIO-023`) `409` |
+| `GET /projects/{id}/release-requests/{releaseRequestId}` 출시 요청 하나. 출시의 상태(`REQUESTED`, `COMPLETED`, `FAILED`)를 확인한다 | `200`과 출시 요청 | 없는 출시 요청(id 모양이 틀렸거나 다른 프로젝트의 것 포함)이면 `404`(`STUDIO-025`) |
 
 모든 요청에 공통으로, 내부 토큰이 없거나 확인에 실패하면 `401`, `CREATOR` 계정이 아니면 `403`, 없는 프로젝트면 `404`, 남의 프로젝트면 `403`이다. 오류 코드의 목록은 `studio`의 `api/ErrorCode.kt`에 있다.
 
@@ -261,7 +261,7 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
   - outbox의 key는 프로젝트 id다. 같은 프로젝트의 행은 넣은 순서대로 전달한다. payload는 요청 id, 요청 시각, 저장한 것과 같은 스냅샷이다.
   - 같은 내용으로 다시 요청하면 `200`이고 outbox에 더 넣지 않는다. 앞의 전달이 실패해 남아 있으면 이때 바로 다시 전달한다.
   - 연결 실패, timeout, `5xx`는 1초부터 두 배씩(최대 5분) 간격을 늘려 다시 시도한다.
-  - `4xx`는 다시 시도하지 않고 `failed_at`, `failed_status`를 남긴다. 이때 심사 요청을 `FAILED`로 바꾼다([#420][issue-420]). outbox 행에 실패를 적는 것과 같은 transaction이다(`ReviewRequestUpdater`가 library의 `OutboxListener`를 구현한다). `FAILED`는 진행 중이 아니라서 창작자는 같은 내용으로 다시 요청할 수 있고, 그때 새 심사 요청(새 id)이 생긴다. `FAILED`에는 심사 결과가 없다.
+  - `4xx`는 다시 시도하지 않고 `failed_at`, `failed_status`를 남긴다. 이때 심사 요청을 `FAILED`로 바꾼다([#420][issue-420]). outbox 행에 실패를 적는 것과 같은 transaction이다(`OutboxResultListener`). 심사 요청의 응답은 이 결과를 싣지 않고 `REQUESTED`로 답하며, 창작자는 프로젝트 조회로 상태를 본다. `FAILED`는 진행 중이 아니라서 창작자는 같은 내용으로 다시 요청할 수 있고, 그때 새 심사 요청(새 id)이 생긴다. `FAILED`에는 심사 결과가 없다.
   - 전달이 끝나기 전에는 `studio`에는 요청이 있고 `review`의 대기 목록에는 없다.
   - outbox와 relay는 `libs/outbox`를 쓴다([공유 library](#공유-library)). `studio`에는 `OutboxAppender`(`domain`)와 `HttpOutboxSender`(`storage`)만 있다.
 - 출시 요청([#323][issue-323]): 지금 `contentVersion`이 `APPROVED`인 심사 요청이 있어야 한다. 그 심사 요청의 스냅샷을 그대로 `catalog`의 `POST /internal/releases`에 넘긴다. 승인 뒤 내용을 고쳤으면 버전이 올라 다시 심사받아야 한다.
@@ -269,8 +269,9 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
   - 상태는 `REQUESTED`, `COMPLETED`, `FAILED`다. `REQUESTED`에서 한 번만 바뀐다.
   - `catalog`가 `2xx`와 `releasedAt`으로 응답하면 `COMPLETED`로 바꾸고 `releasedAt`을 적는다. `releasedAt`은 `catalog`가 정한 값이다. `2xx`인데 `releasedAt`을 읽지 못하면 전달하지 못한 것으로 보고 다시 시도한다.
   - `catalog`가 `4xx`로 거절하면 `FAILED`로 바꾸고 다시 전달하지 않는다. 연결 실패, timeout, `5xx`는 `REQUESTED`로 둔 채 간격을 늘려 다시 시도한다.
-  - 상태 변경은 outbox 행에 결과를 적는 것과 같은 transaction에서 한다(`ReleaseRequestUpdater`가 library의 `OutboxListener`를 구현한다).
-  - outbox의 key는 프로젝트 id고 payload에는 출시 요청 id만 있다. 스냅샷은 보낼 때 그 출시 요청이 가리키는 승인된 심사 요청에서 읽는다. `catalog`의 내부 API는 바꾸지 않았다.
+  - 상태 변경은 outbox 행에 결과를 적는 것과 같은 transaction에서 한다(`OutboxResultListener`가 library의 `OutboxListener`를 구현하고, `ReleaseRequestUpdater`와 `ReviewRequestUpdater`를 호출한다).
+  - 응답은 전달 결과를 싣지 않는다. 출시 요청과 심사 요청 모두 transaction에서 저장한 상태로 답하므로 새 요청은 항상 `REQUESTED`다.
+  - outbox의 key는 프로젝트 id고 payload는 `catalog`에 보내는 본문 그대로다(출시 요청 id와 승인된 심사 요청의 스냅샷). `HttpOutboxSender`는 payload를 보내기만 하고 DB를 읽지 않는다. `catalog`의 내부 API는 바꾸지 않았다.
   - 프로젝트 행의 잠금을 쥔 채 `catalog`를 호출하지 않는다. 재전달은 같은 출시 요청 id로 가므로 `catalog`에 이력이 중복되지 않는다.
 - 멱등 키는 (프로젝트, `contentVersion`)이다. 그 버전에 `REQUESTED`나 `COMPLETED`인 출시 요청이 있으면 새로 만들지 않고 저장된 요청을 답한다. `REQUESTED`면 이때 바로 다시 전달해 본다. `FAILED`는 이 확인에서 빼므로, `catalog`가 거절한 버전은 같은 버전으로 다시 요청하면 새 출시 요청(새 id)이 생긴다(`201`). 거절된 요청은 `FAILED`로 남는다. 버전마다 `FAILED`가 아닌 요청은 하나다(partial unique index).
 - `gateway`가 출시 요청과 출시 요청 조회를 `studio`로 라우팅한다([#357][issue-357], [#410][issue-410]). `catalog`로 가는 라우팅은 없다.
@@ -548,7 +549,7 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 서비스가 준비할 것:
 
 - table `outbox`를 만드는 migration(컬럼은 `payment`의 `V3__create_outbox.sql`과 같다). migration은 서비스마다 버전 번호가 달라 library에 두지 않는다.
-- `OutboxSender`를 구현한 bean 하나(`storage/HttpOutboxSender`). 필요하면 `OutboxListener`를 구현한 bean(`studio`의 `ReleaseRequestUpdater`).
+- `OutboxSender`를 구현한 bean 하나(`storage/HttpOutboxSender`). 필요하면 `OutboxListener`를 구현한 bean(`studio`의 `OutboxResultListener`).
 - 설정 `esd.outbox.enabled`, `esd.outbox.interval`. 환경 변수 이름은 서비스의 `application.yml`이 정한다(`PAYMENT_OUTBOX_*`, `REVIEW_OUTBOX_*`, `STUDIO_OUTBOX_*`).
 
 (근거: [#401][issue-401], [#408][issue-408], [#410][issue-410])
