@@ -2,9 +2,7 @@ package com.esd.auth.application
 
 import com.esd.auth.domain.AccountAppender
 import com.esd.auth.domain.AccountId
-import com.esd.auth.domain.AccountReader
-import com.esd.auth.domain.DuplicateEmailException
-import com.esd.auth.domain.DuplicateLoginIdException
+import com.esd.auth.domain.DuplicateAccountChecker
 import com.esd.auth.domain.NewAccount
 import com.esd.auth.domain.PasswordHasher
 import com.esd.auth.domain.SignupInputValidator
@@ -15,7 +13,7 @@ import org.springframework.transaction.annotation.Transactional
 @Service
 class RegisterAccount(
     private val signupInputValidator: SignupInputValidator,
-    private val accountReader: AccountReader,
+    private val duplicateAccountChecker: DuplicateAccountChecker,
     private val passwordHasher: PasswordHasher,
     private val accountAppender: AccountAppender,
 ) {
@@ -28,12 +26,8 @@ class RegisterAccount(
         signupInputValidator.validatePassword(rawPassword)
 
         // 로그인 아이디는 전체에서, 이메일은 같은 타입 안에서 유일하다.
-        if (accountReader.existsByLoginId(loginId)) {
-            throw DuplicateLoginIdException()
-        }
-        if (accountReader.existsByTypeAndEmail(type, email)) {
-            throw DuplicateEmailException()
-        }
+        duplicateAccountChecker.checkLoginId(loginId)
+        duplicateAccountChecker.checkEmail(type, email)
 
         return accountAppender.append(NewAccount(loginId, type, email, passwordHasher.hash(rawPassword)))
     }

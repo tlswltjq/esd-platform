@@ -15,9 +15,16 @@ class WalletReader(
     fun get(accountId: AccountId): Wallet =
         Wallet(accountId, walletRepository.findById(accountId.value).map { it.balance }.orElse(0L))
 
-    // 그 계정이 그 멱등 키로 요청한 충전. 많아야 하나다.
-    fun findChargeByRequest(accountId: AccountId, requestId: String): WalletEntry? =
-        walletEntryRepository.findByAccountIdAndRequestId(accountId.value, requestId)?.toWalletEntry()
+    // 그 계정이 같은 멱등 키로 이미 한 충전. 많아야 하나고, 없으면 null이다.
+    // 같은 키인데 금액이 다르면 RequestIdReusedException이다.
+    fun findCharged(accountId: AccountId, request: ChargeRequest): WalletEntry? {
+        val existing = walletEntryRepository.findByAccountIdAndRequestId(accountId.value, request.requestId)?.toWalletEntry()
+            ?: return null
+        if (existing.amount != request.amount) {
+            throw RequestIdReusedException()
+        }
+        return existing
+    }
 
     private fun WalletEntryEntity.toWalletEntry(): WalletEntry = WalletEntry(
         id = WalletEntryId(entryId),
