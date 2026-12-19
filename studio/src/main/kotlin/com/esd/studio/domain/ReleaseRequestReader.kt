@@ -17,6 +17,17 @@ class ReleaseRequestReader(
     fun findLatest(projectId: ProjectId): ReleaseRequest? =
         releaseRequestRepository.findFirstByProjectIdOrderByCreatedAtDesc(projectId.value)?.toReleaseRequest()
 
+    // 방금 저장했거나 이미 있다고 확인한 출시 요청을 읽는다. 없으면 흐름이 잘못된 것이라 예외다.
+    fun get(releaseRequestId: ReleaseRequestId): ReleaseRequest =
+        releaseRequestRepository.findById(releaseRequestId.value).orElseThrow { IllegalStateException("출시 요청이 없다") }.toReleaseRequest()
+
+    // 그 프로젝트의 출시 요청 하나. 없으면(id의 모양이 틀렸거나 다른 프로젝트의 것인 경우 포함) ReleaseRequestNotFoundException이다.
+    fun getOf(projectId: ProjectId, rawReleaseRequestId: String): ReleaseRequest {
+        val releaseRequestId = ReleaseRequestId.parse(rawReleaseRequestId) ?: throw ReleaseRequestNotFoundException()
+        return releaseRequestRepository.findByReleaseRequestIdAndProjectId(releaseRequestId.value, projectId.value)?.toReleaseRequest()
+            ?: throw ReleaseRequestNotFoundException()
+    }
+
     private fun ReleaseRequestEntity.toReleaseRequest(): ReleaseRequest = ReleaseRequest(
         id = ReleaseRequestId(releaseRequestId),
         projectId = ProjectId(projectId),

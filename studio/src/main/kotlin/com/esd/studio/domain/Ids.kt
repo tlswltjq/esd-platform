@@ -51,7 +51,12 @@ value class ReviewRequestId(val value: String) {
 @JvmInline
 value class ReleaseRequestId(val value: String) {
     companion object {
+        private val PATTERN = Regex("^rel_[0-9a-f]{32}$")
+
         fun generate(): ReleaseRequestId = ReleaseRequestId("rel_" + randomHex())
+
+        // 모양이 맞지 않으면 null이다.
+        fun parse(raw: String?): ReleaseRequestId? = raw?.takeIf { PATTERN.matches(it) }?.let { ReleaseRequestId(it) }
     }
 }
 

@@ -1,10 +1,12 @@
 package com.esd.studio.api
 
+import com.esd.outbox.OutboxStore
 import com.esd.studio.PostgresTestConfiguration
-import com.esd.studio.api.StudioClient.Companion.assertProblem
 import com.esd.studio.api.StudioClient.Companion.field
 import com.esd.studio.storage.ReleaseRequestRepository
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
@@ -20,12 +22,13 @@ import org.springframework.context.annotation.Import
 class CatalogUnreachableApiTest(
     @param:LocalServerPort private val port: Int,
     @param:Autowired private val releaseRequestRepository: ReleaseRequestRepository,
+    @param:Autowired private val outboxStore: OutboxStore,
 ) {
     private val studio = StudioClient(port)
 
     @Test
-    @DisplayName("catalog에 닿지 못하면 502이고 출시 요청은 저장되지 않는다. 프로젝트는 그대로 쓸 수 있다")
-    fun failsWhenCatalogIsDown() {
+    @DisplayName("catalog에 닿지 못해도 출시 요청은 REQUESTED로 저장되고 201이다. outbox에 남아 다시 시도할 시각을 기다린다")
+    fun requestsWhenCatalogIsDown() {
         val projectId = studio.createProject("catalog-down-1")
         studio.makeReady(projectId)
         val reviewRequestId = field(studio.post("/projects/$projectId/review-requests", """{"contentVersion":3}"""), "id")
@@ -34,9 +37,16 @@ class CatalogUnreachableApiTest(
 
         val response = studio.post("/projects/$projectId/release-requests", """{"contentVersion":3}""")
 
-        assertProblem(response, 502, "STUDIO-024")
-        assertEquals(0, releaseRequestRepository.findAll().count { it.projectId == projectId })
-        // 행 잠금이 풀려 있고 버전도 그대로다.
-        assertEquals(200, studio.put("/projects/$projectId/store-page", StudioClient.storePageBody(contentVersion = 3)).statusCode())
+        assertEquals(201, response.statusCode(), response.body())
+        assertEquals("REQUESTED", field(response, "status"))
+        assertEquals("REQUESTED", releaseRequestRepository.findAll().single { it.projectId == projectId }.status)
+        val row = outboxStore.findByKey(projectId).single { it.type == "RELEASE_REQUEST" }
+        assertEquals(1, row.attempts)
+        assertNull(row.publishedAt)
+        assertNull(row.failedAt)
+        // 행 잠금이 풀려 있다. 프로젝트 조회에 출시 요청이 REQUESTED로 보인다.
+        val project = studio.get("/projects/$projectId")
+        assertEquals(200, project.statusCode(), project.body())
+        assertTrue(project.body().contains("\"releaseRequest\":{\"id\":\"${field(response, "id")}\",\"status\":\"REQUESTED\""), project.body())
     }
 }

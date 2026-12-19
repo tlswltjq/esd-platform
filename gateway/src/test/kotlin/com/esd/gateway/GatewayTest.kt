@@ -154,6 +154,7 @@ class GatewayTest(
             Triple("POST", "/projects/$projectId/builds", """{"version":"1.0.0"}"""),
             Triple("POST", "/projects/$projectId/review-requests", """{"contentVersion":3}"""),
             Triple("POST", "/projects/$projectId/release-requests", """{"contentVersion":3}"""),
+            Triple("GET", "/projects/$projectId/release-requests/rel_cccccccccccccccccccccccccccccccc", null),
         )
 
         routes.forEach { (method, path, body) ->
@@ -191,6 +192,7 @@ class GatewayTest(
             "POST" to "/projects/$projectId/builds",
             "POST" to "/projects/$projectId/review-requests",
             "POST" to "/projects/$projectId/release-requests",
+            "GET" to "/projects/$projectId/release-requests/rel_cccccccccccccccccccccccccccccccc",
         )
 
         routes.forEach { (method, path) ->

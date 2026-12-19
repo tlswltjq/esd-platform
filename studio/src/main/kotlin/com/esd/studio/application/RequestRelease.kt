@@ -1,46 +1,62 @@
 package com.esd.studio.application
 
+import com.esd.outbox.Delivery
+import com.esd.outbox.OutboxDeliverer
 import com.esd.studio.domain.AccountId
 import com.esd.studio.domain.NotApprovedException
+import com.esd.studio.domain.OutboxAppender
 import com.esd.studio.domain.ProjectReader
 import com.esd.studio.domain.ReleaseRequest
 import com.esd.studio.domain.ReleaseRequestAppender
 import com.esd.studio.domain.ReleaseRequestId
 import com.esd.studio.domain.ReleaseRequestReader
-import com.esd.studio.domain.ReleaseSender
 import com.esd.studio.domain.ReleaseStatus
 import com.esd.studio.domain.RequestedRelease
 import com.esd.studio.domain.ReviewRequestReader
 import com.esd.studio.domain.StaleContentVersionException
 import java.time.Instant
 import java.time.temporal.ChronoUnit
+import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
-import org.springframework.transaction.annotation.Transactional
+import org.springframework.transaction.support.TransactionTemplate
 
-// Business 레이어. 승인된 지금 버전을 출시한다. 승인된 심사 요청의 스냅샷을 그대로 catalog에 넘긴다.
-// catalog가 저장했다고 응답하면 출시 요청을 COMPLETED로 저장한다.
+// Business 레이어. 승인된 지금 버전의 출시를 요청한다. 요청은 outbox에 넣어 catalog에 전달한다.
 @Service
 class RequestRelease(
     private val projectReader: ProjectReader,
     private val releaseRequestReader: ReleaseRequestReader,
     private val reviewRequestReader: ReviewRequestReader,
-    private val releaseSender: ReleaseSender,
     private val releaseRequestAppender: ReleaseRequestAppender,
+    private val outboxAppender: OutboxAppender,
+    private val outboxDeliverer: OutboxDeliverer,
+    private val transactionTemplate: TransactionTemplate,
 ) {
-    // 프로젝트 행 잠금으로 "기존 출시 요청 확인, catalog 호출, 저장"을 직렬화한다. 동시 요청에도 버전마다 하나만 생긴다.
+    private val log = LoggerFactory.getLogger(javaClass)
+
+    // 1. 트랜잭션 하나에서 프로젝트를 잠그고 "기존 출시 요청 확인, 새 요청을 REQUESTED로 저장, outbox에 넣기"를 한다.
+    //    동시 요청에도 버전마다 하나만 생긴다. 이 트랜잭션 안에서는 catalog를 호출하지 않는다.
+    // 2. 아직 REQUESTED면 커밋한 뒤 그 프로젝트의 outbox에 남은 것을 바로 전달해 본다.
+    //    전달되면 같은 트랜잭션에서 출시 요청이 COMPLETED가 되고 releasedAt이 적힌다(ReleaseRequestUpdater).
+    //    catalog가 4xx로 거절하면 FAILED가 된다. 전달하지 못하면 REQUESTED로 남고 relay가 다시 전달한다.
+    // 3. 출시 요청을 다시 읽어 지금 상태로 답한다.
     //
-    // catalog 호출이 트랜잭션 안에 있다(RequestReview와 같은 구조). catalog가 실패하면 아무것도 저장되지 않는다.
-    // catalog는 저장했는데 studio의 커밋이 실패하면 catalog에만 출시가 남는다. 다시 요청하면 새 id로 넘어가고,
-    // catalog는 같은 버전이라 상품을 그대로 둔 채 이력만 하나 더 남긴다. 호출 동안(최대 5초) 행 잠금과 DB 연결을 쥔다.
-    // 둘 다 10단계(Outbox)에서 푼다.
-    @Transactional
+    // 멱등하다. 이 버전의 출시 요청이 이미 있으면 새로 만들지 않고 그것을 돌려준다. FAILED인 것도 그대로 돌려준다.
     fun execute(creatorId: AccountId, rawProjectId: String, contentVersion: Long): RequestedRelease {
+        val requested = transactionTemplate.execute { request(creatorId, rawProjectId, contentVersion) }
+        val releaseRequest = requested.releaseRequest
+        if (releaseRequest.status != ReleaseStatus.REQUESTED) {
+            return requested
+        }
+        deliverNow(releaseRequest.projectId.value)
+        return RequestedRelease(releaseRequestReader.get(releaseRequest.id), requested.created)
+    }
+
+    private fun request(creatorId: AccountId, rawProjectId: String, contentVersion: Long): RequestedRelease {
         val project = projectReader.getOwnedForUpdate(rawProjectId, creatorId)
         if (project.contentVersion != contentVersion) {
             throw StaleContentVersionException()
         }
 
-        // 멱등하다. 이 버전을 이미 출시했으면 그 요청을 돌려주고 catalog를 다시 호출하지 않는다.
         val existing = releaseRequestReader.find(project.id, project.contentVersion)
         if (existing != null) {
             return RequestedRelease(existing, created = false)
@@ -48,20 +64,36 @@ class RequestRelease(
 
         val approved = reviewRequestReader.findApproved(project.id, project.contentVersion) ?: throw NotApprovedException()
 
-        val id = ReleaseRequestId.generate()
-        // DB(timestamptz)는 마이크로초까지 담는다.
-        val createdAt = Instant.now().truncatedTo(ChronoUnit.MICROS)
-        val releasedAt = releaseSender.send(id, approved.snapshotJson)
         val releaseRequest = ReleaseRequest(
-            id = id,
+            id = ReleaseRequestId.generate(),
             projectId = project.id,
             reviewRequestId = approved.reviewRequestId,
             contentVersion = project.contentVersion,
-            status = ReleaseStatus.COMPLETED,
-            createdAt = createdAt,
-            releasedAt = releasedAt,
+            status = ReleaseStatus.REQUESTED,
+            // DB(timestamptz)는 마이크로초까지 담는다.
+            createdAt = Instant.now().truncatedTo(ChronoUnit.MICROS),
+            releasedAt = null,
         )
         releaseRequestAppender.append(releaseRequest)
+        outboxAppender.appendReleaseRequest(releaseRequest, releaseRequest.createdAt)
         return RequestedRelease(releaseRequest, created = true)
+    }
+
+    // 그 프로젝트의 outbox에 남은 것을 넣은 순서대로 지금 전달해 본다. 한 건마다 트랜잭션 하나다.
+    // 전달하지 못하면 그만둔다. 예외를 내지 않는다.
+    private fun deliverNow(projectId: String) {
+        try {
+            // 한 프로젝트에 남은 것은 보통 하나다. 열 건까지만 한다.
+            repeat(10) {
+                val now = Instant.now().truncatedTo(ChronoUnit.MICROS)
+                val delivery = transactionTemplate.execute { outboxDeliverer.deliverNextOf(projectId, now) }
+                if (delivery == Delivery.NOTHING || delivery == Delivery.POSTPONED) {
+                    return
+                }
+            }
+        } catch (e: RuntimeException) {
+            // 전달 결과를 적지 못했다(DB 오류 등). relay가 다시 전달한다.
+            log.warn("출시 요청의 즉시 전달에 실패했다. {}", e.javaClass.simpleName)
+        }
     }
 }

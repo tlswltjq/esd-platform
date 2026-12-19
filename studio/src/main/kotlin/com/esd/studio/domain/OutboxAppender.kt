@@ -18,4 +18,14 @@ class OutboxAppender(
             """{"reviewRequestId":"${reviewRequest.id.value}","requestedAt":"${reviewRequest.createdAt}","snapshot":$snapshotJson}"""
         outboxStore.append(OutboxType.REVIEW_REQUEST.name, reviewRequest.projectId.value, payload, now)
     }
+
+    // 방금 저장한 출시 요청. payload에는 id만 넣는다. 스냅샷은 크고 바뀌지 않으므로 보낼 때 승인된 심사 요청에서 읽는다.
+    fun appendReleaseRequest(releaseRequest: ReleaseRequest, now: Instant) {
+        outboxStore.append(
+            OutboxType.RELEASE_REQUEST.name,
+            releaseRequest.projectId.value,
+            releaseRequestPayload(releaseRequest.id),
+            now,
+        )
+    }
 }

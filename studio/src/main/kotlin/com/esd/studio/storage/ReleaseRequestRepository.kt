@@ -6,4 +6,6 @@ interface ReleaseRequestRepository : JpaRepository<ReleaseRequestEntity, String>
     fun findByProjectIdAndContentVersion(projectId: String, contentVersion: Long): ReleaseRequestEntity?
 
     fun findFirstByProjectIdOrderByCreatedAtDesc(projectId: String): ReleaseRequestEntity?
+
+    fun findByReleaseRequestIdAndProjectId(releaseRequestId: String, projectId: String): ReleaseRequestEntity?
 }

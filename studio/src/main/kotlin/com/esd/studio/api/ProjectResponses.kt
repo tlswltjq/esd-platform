@@ -91,8 +91,8 @@ data class ReleaseRequestResponse(
     val contentVersion: Long,
     val reviewRequestId: String,
     val createdAt: Instant,
-    // catalog가 출시를 저장한 시각.
-    val releasedAt: Instant,
+    // catalog가 출시를 저장한 시각. COMPLETED가 되기 전에는 null이다.
+    val releasedAt: Instant?,
 ) {
     companion object {
         fun from(releaseRequest: ReleaseRequest): ReleaseRequestResponse = ReleaseRequestResponse(

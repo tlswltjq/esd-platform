@@ -26,7 +26,7 @@ class HttpOutboxSender(
     private val orderClient: RestClient = restClientBuilder.baseUrl(order.url).build()
     private val orderTokenSigner = ServiceTokenSigner(audience = "order", kid = order.internalToken.kid, base64Key = order.internalToken.key)
 
-    override fun send(message: OutboxMessage) {
+    override fun send(message: OutboxMessage): String? {
         try {
             when (OutboxType.valueOf(message.type)) {
                 // POST /internal/orders/{orderId}/payment-result. key가 주문 id다.
@@ -38,6 +38,8 @@ class HttpOutboxSender(
                     .retrieve()
                     .toBodilessEntity()
             }
+            // 응답에서 쓸 값이 없다.
+            return null
         } catch (e: RestClientResponseException) {
             val status = e.statusCode.value()
             if (e.statusCode.is4xxClientError) {

@@ -178,7 +178,7 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 | `PUT /projects/{id}/store-page` | `studio` | 필요 |
 | `POST /projects/{id}/builds` | `studio` | 필요 |
 | `POST /projects/{id}/review-requests` | `studio` | 필요 |
-| `POST /projects/{id}/release-requests` | `studio` | 필요 |
+| `POST /projects/{id}/release-requests`, `GET /projects/{id}/release-requests/{releaseRequestId}` | `studio` | 필요 |
 | `GET /reviews`, `GET /reviews/{id}` | `review` | 필요 |
 | `POST /reviews/{id}/approval`, `POST /reviews/{id}/rejection` | `review` | 필요 |
 | `GET /products`, `GET /products/{productCode}` | `store` | 필요 없음 |
@@ -242,7 +242,8 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 | `PUT /projects/{id}/store-page` 스토어 페이지를 통째로 바꾼다. 내가 본 `contentVersion`을 함께 보낸다 | `200`과 프로젝트 | 입력이 규칙에 맞지 않으면 `400`, 버전이 다르면 `409` |
 | `POST /projects/{id}/builds` 빌드 기록 더하기. 버전, 파일 이름, 크기, 체크섬을 받는다 | `201`과 프로젝트 | 입력이 규칙에 맞지 않으면 `400`, 이미 있는 빌드 버전이면 `409` |
 | `POST /projects/{id}/review-requests` 심사 요청. 내가 본 `contentVersion`을 보낸다 | 새로 만들면 `201`, 같은 내용의 요청이 이미 있으면 그것과 `200` | 버전이 다르거나, 준비가 덜 됐거나, 이전 내용의 심사가 진행 중이면 `409` |
-| `POST /projects/{id}/release-requests` 출시 요청. 내가 본 `contentVersion`을 보낸다 | 새로 만들면 `201`, 그 버전을 이미 출시했으면 그 요청과 `200`. 둘 다 출시 요청(`id`, `status`, `contentVersion`, `reviewRequestId`, `createdAt`, `releasedAt`)을 답한다 | 버전이 다르거나(`STUDIO-013`) 그 버전이 승인되지 않았으면(`STUDIO-023`) `409`. `catalog` 호출이 실패하면 `502`(`STUDIO-024`) |
+| `POST /projects/{id}/release-requests` 출시 요청. 내가 본 `contentVersion`을 보낸다 | 새로 만들면 `201`, 그 버전의 출시 요청이 이미 있으면 그 요청과 `200`. 둘 다 출시 요청(`id`, `status`, `contentVersion`, `reviewRequestId`, `createdAt`, `releasedAt`)을 답한다. `status`는 `catalog`에 바로 전달됐으면 `COMPLETED`, 아직이면 `REQUESTED`, `catalog`가 거절했으면 `FAILED`다 | 버전이 다르거나(`STUDIO-013`) 그 버전이 승인되지 않았으면(`STUDIO-023`) `409` |
+| `GET /projects/{id}/release-requests/{releaseRequestId}` 출시 요청 하나. 출시의 상태를 확인한다 | `200`과 출시 요청 | 없는 출시 요청(id 모양이 틀렸거나 다른 프로젝트의 것 포함)이면 `404`(`STUDIO-025`) |
 
 모든 요청에 공통으로, 내부 토큰이 없거나 확인에 실패하면 `401`, `CREATOR` 계정이 아니면 `403`, 없는 프로젝트면 `404`, 남의 프로젝트면 `403`이다. 오류 코드의 목록은 `studio`의 `api/ErrorCode.kt`에 있다.
 
@@ -264,12 +265,18 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
   - 전달이 끝나기 전에는 `studio`에는 요청이 있고 `review`의 대기 목록에는 없다.
   - outbox와 relay는 `libs/outbox`를 쓴다([공유 library](#공유-library)). `studio`에는 `OutboxAppender`(`domain`)와 `HttpOutboxSender`(`storage`)만 있다.
 - 출시 요청([#323][issue-323]): 지금 `contentVersion`이 `APPROVED`인 심사 요청이 있어야 한다. 그 심사 요청의 스냅샷을 그대로 `catalog`의 `POST /internal/releases`에 넘긴다. 승인 뒤 내용을 고쳤으면 버전이 올라 다시 심사받아야 한다.
-- `catalog`가 `2xx`와 `releasedAt`으로 응답하면 `release_request`를 `COMPLETED`로 저장한다. 호출이 실패하면(연결 실패, 타임아웃, `4xx`, `5xx`, 읽지 못한 응답) `502`이고 저장하지 않는다. 같은 요청을 다시 보내면 된다.
-- 멱등 키는 (프로젝트, `contentVersion`)이다. 이미 출시한 버전을 다시 요청하면 `catalog`를 호출하지 않고 저장된 요청을 답한다. `gateway`가 이 경로를 `studio`로 라우팅한다([#357][issue-357]). `catalog`로 가는 라우팅은 없다.
-- `catalog` 호출은 심사 요청과 같이 프로젝트 행 잠금과 트랜잭션 안에서 한다. `catalog`는 저장했는데 `studio`의 커밋이 실패하면 `catalog`에만 출시가 남고, 재요청은 새 id로 넘어가 `catalog`에 같은 버전의 이력이 하나 더 생긴다(상품은 그대로다). 10단계에서 해소한다.
+- 출시 요청의 전달은 outbox다([#410][issue-410]). 출시 요청을 `REQUESTED`로 저장하면서 같은 transaction에 outbox 행을 넣고, 커밋한 직후 한 번 전달한다. 실패하면 relay가 다시 전달한다. 이전의 `502`(`STUDIO-024`)는 없어졌다.
+  - 상태는 `REQUESTED`, `COMPLETED`, `FAILED`다. `REQUESTED`에서 한 번만 바뀐다.
+  - `catalog`가 `2xx`와 `releasedAt`으로 응답하면 `COMPLETED`로 바꾸고 `releasedAt`을 적는다. `releasedAt`은 `catalog`가 정한 값이다. `2xx`인데 `releasedAt`을 읽지 못하면 전달하지 못한 것으로 보고 다시 시도한다.
+  - `catalog`가 `4xx`로 거절하면 `FAILED`로 바꾸고 다시 전달하지 않는다. 연결 실패, timeout, `5xx`는 `REQUESTED`로 둔 채 간격을 늘려 다시 시도한다.
+  - 상태 변경은 outbox 행에 결과를 적는 것과 같은 transaction에서 한다(`ReleaseRequestUpdater`가 library의 `OutboxListener`를 구현한다).
+  - outbox의 key는 프로젝트 id고 payload에는 출시 요청 id만 있다. 스냅샷은 보낼 때 그 출시 요청이 가리키는 승인된 심사 요청에서 읽는다. `catalog`의 내부 API는 바꾸지 않았다.
+  - 프로젝트 행의 잠금을 쥔 채 `catalog`를 호출하지 않는다. 재전달은 같은 출시 요청 id로 가므로 `catalog`에 이력이 중복되지 않는다.
+- 멱등 키는 (프로젝트, `contentVersion`)이다. 그 버전의 출시 요청이 이미 있으면 새로 만들지 않고 저장된 요청을 답한다. `REQUESTED`면 이때 바로 다시 전달해 본다. `FAILED`면 그대로 답한다. `FAILED`가 된 버전은 다시 출시를 요청할 수 없고, 내용을 고쳐 새 버전으로 심사받아야 한다.
+- `gateway`가 출시 요청과 출시 요청 조회를 `studio`로 라우팅한다([#357][issue-357], [#410][issue-410]). `catalog`로 가는 라우팅은 없다.
 - 수정, 빌드 등록, 심사 요청, 출시 요청은 프로젝트 행을 잠그고 한다. 같은 프로젝트에 동시에 들어온 요청은 차례로 처리된다.
 
-(근거: [esd-platform #308][issue-308], [#401][issue-401], [#409][issue-409])
+(근거: [esd-platform #308][issue-308], [#401][issue-401], [#409][issue-409], [#410][issue-410])
 
 ## review
 
@@ -531,7 +538,8 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 |---|---|---|
 | `OutboxStore` | store = 저장소 | table `outbox`를 SQL(`JdbcClient`)로 읽고 쓴다. `append`로 한 건을 넣는다 |
 | `OutboxDeliverer` | deliver = 전달하다 | 한 건을 잠그고, 보내고, 결과를 적는다. 호출한 쪽의 transaction 안에서 실행한다 |
-| `OutboxSender` | send = 보내다 | 한 건을 받는 쪽에 보내는 interface(port). 서비스가 구현한다 |
+| `OutboxSender` | send = 보내다 | 한 건을 받는 쪽에 보내는 interface(port). 서비스가 구현한다. 응답에서 쓸 값을 문자열로 돌려줄 수 있다 |
+| `OutboxListener` | listen = 듣다 | 전달 결과(성공, `4xx` 거절)를 듣는 interface. 결과에 따라 업무 상태를 바꿀 서비스만 구현한다. outbox 행에 결과를 적는 것과 같은 transaction에서 호출된다 |
 | `OutboxRelay` | relay = 이어서 전달하다 | 시도할 시각이 된 것을 한 건에 transaction 하나로 순서대로 전달한다 |
 | `OutboxRelayScheduler` | schedule = 주기 실행 | `esd.outbox.interval`마다 `OutboxRelay`를 실행한다 |
 | `OutboxAutoConfiguration` | auto configuration = 자동 설정 | 위 class들을 서비스의 Spring bean으로 등록한다 |
@@ -540,10 +548,10 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 서비스가 준비할 것:
 
 - table `outbox`를 만드는 migration(컬럼은 `payment`의 `V3__create_outbox.sql`과 같다). migration은 서비스마다 버전 번호가 달라 library에 두지 않는다.
-- `OutboxSender`를 구현한 bean 하나(`storage/HttpOutboxSender`).
+- `OutboxSender`를 구현한 bean 하나(`storage/HttpOutboxSender`). 필요하면 `OutboxListener`를 구현한 bean(`studio`의 `ReleaseRequestUpdater`).
 - 설정 `esd.outbox.enabled`, `esd.outbox.interval`. 환경 변수 이름은 서비스의 `application.yml`이 정한다(`PAYMENT_OUTBOX_*`, `REVIEW_OUTBOX_*`, `STUDIO_OUTBOX_*`).
 
-(근거: [#401][issue-401], [#408][issue-408])
+(근거: [#401][issue-401], [#408][issue-408], [#410][issue-410])
 
 ### 인증과 권한
 
@@ -628,6 +636,7 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 [issue-407]: https://github.com/tlswltjq/esd-platform/issues/407
 [issue-408]: https://github.com/tlswltjq/esd-platform/issues/408
 [issue-409]: https://github.com/tlswltjq/esd-platform/issues/409
+[issue-410]: https://github.com/tlswltjq/esd-platform/issues/410
 [issue-323]: https://github.com/tlswltjq/esd-platform/issues/323
 [issue-357]: https://github.com/tlswltjq/esd-platform/issues/357
 [issue-355]: https://github.com/tlswltjq/esd-platform/issues/355

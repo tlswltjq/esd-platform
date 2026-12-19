@@ -5,7 +5,7 @@ spring:
   # SPRING_DATASOURCE_PASSWORD로 받는다.
   http:
     clients:
-      # review, catalog를 호출할 때의 상한. 넘으면 심사 요청의 전달은 실패로 보고 relay가 다시 시도하고, 출시 요청은 502로 답한다.
+      # review, catalog를 호출할 때의 상한. 넘으면 그 전달은 실패로 보고 relay가 다시 시도한다.
       # 상한이 없으면 상대가 멈출 때 studio의 스레드와 DB 연결이 함께 묶인다.
       connect-timeout: 1s
       read-timeout: 5s

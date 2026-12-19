@@ -1,6 +1,5 @@
 package com.esd.studio.api
 
-import com.esd.studio.domain.CatalogUnavailableException
 import com.esd.studio.domain.DuplicateBuildVersionException
 import com.esd.studio.domain.DuplicateProductCodeException
 import com.esd.studio.domain.InputViolation
@@ -9,6 +8,7 @@ import com.esd.studio.domain.NotApprovedException
 import com.esd.studio.domain.NotProjectOwnerException
 import com.esd.studio.domain.NotReadyForReviewException
 import com.esd.studio.domain.ProjectNotFoundException
+import com.esd.studio.domain.ReleaseRequestNotFoundException
 import com.esd.studio.domain.InvalidReviewResultException
 import com.esd.studio.domain.ReviewAlreadyDecidedException
 import com.esd.studio.domain.ReviewInProgressException
@@ -83,9 +83,8 @@ class ApiExceptionHandler(
     @ExceptionHandler(NotApprovedException::class)
     fun notApproved(e: NotApprovedException): ResponseEntity<Any> = respond(ErrorCode.NOT_APPROVED)
 
-    // 원인은 HttpReleaseSender가 이미 로그에 남겼다.
-    @ExceptionHandler(CatalogUnavailableException::class)
-    fun catalogUnavailable(e: CatalogUnavailableException): ResponseEntity<Any> = respond(ErrorCode.CATALOG_UNAVAILABLE)
+    @ExceptionHandler(ReleaseRequestNotFoundException::class)
+    fun releaseRequestNotFound(e: ReleaseRequestNotFoundException): ResponseEntity<Any> = respond(ErrorCode.RELEASE_REQUEST_NOT_FOUND)
 
     // 위에서 잡지 않은 모든 예외. 원인은 로그에만 남기고, 응답과는 traceId로 잇는다.
     @ExceptionHandler(Exception::class)

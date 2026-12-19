@@ -8,6 +8,8 @@ import java.time.Instant
 class OutboxDeliverer(
     private val outboxStore: OutboxStore,
     private val outboxSender: OutboxSender,
+    // 전달 결과를 듣는 쪽. 없으면 빈 목록이다.
+    private val outboxListeners: List<OutboxListener> = emptyList(),
 ) {
     // 시도할 시각이 된 것 가운데 가장 먼저 넣은 것을 전달한다. relay가 쓴다.
     fun deliverNextDue(now: Instant): Delivery = deliver(outboxStore.lockNextDue(now), now)
@@ -24,10 +26,12 @@ class OutboxDeliverer(
             return Delivery.NOTHING
         }
         return try {
-            outboxSender.send(message)
+            val reply = outboxSender.send(message)
+            outboxListeners.forEach { it.delivered(message, reply) }
             outboxStore.markPublished(message.id, now)
             Delivery.DELIVERED
         } catch (e: OutboxRejectedException) {
+            outboxListeners.forEach { it.rejected(message, e.status) }
             outboxStore.markFailed(message.id, e.status, now)
             Delivery.REJECTED
         } catch (e: OutboxUnavailableException) {
