@@ -14,8 +14,8 @@ interface PaymentRepository : JpaRepository<PaymentEntity, String> {
     @Modifying
     @Query(
         value = """
-            insert into payment (id, order_id, account_id, method, status, result_sent, created_at)
-            values (:paymentId, :orderId, :accountId, :method, 'PROCESSING', false, :now)
+            insert into payment (id, order_id, account_id, method, status, created_at)
+            values (:paymentId, :orderId, :accountId, :method, 'PROCESSING', :now)
             on conflict (order_id) where status <> 'CANCELED' do nothing
         """,
         nativeQuery = true,
@@ -38,11 +38,4 @@ interface PaymentRepository : JpaRepository<PaymentEntity, String> {
     fun findForUpdate(@Param("paymentId") paymentId: String): PaymentEntity?
 
     fun findByPaymentIdAndAccountId(paymentId: String, accountId: String): PaymentEntity?
-
-    fun findByOrderIdAndAccountIdAndStatusAndResultSent(
-        orderId: String,
-        accountId: String,
-        status: String,
-        resultSent: Boolean,
-    ): List<PaymentEntity>
 }

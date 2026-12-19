@@ -7,7 +7,6 @@ import com.esd.payment.domain.InvalidPaymentRequestException
 import com.esd.payment.domain.OrderExpiredException
 import com.esd.payment.domain.OrderNotFoundException
 import com.esd.payment.domain.OrderNotPayableException
-import com.esd.payment.domain.OrderResultRejectedException
 import com.esd.payment.domain.OrderUnavailableException
 import com.esd.payment.domain.PaymentNotFoundException
 import com.esd.payment.domain.RequestIdReusedException
@@ -58,9 +57,9 @@ class ApiExceptionHandler(
     @ExceptionHandler(PaymentNotFoundException::class)
     fun paymentNotFound(e: PaymentNotFoundException): ResponseEntity<Any> = respond(ErrorCode.PAYMENT_NOT_FOUND)
 
-    // 원인은 HttpOrderPaymentSender가 이미 로그에 남겼다.
-    @ExceptionHandler(OrderUnavailableException::class, OrderResultRejectedException::class)
-    fun orderUnavailable(e: RuntimeException): ResponseEntity<Any> = respond(ErrorCode.ORDER_UNAVAILABLE)
+    // order를 호출하지 못했거나, 앞선 취소가 아직 order에 전달되지 않았다.
+    @ExceptionHandler(OrderUnavailableException::class)
+    fun orderUnavailable(e: OrderUnavailableException): ResponseEntity<Any> = respond(ErrorCode.ORDER_UNAVAILABLE)
 
     // 위에서 잡지 않은 모든 예외. 원인은 로그에만 남기고, 응답과는 traceId로 잇는다.
     @ExceptionHandler(Exception::class)

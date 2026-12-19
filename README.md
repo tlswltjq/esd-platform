@@ -74,6 +74,7 @@ JDK 21이 없으면 Gradle이 내려받는다. `auth`, `studio`, `review`, `cata
 | `payment` | `INTERNAL_TOKEN_KEYS` | 내부 토큰을 확인하는 키. 발급자를 적지 않은 항목은 `gateway`의 키다. 없으면 뜨지 않는다 | `k9:<base64>` |
 | `payment` | `ORDER_URL` | `order`의 주소. 없으면 뜨지 않는다 | `http://localhost:8096` |
 | `payment` | `ORDER_INTERNAL_TOKEN_KID`, `ORDER_INTERNAL_TOKEN_KEY` | `order`의 결제용 내부 API를 호출할 때 내부 토큰에 서명하는 키. `order`의 `INTERNAL_TOKEN_KEYS`에 `payment:`로 적힌 짝과 같아야 한다. 없으면 뜨지 않는다 | `k8`, `<base64>` |
+| `payment` | `PAYMENT_OUTBOX_INTERVAL`, `PAYMENT_OUTBOX_ENABLED` | outbox relay의 간격(기본 `1s`)과 주기 실행 여부(기본 `true`) | `1s`, `true` |
 | `gateway` | `STUDIO_URL` | `studio`의 주소 | `http://localhost:8092` |
 | `gateway` | `STUDIO_INTERNAL_TOKEN_KID`, `STUDIO_INTERNAL_TOKEN_KEY` | `studio`에게 보낼 내부 토큰에 서명하는 키 | `k1`, `<base64>` |
 | `gateway` | `REVIEW_URL` | `review`의 주소. 없으면 뜨지 않는다 | `http://localhost:8093` |
@@ -440,18 +441,26 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 - 멱등 키는 본문의 `requestId`다. unique는 (계정, `requestId`)다. 같은 키의 재요청은 잔액을 바꾸지 않고 저장된 충전을 응답한다. `balanceAfter`도 그때의 값이다. 대소문자만 다른 UUID는 같은 키다.
 - 응답에 계정 id는 없다. 누구의 잔액인지는 내부 토큰의 계정으로 정한다.
 - 결제는 네 단계다([#393][issue-393]). 단계마다 따로 커밋해서, 어디서 끊겨도 같은 요청을 다시 보내면 이어서 처리하고 두 번 차감하지 않는다.
-  1. 전에 취소됐는데 `order`에 전달하지 못한 결제가 있으면 먼저 전달한다.
+  1. 그 주문의 outbox에 남은 결과가 있으면 지금 전달해 본다.
   2. 결제 행(`payment`, `PROCESSING`)을 만든다. 이미 있으면 그것을 쓴다.
-  3. 결제 행을 잠그고 `order`에 admission을 요청해 금액을 받은 뒤, 잔액 행을 잠그고 차감하고 원장에 `PAYMENT` 한 줄을 넣는다. transaction 하나다.
-  4. 결과(`PAID`, `CANCELED`)를 `order`에 전달하고 전달했다고 적는다(`result_sent`).
+  3. 결제 행을 잠그고 `order`에 admission을 요청해 금액을 받은 뒤, 잔액 행을 잠그고 차감하고 원장에 `PAYMENT` 한 줄을 넣는다. 결과(`PAID`, `CANCELED`)는 같은 transaction에 outbox로 넣는다.
+  4. 커밋한 뒤 그 결과를 바로 한 번 전달해 본다. 실패해도 응답은 바뀌지 않는다. 남은 것은 relay가 전달한다.
 - 결제의 상태는 `PROCESSING`, `PAID`, `CANCELED`다. 멱등 키는 `orderId`다. 주문 하나에 취소되지 않은 결제는 하나다(partial unique index). 결제 수단(`method`)은 `WALLET`뿐이다.
 - 잔액이 부족하면 차감하지 않고 결제를 `CANCELED`로 끝낸 뒤 `order`에 `CANCELED`를 전달한다. 주문은 `PENDING`으로 돌아가고, 충전한 뒤 다시 결제하면 새 결제(새 id)가 생긴다. `order`가 admission을 거절한 결제(없는 주문, 만료, 끝난 주문)도 `CANCELED`로 끝낸다.
-- 결과 전달에 실패한 결제는 같은 주문의 다음 `POST /payments`가 다시 전달한다. `PAID`의 전달이 실패하면 응답은 `502`이고 차감은 남는다. 다시 요청하면 전달만 하고 `200`이다. 다시 요청하지 않으면 주문은 `PAYMENT_PROCESSING`으로 남는다. 주기적으로 다시 전달하는 일은 아직 없다.
+- 결과 전달은 outbox다([#407][issue-407]). table `outbox`에 결제의 확정과 함께 한 행을 넣고, relay(scheduler)가 `PAYMENT_OUTBOX_INTERVAL`(기본 1초)마다 `order`의 `payment-result`를 호출한다. 그래서 `PAID`의 전달이 실패해도 응답은 `201`이고, 구매자가 다시 요청하지 않아도 주문이 `PAID`가 된다.
+  - relay는 전달할 행 하나를 `for update skip locked`로 잠그고, 보내고, 결과를 적는다. 한 건에 transaction 하나다. 인스턴스가 여럿이어도 된다. 보내는 동안(타임아웃 1초/5초) 그 행의 잠금과 DB 연결을 쥔다.
+  - 같은 key(주문 id)의 행은 넣은 순서대로 보낸다. 앞선 행이 끝나지 않으면 뒤의 행을 집지 않는다.
+  - 전달은 at-least-once다. `order`의 `payment-result`는 `paymentId`에 멱등하다.
+  - 연결 실패, 타임아웃, `5xx`는 간격을 두고 다시 시도한다. 간격은 1초에서 시작해 두 배씩 늘고 5분을 넘지 않는다. 횟수 제한은 없다.
+  - `4xx` 거절은 다시 보내지 않고 `failed_at`과 상태 코드를 남기고 error 로그를 남긴다. 실패한 행을 다시 보내는 수단은 아직 없다.
+  - 전에 취소된 결제의 `CANCELED`가 아직 전달되지 않은 주문은 새 결제를 받지 않고 `502`다. 주문이 앞 결제의 몫으로 잡혀 있어서다.
+  - 전송은 port `OutboxSender`(`domain`)와 구현 `HttpOutboxSender`(`storage`)다. Kafka로 바꿀 때 구현을 교체한다([#401][issue-401]).
+  - 발행된 행은 지우지 않는다. 정리는 아직 없다.
 - 3단계는 `order`의 답을 기다리는 동안(타임아웃 1초/5초) 결제 행의 잠금과 DB 연결을 쥔다. 같은 주문의 요청이 엇갈려 취소된 결제로 주문을 다시 잡아 두는 일을 막기 위해서다. 잔액 행은 `order`의 답을 받은 뒤에 잠그므로 그동안 충전은 막히지 않는다.
-- `order` 호출은 port `OrderPaymentSender`(`domain`)와 구현 `HttpOrderPaymentSender`(`storage`)다. `KRW`가 아닌 금액을 받으면 차감하지 않고 `502`다.
+- admission 호출은 port `OrderPaymentSender`(`domain`)와 구현 `HttpOrderPaymentSender`(`storage`)다. `KRW`가 아닌 금액을 받으면 차감하지 않고 `502`다.
 - 오류 코드의 목록은 `payment`의 `api/ErrorCode.kt`에 있다.
 
-(근거: [#385][issue-385], [#392][issue-392], [#393][issue-393])
+(근거: [#385][issue-385], [#392][issue-392], [#393][issue-393], [#401][issue-401], [#407][issue-407])
 
 ## 코드 규칙
 
@@ -572,6 +581,8 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 [issue-392]: https://github.com/tlswltjq/esd-platform/issues/392
 [issue-393]: https://github.com/tlswltjq/esd-platform/issues/393
 [issue-394]: https://github.com/tlswltjq/esd-platform/issues/394
+[issue-401]: https://github.com/tlswltjq/esd-platform/issues/401
+[issue-407]: https://github.com/tlswltjq/esd-platform/issues/407
 [issue-323]: https://github.com/tlswltjq/esd-platform/issues/323
 [issue-357]: https://github.com/tlswltjq/esd-platform/issues/357
 [issue-355]: https://github.com/tlswltjq/esd-platform/issues/355

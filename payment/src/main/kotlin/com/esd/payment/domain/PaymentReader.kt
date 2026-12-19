@@ -14,15 +14,6 @@ class PaymentReader(
         val paymentId = PaymentId.parse(rawPaymentId) ?: throw PaymentNotFoundException()
         return paymentRepository.findByPaymentIdAndAccountId(paymentId.value, accountId.value)?.toPayment() ?: throw PaymentNotFoundException()
     }
-
-    // 그 계정이 그 주문에 한 결제 가운데, 취소됐는데 order에 아직 전달하지 못한 것.
-    fun findUnsentCanceled(orderId: OrderId, accountId: AccountId): List<Payment> =
-        paymentRepository.findByOrderIdAndAccountIdAndStatusAndResultSent(
-            orderId.value,
-            accountId.value,
-            PaymentStatus.CANCELED.name,
-            false,
-        ).map { it.toPayment() }
 }
 
 // PaymentAppender, PaymentUpdater도 쓴다.
@@ -34,7 +25,6 @@ internal fun PaymentEntity.toPayment(): Payment = Payment(
     amount = amount,
     currency = currency,
     status = PaymentStatus.valueOf(status),
-    resultSent = resultSent,
     createdAt = createdAt,
     paidAt = paidAt,
 )

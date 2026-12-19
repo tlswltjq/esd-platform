@@ -32,9 +32,6 @@ class PaymentEntity(
     @Column(name = "status", nullable = false, length = 20)
     var status: String,
 
-    @Column(name = "result_sent", nullable = false)
-    var resultSent: Boolean,
-
     @Column(name = "created_at", nullable = false)
     val createdAt: Instant,
 

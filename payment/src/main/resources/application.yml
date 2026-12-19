@@ -30,6 +30,13 @@ order:
     kid: ${ORDER_INTERNAL_TOKEN_KID}
     key: ${ORDER_INTERNAL_TOKEN_KEY}
 
+payment:
+  outbox:
+    # false면 relay를 실행하지 않는다. outbox에는 계속 쌓이고, 요청 처리 중의 즉시 전달만 남는다.
+    enabled: ${PAYMENT_OUTBOX_ENABLED:true}
+    # 한 회차가 끝난 뒤 다음 회차까지의 간격. 즉시 전달에 실패한 결과가 다시 전달되기까지 최소 이만큼 걸린다.
+    interval: ${PAYMENT_OUTBOX_INTERVAL:1s}
+
 server:
   port: 8097
   error:

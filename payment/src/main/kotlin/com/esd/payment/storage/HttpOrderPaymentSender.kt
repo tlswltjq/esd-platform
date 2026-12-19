@@ -7,10 +7,8 @@ import com.esd.payment.domain.OrderId
 import com.esd.payment.domain.OrderNotFoundException
 import com.esd.payment.domain.OrderNotPayableException
 import com.esd.payment.domain.OrderPaymentSender
-import com.esd.payment.domain.OrderResultRejectedException
 import com.esd.payment.domain.OrderUnavailableException
 import com.esd.payment.domain.PaymentId
-import com.esd.payment.domain.PaymentOutcome
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties
 import java.time.Instant
 import org.slf4j.LoggerFactory
@@ -22,7 +20,7 @@ import org.springframework.web.client.RestClient
 import org.springframework.web.client.RestClientException
 import org.springframework.web.client.RestClientResponseException
 
-// Data Access 레이어. OrderPaymentSender의 HTTP 구현이다. order의 결제용 내부 API를 호출한다.
+// Data Access 레이어. OrderPaymentSender의 HTTP 구현이다. order의 결제용 내부 API 가운데 admission을 호출한다.
 // RestClient.Builder는 Spring Boot가 만든 것을 쓴다. 타임아웃 설정(application.yml)과 traceId 전파가 거기에 들어 있다.
 @Component
 @EnableConfigurationProperties(OrderServiceProperties::class)
@@ -69,31 +67,6 @@ class HttpOrderPaymentSender(
             throw OrderUnavailableException(null)
         }
         return OrderAdmission(amount = body.amount, currency = body.currency, expiresAt = body.expiresAt)
-    }
-
-    // POST /internal/orders/{orderId}/payment-result
-    override fun sendResult(paymentId: PaymentId, orderId: OrderId, outcome: PaymentOutcome) {
-        try {
-            restClient.post()
-                .uri("/internal/orders/{orderId}/payment-result", orderId.value)
-                .header(ServiceTokenSigner.HEADER, tokenSigner.sign())
-                .contentType(MediaType.APPLICATION_JSON)
-                .body(mapOf("paymentId" to paymentId.value, "outcome" to outcome.name))
-                .retrieve()
-                .toBodilessEntity()
-        } catch (e: RestClientResponseException) {
-            val status = e.statusCode.value()
-            if (status == HttpStatus.NOT_FOUND.value() || status == HttpStatus.CONFLICT.value()) {
-                // 그 주문이 이 결제로 진행 중이 아니다.
-                log.warn("order가 결제 결과를 받지 않았다. status={} outcome={}", status, outcome)
-                throw OrderResultRejectedException()
-            }
-            log.error("order의 결제 결과 전달이 거절됐다. status={}", status)
-            throw OrderUnavailableException(e)
-        } catch (e: RestClientException) {
-            log.error("order의 결제 결과 전달에 실패했다. {}", e.javaClass.simpleName)
-            throw OrderUnavailableException(e)
-        }
     }
 
     // order 응답에서 payment가 쓰는 필드만 읽는다. 필수 필드가 없으면 읽기에 실패한다.
