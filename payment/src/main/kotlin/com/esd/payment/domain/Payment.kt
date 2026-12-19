@@ -74,7 +74,8 @@ data class PayResult(
     val created: Boolean,
 )
 
-// 결제 시도 한 번의 결과. PayOrder가 트랜잭션 안에서 정하고, 커밋한 뒤에 이 값을 보고 order에 알리거나 응답한다.
+// 결제 시도 한 번의 결과. PaymentProcessor가 트랜잭션 안에서 정한다.
+// 예외로 던지지 않고 값으로 돌려준다. 취소를 커밋한 뒤에 PayOrder가 이 값으로 응답하거나 예외를 던진다.
 sealed interface PayAttempt {
     // 차감했다. 이미 차감한 결제를 다시 만났으면 created가 false다.
     class Paid(val payment: Payment, val created: Boolean) : PayAttempt
@@ -87,4 +88,21 @@ sealed interface PayAttempt {
 
     // 기다리는 사이 다른 요청이 그 결제를 취소했다.
     data object CanceledMeanwhile : PayAttempt
+
+    // order에 결과를 전달해야 하는 결제. 이번 시도에서 끝난 결제(방금 차감했거나 잔액 부족으로 취소했다)다. 없으면 null이다.
+    // order가 거절한 결제는 주문이 그 결제의 몫으로 잡히지 않았으니 전달할 것이 없다.
+    fun paymentToDeliver(): Payment? = when (this) {
+        is Paid -> payment.takeIf { created }
+        is Insufficient -> payment
+        is Refused, CanceledMeanwhile -> null
+    }
+
+    // 응답할 결과. 결제하지 못했으면 그 이유를 예외로 던진다.
+    // 기다리는 사이 취소됐으면 null이다. 새 결제로 처음부터 다시 해야 한다.
+    fun result(): PayResult? = when (this) {
+        is Paid -> PayResult(payment, created)
+        is Insufficient -> throw InsufficientBalanceException()
+        is Refused -> throw reason
+        CanceledMeanwhile -> null
+    }
 }
