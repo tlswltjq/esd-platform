@@ -1,15 +1,15 @@
 package com.esd.payment.application
 
+import com.esd.outbox.Delivery
+import com.esd.outbox.OutboxDeliverer
 import com.esd.payment.domain.AccountId
 import com.esd.payment.domain.Admission
-import com.esd.payment.domain.Delivery
 import com.esd.payment.domain.InsufficientBalanceException
 import com.esd.payment.domain.InvalidPaymentRequestException
 import com.esd.payment.domain.OrderAdmitter
 import com.esd.payment.domain.OrderId
 import com.esd.payment.domain.OrderUnavailableException
 import com.esd.payment.domain.OutboxAppender
-import com.esd.payment.domain.OutboxDeliverer
 import com.esd.payment.domain.PayAttempt
 import com.esd.payment.domain.PayResult
 import com.esd.payment.domain.Payment
@@ -28,7 +28,7 @@ import org.springframework.transaction.support.TransactionTemplate
 //   2. 결제 행을 만든다(PROCESSING). 이미 있으면 그것을 쓴다. order를 호출하기 전에 커밋한다.
 //      order에는 결제 id가 저장되므로, 그 id의 결제가 payment에 반드시 남아 있어야 한다.
 //   3. 결제 행을 잠그고 order에 admission을 요청한 뒤 잔액을 차감한다. 결과(PAID, CANCELED)는 같은 트랜잭션에 outbox로 넣는다.
-//   4. 커밋한 뒤 그 결과를 바로 한 번 전달해 본다. 실패해도 응답은 바뀌지 않는다. 남은 것은 relay가 전달한다(RelayOutbox).
+//   4. 커밋한 뒤 그 결과를 바로 한 번 전달해 본다. 실패해도 응답은 바뀌지 않는다. 남은 것은 relay가 전달한다(outbox library의 OutboxRelay).
 //
 // 3번은 order의 답을 기다리는 동안(최대 5초) 결제 행의 잠금과 DB 연결을 쥐고 있다.
 // 잠금이 없으면 같은 주문의 요청 둘이 엇갈려, 취소된 결제로 주문을 다시 잡아 두는 일이 생긴다.

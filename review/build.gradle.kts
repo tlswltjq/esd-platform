@@ -51,6 +51,8 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-flyway")
     runtimeOnly("org.flywaydb:flyway-database-postgresql")
     runtimeOnly("org.postgresql:postgresql")
+    // outbox와 relay. 저장소의 libs/outbox를 composite build로 참조한다(settings.gradle.kts). 버전은 적지 않는다.
+    implementation("esd:outbox")
     // 다른 서비스가 서명한 내부 토큰(JWT, HS256)을 확인한다. Spring Boot BOM 밖이라 버전을 직접 적는다.
     // Spring Security 7.1.3(oauth2-jose)이 쓰는 버전과 맞췄다.
     // studio를 부르는 HTTP 클라이언트(RestClient).

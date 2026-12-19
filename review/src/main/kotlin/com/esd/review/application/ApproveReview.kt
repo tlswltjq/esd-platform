@@ -1,34 +1,51 @@
 package com.esd.review.application
 
+import com.esd.outbox.OutboxDeliverer
+import com.esd.review.domain.OutboxAppender
 import com.esd.review.domain.ReviewDecider
 import com.esd.review.domain.ReviewDetail
 import com.esd.review.domain.ReviewReader
-import com.esd.review.domain.ReviewResultSender
+import java.time.Instant
+import java.time.temporal.ChronoUnit
+import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
-import org.springframework.transaction.annotation.Transactional
+import org.springframework.transaction.support.TransactionTemplate
 
-// Business 레이어. 심사자가 심사를 승인하고, 그 결과를 studio에 알린다.
+// Business 레이어. 심사자가 심사를 승인하고, studio에 전달할 결과를 outbox에 남긴다.
 @Service
 class ApproveReview(
     private val reviewDecider: ReviewDecider,
     private val reviewReader: ReviewReader,
-    private val reviewResultSender: ReviewResultSender,
+    private val outboxAppender: OutboxAppender,
+    private val outboxDeliverer: OutboxDeliverer,
+    private val transactionTemplate: TransactionTemplate,
 ) {
-    // 판정을 적고, 같은 트랜잭션 안에서 studio에 알린다. studio가 받지 못하면 예외가 나가 판정이 되돌려진다.
-    // 그래서 "review에는 판정이 있는데 studio는 모르는 심사"는 생기지 않는다.
-    // 반대의 틈은 남는다. studio는 받았는데 그 뒤 review의 커밋이 실패하면 studio에만 결과가 있다.
-    // 같은 판정을 다시 보내면 studio가 같은 결과로 받아 주어 맞춰지지만, 다른 판정으로 바꿔 보내면 studio가 거절한다.
-    // 또 studio의 답을 기다리는 동안(최대 5초) 이 심사의 행 잠금과 DB 연결을 쥐고 있다.
-    // 둘 다 10단계에서 "저장과 알림을 나누는 방법(Outbox)"으로 푼다.
-    //
-    // 이미 같은 판정이 있어 그대로 둔 경우에는 다시 알리지 않는다. 저장된 판정은 studio가 받은 것뿐이기 때문이다.
-    @Transactional
-    fun execute(reviewerId: String, rawReviewId: String): ReviewDetail {
-        val decided = reviewDecider.approve(rawReviewId, reviewerId)
+    private val log = LoggerFactory.getLogger(javaClass)
 
-        val detail = reviewReader.getDetail(rawReviewId)
+    // 1. 트랜잭션 하나에서 판정을 적고 outbox에 결과를 넣는다. 둘은 함께 저장되거나 함께 사라진다.
+    //    이 트랜잭션 안에서는 studio를 호출하지 않는다. 심사 행의 잠금을 쥔 채 studio의 답을 기다리지 않는다.
+    // 2. 커밋한 뒤 그 결과를 한 번 바로 전달해 본다. 실패해도 판정은 저장됐고 응답은 성공이다. 남은 것은 relay가 전달한다.
+    //
+    // 이미 같은 판정이 있어 그대로 둔 경우에는 outbox에 넣지 않는다. 처음 판정할 때 넣은 것이 있다.
+    fun execute(reviewerId: String, rawReviewId: String): ReviewDetail {
+        // DB(timestamptz)는 마이크로초까지 담는다.
+        val now = Instant.now().truncatedTo(ChronoUnit.MICROS)
+        var decided = false
+        val detail = transactionTemplate.execute {
+            decided = reviewDecider.approve(rawReviewId, reviewerId)
+            val detail = reviewReader.getDetail(rawReviewId)
+            if (decided) {
+                outboxAppender.appendReviewResult(detail.review, now)
+            }
+            detail
+        }
         if (decided) {
-            reviewResultSender.send(detail.review)
+            try {
+                transactionTemplate.execute { outboxDeliverer.deliverNextOf(detail.review.id.value, now) }
+            } catch (e: RuntimeException) {
+                // 전달 결과를 적지 못했다(DB 오류 등). relay가 다시 전달한다.
+                log.warn("판정 결과의 즉시 전달에 실패했다. {}", e.javaClass.simpleName)
+            }
         }
         return detail
     }

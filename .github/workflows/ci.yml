@@ -16,6 +16,7 @@ jobs:
   changes:
     # 바뀐 경로를 보고 빌드할 서비스 목록을 정한다.
     # - 서비스 디렉터리(auth, gateway, studio, review, catalog, store, order, payment)가 바뀌면 그 서비스만 돈다.
+    # - library 디렉터리(libs/<name>)가 바뀌면 그 library와, 그것을 includeBuild로 참조하는 서비스가 돈다.
     # - 루트 Gradle 파일(settings.gradle.kts, gradlew*, gradle/)이나 .github/workflows/가 바뀌면 전부 돈다.
     # - push와, diff를 구하지 못한 경우도 전부 돈다.
     # - 그 밖의 경로(문서 등)만 바뀌면 아무 서비스도 돌지 않는다.
@@ -33,7 +34,7 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
         run: |
-          all='["auth","gateway","studio","review","catalog","store","order","payment"]'
+          all='["auth","gateway","studio","review","catalog","store","order","payment","libs/outbox"]'
           if [ "$EVENT_NAME" != "pull_request" ] || ! files=$(git diff --name-only HEAD^1 HEAD); then
             echo "modules=$all" >> "$GITHUB_OUTPUT"
             echo "전체 실행"
@@ -45,17 +46,30 @@ jobs:
             echo "공통 파일 변경: 전체 실행"
             exit 0
           fi
+          # 바뀐 library와 그것을 참조하는 서비스. 참조는 서비스의 settings.gradle.kts에서 찾는다.
+          libs=""
+          users=""
+          for dir in libs/*/; do
+            lib=${dir%/}
+            if echo "$files" | grep -q "^$lib/"; then
+              libs="$libs $lib"
+              users="$users $(grep -l "includeBuild(\"../$lib\")" */settings.gradle.kts | cut -d/ -f1 | tr '\n' ' ')"
+            fi
+          done
           modules=""
           for m in auth gateway studio review catalog store order payment; do
-            if echo "$files" | grep -q "^$m/"; then
+            if echo "$files" | grep -q "^$m/" || echo " $users " | grep -q " $m "; then
               modules="$modules${modules:+,}\"$m\""
             fi
+          done
+          for lib in $libs; do
+            modules="$modules${modules:+,}\"$lib\""
           done
           echo "modules=[$modules]" >> "$GITHUB_OUTPUT"
           echo "실행: [$modules]"
 
   build:
-    # 체크 이름은 서비스 이름(auth, gateway, ...)이다.
+    # 체크 이름은 서비스 이름(auth, gateway, ...)이나 library 경로(libs/outbox)다.
     name: ${{ matrix.module }}
     needs: changes
     if: needs.changes.outputs.modules != '[]'

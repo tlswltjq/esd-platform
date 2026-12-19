@@ -1,5 +1,7 @@
 package com.esd.review.api
 
+import com.esd.outbox.OutboxRelay
+import com.esd.outbox.OutboxStore
 import com.esd.review.PostgresTestConfiguration
 import com.esd.review.storage.ReviewRepository
 import com.nimbusds.jose.JWSAlgorithm
@@ -16,6 +18,7 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentLinkedQueue
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
@@ -36,6 +39,8 @@ import tools.jackson.databind.json.JsonMapper
 class ReviewDecisionApiTest(
     @param:LocalServerPort private val port: Int,
     @param:Autowired private val reviewRepository: ReviewRepository,
+    @param:Autowired private val outboxStore: OutboxStore,
+    @param:Autowired private val outboxRelay: OutboxRelay,
 ) {
     private val client: HttpClient = HttpClient.newHttpClient()
     private val jsonMapper = JsonMapper.builder().build()
@@ -97,30 +102,81 @@ class ReviewDecisionApiTest(
     }
 
     @Test
-    @DisplayName("studio가 받지 않으면 502 REVIEW-008이고 판정은 남지 않는다. 다시 판정하면 된다")
-    fun failsWhenStudioRejects() {
-        listOf(500, 503, 401, 403, 404, 409, 400).forEach { status ->
+    @DisplayName("판정하면 outbox에 한 행이 남고, 바로 전달돼 발행된 것으로 적힌다. key는 심사 id다")
+    fun publishesThroughOutbox() {
+        val id = receive()
+
+        approve(id)
+
+        val row = outbox(id).single()
+        assertEquals("REVIEW_RESULT", row.type)
+        assertEquals(1, row.attempts)
+        assertNotNull(row.publishedAt)
+        assertNull(row.failedAt)
+        // 보낸 본문은 outbox에 저장한 payload 그대로다.
+        assertEquals(row.payload, FakeStudio.receivedFor(id).single().body)
+    }
+
+    @Test
+    @DisplayName("studio가 5xx로 답해도 판정은 저장되고 200이다. relay가 다시 전달한다")
+    fun relayDeliversAfterFailure() {
+        val id = receive()
+        FakeStudio.status = 503
+
+        val response = reject(id, "사유")
+
+        assertEquals(200, response.statusCode(), response.body())
+        assertEquals("REJECTED", reviewRepository.findById(id).orElseThrow().status)
+        val pending = outbox(id).single()
+        assertEquals(1, pending.attempts)
+        assertNull(pending.publishedAt)
+        assertNull(pending.failedAt)
+        assertTrue(pending.nextAttemptAt.isAfter(pending.createdAt))
+
+        // 다음 시도 시각 전에는 relay가 집지 않는다.
+        FakeStudio.status = 200
+        outboxRelay.run()
+        assertEquals(1, FakeStudio.receivedFor(id).size)
+
+        awaitDue(id)
+        outboxRelay.run()
+
+        val published = outbox(id).single()
+        assertEquals(2, published.attempts)
+        assertNotNull(published.publishedAt)
+        val sent = FakeStudio.receivedFor(id)
+        assertEquals(2, sent.size)
+        assertEquals(sent[0].body, sent[1].body)
+
+        // 발행된 것은 다시 보내지 않는다.
+        outboxRelay.run()
+        assertEquals(2, FakeStudio.receivedFor(id).size)
+    }
+
+    @Test
+    @DisplayName("studio가 4xx로 거절하면 판정은 그대로고 outbox에 실패로 남는다. 다시 보내지 않는다")
+    fun rejectedResultIsNotRetried() {
+        listOf(400, 401, 403, 404, 409).forEach { status ->
             val id = receive()
             FakeStudio.status = status
 
             val response = approve(id)
 
-            assertEquals(502, response.statusCode(), "studio $status: ${response.body()}")
-            assertEquals("application/problem+json", response.headers().firstValue("Content-Type").orElse(""))
-            assertTrue(response.body().contains("\"code\":\"REVIEW-008\""), response.body())
-            val stored = reviewRepository.findById(id).orElseThrow()
-            assertEquals("REQUESTED", stored.status)
-            assertNull(stored.decidedBy)
+            assertEquals(200, response.statusCode(), "studio $status: ${response.body()}")
+            assertEquals("APPROVED", reviewRepository.findById(id).orElseThrow().status)
+            val failed = outbox(id).single()
+            assertNotNull(failed.failedAt)
+            assertEquals(status, failed.failedStatus)
+            assertNull(failed.publishedAt)
 
-            // 대기 목록에 그대로 있고, studio가 돌아오면 다른 판정도 할 수 있다.
             FakeStudio.status = 200
-            assertEquals(200, reject(id, "사유").statusCode())
-            assertEquals("REJECTED", reviewRepository.findById(id).orElseThrow().status)
+            outboxRelay.run()
+            assertEquals(1, FakeStudio.receivedFor(id).size)
         }
     }
 
     @Test
-    @DisplayName("같은 판정을 다시 보내거나 다른 판정이 거절될 때는 studio에 다시 알리지 않는다")
+    @DisplayName("같은 판정을 다시 보내거나 다른 판정이 거절될 때는 outbox에 더 넣지 않고 studio에 다시 알리지 않는다")
     fun doesNotSendAgain() {
         val id = receive()
         approve(id)
@@ -128,6 +184,7 @@ class ReviewDecisionApiTest(
         assertEquals(200, approve(id, REVIEWER_B).statusCode())
         assertEquals(409, reject(id, "뒤늦은 반려").statusCode())
 
+        assertEquals(1, outbox(id).size)
         assertEquals(1, FakeStudio.receivedFor(id).size)
     }
 
@@ -350,6 +407,15 @@ class ReviewDecisionApiTest(
             assertEquals(expected, send("POST", "/reviews/$id/rejection", token, """{"reason":"사유"}""").statusCode())
         }
         assertEquals("REQUESTED", reviewRepository.findById(id).orElseThrow().status)
+    }
+
+    // 그 심사의 outbox 행을 넣은 순서대로 읽는다.
+    private fun outbox(id: String) = outboxStore.findByKey(id)
+
+    // 그 심사의 outbox에서 다음 시도 시각이 지날 때까지 기다린다.
+    private fun awaitDue(id: String) {
+        val wait = outbox(id).maxOf { it.nextAttemptAt }.toEpochMilli() - System.currentTimeMillis() + 50
+        if (wait > 0) Thread.sleep(wait)
     }
 
     private fun approve(id: String, reviewerId: String = REVIEWER_A): HttpResponse<String> =

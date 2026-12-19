@@ -1,0 +1,36 @@
+package com.esd.outbox
+
+import org.springframework.boot.autoconfigure.AutoConfiguration
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
+import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Configuration
+import org.springframework.jdbc.core.simple.JdbcClient
+import org.springframework.scheduling.annotation.EnableScheduling
+import org.springframework.transaction.support.TransactionTemplate
+
+// 이 library를 classpath에 둔 서비스에 outbox의 bean을 등록한다(Spring Boot 자동 설정).
+// 서비스의 component scan 범위(com.esd.<서비스>) 밖이라 여기서 직접 만든다.
+// 서비스가 줄 것: OutboxSender 구현 bean 하나, table outbox, JdbcClient와 TransactionTemplate(Spring Boot가 만든다).
+// 설정: esd.outbox.enabled(기본 true, 주기 실행 여부), esd.outbox.interval(기본 1s).
+@AutoConfiguration
+class OutboxAutoConfiguration {
+    @Bean
+    fun outboxStore(jdbcClient: JdbcClient): OutboxStore = OutboxStore(jdbcClient)
+
+    @Bean
+    fun outboxDeliverer(outboxStore: OutboxStore, outboxSender: OutboxSender): OutboxDeliverer =
+        OutboxDeliverer(outboxStore, outboxSender)
+
+    @Bean
+    fun outboxRelay(outboxDeliverer: OutboxDeliverer, transactionTemplate: TransactionTemplate): OutboxRelay =
+        OutboxRelay(outboxDeliverer, transactionTemplate)
+
+    // false면 relay를 주기 실행하지 않는다. outbox에는 계속 쌓이고, 서비스가 하는 즉시 전달만 남는다.
+    @Configuration(proxyBeanMethods = false)
+    @EnableScheduling
+    @ConditionalOnProperty("esd.outbox.enabled", havingValue = "true", matchIfMissing = true)
+    class Scheduling {
+        @Bean
+        fun outboxRelayScheduler(outboxRelay: OutboxRelay): OutboxRelayScheduler = OutboxRelayScheduler(outboxRelay)
+    }
+}

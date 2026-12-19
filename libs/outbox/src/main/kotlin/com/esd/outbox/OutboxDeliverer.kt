@@ -1,0 +1,38 @@
+package com.esd.outbox
+
+import java.time.Instant
+
+// outbox의 한 건을 잠그고, 보내고, 결과를 적는다.
+// 호출한 쪽이 연 transaction 안에서 실행한다. 한 번 호출에 한 건이고, 한 건마다 transaction 하나로 한다.
+// 보내는 동안 그 행의 잠금과 DB 연결을 쥔다. 다른 행의 insert나 전달은 막지 않는다.
+class OutboxDeliverer(
+    private val outboxStore: OutboxStore,
+    private val outboxSender: OutboxSender,
+) {
+    // 시도할 시각이 된 것 가운데 가장 먼저 넣은 것을 전달한다. relay가 쓴다.
+    fun deliverNextDue(now: Instant): Delivery = deliver(outboxStore.lockNextDue(now), now)
+
+    // 그 key의 가장 먼저 넣은 것을 지금 전달한다. 시도할 시각을 기다리지 않는다.
+    // 서비스가 업무 변경을 커밋한 직후 한 번 바로 전달할 때 쓴다.
+    fun deliverNextOf(key: String, now: Instant): Delivery = deliver(outboxStore.lockNextOfKey(key), now)
+
+    // 그 key에 아직 끝나지 않은 것이 있는가.
+    fun hasPending(key: String): Boolean = outboxStore.countPendingOfKey(key) > 0
+
+    private fun deliver(message: OutboxMessage?, now: Instant): Delivery {
+        if (message == null) {
+            return Delivery.NOTHING
+        }
+        return try {
+            outboxSender.send(message)
+            outboxStore.markPublished(message.id, now)
+            Delivery.DELIVERED
+        } catch (e: OutboxRejectedException) {
+            outboxStore.markFailed(message.id, e.status, now)
+            Delivery.REJECTED
+        } catch (e: OutboxUnavailableException) {
+            outboxStore.postpone(message.id, now.plus(OutboxBackoff.after(message.attempts + 1)))
+            Delivery.POSTPONED
+        }
+    }
+}
