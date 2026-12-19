@@ -1,0 +1,65 @@
+package com.esd.auth.storage
+
+import com.esd.auth.domain.AccountCredential
+import com.esd.auth.domain.AccountId
+import com.esd.auth.domain.AccountProfile
+import com.esd.auth.domain.AccountType
+import com.esd.auth.domain.DuplicateEmailException
+import com.esd.auth.domain.DuplicateLoginIdException
+import com.esd.auth.domain.NewAccount
+import java.time.Instant
+import org.hibernate.exception.ConstraintViolationException
+import org.springframework.dao.DataIntegrityViolationException
+import org.springframework.stereotype.Repository
+
+// Data Access 레이어. 계정의 저장소다(store = 저장소). table account를 읽고 쓴다.
+// domain 값을 받고 돌려준다. Entity와 JPA repository는 이 패키지 밖에서 쓰지 않는다.
+@Repository
+class AccountStore(
+    private val accountRepository: AccountRepository,
+) {
+    // 새 계정을 저장한다. 로그인 아이디가 겹치면 DuplicateLoginIdException, 타입과 이메일이 겹치면 DuplicateEmailException이다.
+    fun append(accountId: AccountId, account: NewAccount, createdAt: Instant) {
+        val entity = AccountEntity(
+            accountId = accountId.value,
+            loginId = account.loginId,
+            type = account.type.name,
+            email = account.email,
+            passwordHash = account.passwordHash,
+            createdAt = createdAt,
+        )
+        try {
+            // 유일 제약 위반을 여기서 알아채려고 바로 DB에 보낸다.
+            accountRepository.saveAndFlush(entity)
+        } catch (e: DataIntegrityViolationException) {
+            // 중복 확인을 동시에 통과한 요청은 여기서 걸린다. 중복 확인이 던지는 것과 같은 예외로 바꾼다.
+            val violated = (e.cause as? ConstraintViolationException)?.constraintName.orEmpty()
+            when {
+                violated.contains(AccountEntity.UNIQUE_LOGIN_ID_CONSTRAINT) -> throw DuplicateLoginIdException()
+                violated.contains(AccountEntity.UNIQUE_TYPE_EMAIL_CONSTRAINT) -> throw DuplicateEmailException()
+                else -> throw e
+            }
+        }
+    }
+
+    fun existsByLoginId(loginId: String): Boolean = accountRepository.existsByLoginId(loginId)
+
+    fun existsByTypeAndEmail(type: AccountType, email: String): Boolean = accountRepository.existsByTypeAndEmail(type.name, email)
+
+    // 로그인에 필요한 값만 꺼낸다. 없는 아이디면 null이다.
+    fun findCredentialByLoginId(loginId: String): AccountCredential? = accountRepository.findByLoginId(loginId)?.let {
+        AccountCredential(accountId = AccountId(it.accountId), passwordHash = it.passwordHash)
+    }
+
+    // 없는 아이디면 null이다.
+    fun findTypeByLoginId(loginId: String): AccountType? = accountRepository.findByLoginId(loginId)?.let { AccountType.valueOf(it.type) }
+
+    // 없는 id면 null이다.
+    fun findProfile(accountId: AccountId): AccountProfile? = accountRepository.findById(accountId.value).orElse(null)?.let {
+        AccountProfile(accountId = accountId, loginId = it.loginId, type = AccountType.valueOf(it.type), email = it.email)
+    }
+
+    // 없는 id면 null이다.
+    fun findType(accountId: AccountId): AccountType? =
+        accountRepository.findById(accountId.value).orElse(null)?.let { AccountType.valueOf(it.type) }
+}

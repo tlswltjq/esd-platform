@@ -8,3 +8,9 @@ data class ActiveToken(
     val accountType: AccountType,
     val expiresAt: Instant,
 )
+
+// 저장된 액세스 토큰 한 건. 누구의 토큰이고 언제 만료되는지만 담는다. 만료됐을 수도 있다.
+data class StoredToken(
+    val accountId: AccountId,
+    val expiresAt: Instant,
+)
