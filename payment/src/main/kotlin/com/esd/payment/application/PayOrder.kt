@@ -4,7 +4,7 @@ import com.esd.outbox.OutboxInstantDeliverer
 import com.esd.payment.domain.AccountId
 import com.esd.payment.domain.OrderUnavailableException
 import com.esd.payment.domain.PayResult
-import com.esd.payment.domain.PaymentAppender
+import com.esd.payment.domain.PaymentStarter
 import com.esd.payment.domain.PaymentProcessor
 import com.esd.payment.domain.PaymentRequestValidator
 import org.springframework.stereotype.Service
@@ -23,7 +23,7 @@ import org.springframework.stereotype.Service
 @Service
 class PayOrder(
     private val paymentRequestValidator: PaymentRequestValidator,
-    private val paymentAppender: PaymentAppender,
+    private val paymentStarter: PaymentStarter,
     private val paymentProcessor: PaymentProcessor,
     private val outboxInstantDeliverer: OutboxInstantDeliverer,
 ) {
@@ -34,7 +34,7 @@ class PayOrder(
             // 1.
             outboxInstantDeliverer.deliverNow(orderId.value)
             // 2.
-            val started = paymentAppender.startIfAbsent(orderId, accountId)
+            val started = paymentStarter.startIfAbsent(orderId, accountId)
             if (started != null) {
                 // 3.
                 paymentProcessor.process(started).result()?.let { return it }

@@ -7,7 +7,7 @@ import org.springframework.stereotype.Component
 
 // Implement 레이어. 받은 액세스 토큰이 유효한지 DB에서 확인한다.
 @Component
-class AccessTokenReader(
+class ActiveTokenFinder(
     private val accessTokenRepository: AccessTokenRepository,
     private val accountRepository: AccountRepository,
 ) {

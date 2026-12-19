@@ -5,7 +5,7 @@ import com.esd.payment.domain.ChargeRequestValidator
 import com.esd.payment.domain.ChargeResult
 import com.esd.payment.domain.CurrentTime
 import com.esd.payment.domain.WalletReader
-import com.esd.payment.domain.WalletUpdater
+import com.esd.payment.domain.WalletBalanceChanger
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 
@@ -13,7 +13,7 @@ import org.springframework.transaction.annotation.Transactional
 @Service
 class ChargeWallet(
     private val chargeRequestValidator: ChargeRequestValidator,
-    private val walletUpdater: WalletUpdater,
+    private val walletBalanceChanger: WalletBalanceChanger,
     private val walletReader: WalletReader,
     private val currentTime: CurrentTime,
 ) {
@@ -25,11 +25,11 @@ class ChargeWallet(
         val request = chargeRequestValidator.validate(requestId, amount)
         val now = currentTime.now()
 
-        walletUpdater.lock(accountId, now)
+        walletBalanceChanger.lock(accountId, now)
 
         // 멱등하다. 같은 키의 충전이 있으면 잔액을 바꾸지 않고 그 충전을 돌려준다.
         walletReader.findCharged(accountId, request)?.let { return ChargeResult(it, created = false) }
 
-        return ChargeResult(walletUpdater.charge(accountId, request, now), created = true)
+        return ChargeResult(walletBalanceChanger.charge(accountId, request, now), created = true)
     }
 }

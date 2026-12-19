@@ -2,7 +2,7 @@ package com.esd.studio.application
 
 import com.esd.studio.domain.ReviewRequest
 import com.esd.studio.domain.ReviewRequestReader
-import com.esd.studio.domain.ReviewRequestUpdater
+import com.esd.studio.domain.ReviewRequestCloser
 import com.esd.studio.domain.ReviewResultValidator
 import java.time.Instant
 import org.springframework.stereotype.Service
@@ -13,7 +13,7 @@ import org.springframework.transaction.annotation.Transactional
 @Service
 class ReceiveReviewResult(
     private val reviewResultValidator: ReviewResultValidator,
-    private val reviewRequestUpdater: ReviewRequestUpdater,
+    private val reviewRequestCloser: ReviewRequestCloser,
     private val reviewRequestReader: ReviewRequestReader,
 ) {
     // 같은 결과를 다시 받아도 처음 것을 그대로 둔다.
@@ -21,7 +21,7 @@ class ReceiveReviewResult(
     fun execute(rawReviewRequestId: String, rawStatus: String, decidedAt: Instant, rawRejectionReason: String?): ReviewRequest {
         val result = reviewResultValidator.validate(rawReviewRequestId, rawStatus, decidedAt, rawRejectionReason)
 
-        reviewRequestUpdater.applyResult(result)
+        reviewRequestCloser.applyResult(result)
 
         return reviewRequestReader.get(result.reviewRequestId)
     }

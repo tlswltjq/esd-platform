@@ -6,7 +6,7 @@ import org.springframework.transaction.annotation.Transactional
 
 // Implement 레이어. 결제 생성을 맡는다.
 @Component
-class PaymentAppender(
+class PaymentStarter(
     private val paymentRepository: PaymentRepository,
     private val currentTime: CurrentTime,
 ) {

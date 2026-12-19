@@ -14,8 +14,8 @@ import org.springframework.transaction.annotation.Transactional
 @Component
 class PaymentProcessor(
     private val paymentUpdater: PaymentUpdater,
-    private val walletUpdater: WalletUpdater,
-    private val orderAdmitter: OrderAdmitter,
+    private val walletBalanceChanger: WalletBalanceChanger,
+    private val orderAdmissionRequester: OrderAdmissionRequester,
     private val outboxDeliverer: OutboxDeliverer,
     private val outboxAppender: OutboxAppender,
     private val currentTime: CurrentTime,
@@ -37,7 +37,7 @@ class PaymentProcessor(
         if (outboxDeliverer.hasPending(payment.orderId.value)) {
             throw OrderUnavailableException(null)
         }
-        return when (val admission = orderAdmitter.admit(payment)) {
+        return when (val admission = orderAdmissionRequester.admit(payment)) {
             is Admission.Refused -> {
                 paymentUpdater.cancelRefused(payment.id)
                 PayAttempt.Refused(admission.reason)
@@ -49,7 +49,7 @@ class PaymentProcessor(
     // 잔액에서 차감한다. 부족하면 결제를 취소한다.
     private fun pay(payment: Payment, order: OrderAdmission): PayAttempt {
         val now = currentTime.now()
-        return if (walletUpdater.pay(payment.accountId, payment.id, order.amount, now)) {
+        return if (walletBalanceChanger.pay(payment.accountId, payment.id, order.amount, now)) {
             PayAttempt.Paid(paymentUpdater.markPaid(payment.id, order, now), created = true)
         } else {
             PayAttempt.Insufficient(paymentUpdater.cancelInsufficient(payment.id, order))

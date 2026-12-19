@@ -67,7 +67,7 @@ data class OrderAdmission(
     fun isPayableWithWallet(): Boolean = currency == "KRW" && amount > 0
 }
 
-// admission에 대한 order의 답. OrderAdmitter가 돌려준다.
+// admission에 대한 order의 답. OrderAdmissionRequester가 돌려준다.
 sealed interface Admission {
     // 주문을 이 결제의 몫으로 잡았다.
     class Admitted(val order: OrderAdmission) : Admission
