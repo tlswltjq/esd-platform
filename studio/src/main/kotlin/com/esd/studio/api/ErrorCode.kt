@@ -32,8 +32,8 @@ enum class ErrorCode(
     DUPLICATE_BUILD_VERSION("STUDIO-015", HttpStatus.CONFLICT, "이 프로젝트에 이미 있는 빌드 버전입니다."),
     NOT_READY_FOR_REVIEW("STUDIO-016", HttpStatus.CONFLICT, "제목, 짧은 소개, 본문, 썸네일, 빌드, 장르(1~3개)를 준비해 주세요."),
     REVIEW_IN_PROGRESS("STUDIO-017", HttpStatus.CONFLICT, "이전 내용의 심사가 진행 중입니다."),
-    // 심사 서비스(review)가 심사 요청을 받지 못했다. 요청은 저장되지 않았다. 같은 요청을 다시 보내면 된다.
-    REVIEW_UNAVAILABLE("STUDIO-019", HttpStatus.BAD_GATEWAY, "심사 서비스에 요청을 전하지 못했습니다. 잠시 뒤 다시 요청해 주세요."),
+    // STUDIO-019는 쓰지 않는다. "심사 요청을 review에 전하지 못했다"(502)였고, 심사 요청을 outbox로 전달하면서 없어졌다(#409).
+    // 다른 뜻으로 다시 쓰지 않는다.
     INVALID_PAGE("STUDIO-018", HttpStatus.BAD_REQUEST, "page는 0~10000, size는 1~100이어야 합니다."),
 
     // review가 알린 심사 결과에 관한 오류. review에게 답한다.

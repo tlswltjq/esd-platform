@@ -1,5 +1,7 @@
 package com.esd.studio.api
 
+import com.esd.outbox.OutboxRelay
+import com.esd.outbox.OutboxStore
 import com.esd.studio.PostgresTestConfiguration
 import com.esd.studio.api.StudioClient.Companion.assertProblem
 import com.esd.studio.api.StudioClient.Companion.buildBody
@@ -16,6 +18,7 @@ import java.util.concurrent.Callable
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
@@ -34,6 +37,8 @@ import org.springframework.context.annotation.Import
 class ReviewRequestApiTest(
     @param:LocalServerPort private val port: Int,
     @param:Autowired private val reviewRequestRepository: ReviewRequestRepository,
+    @param:Autowired private val outboxStore: OutboxStore,
+    @param:Autowired private val outboxRelay: OutboxRelay,
 ) {
     private val studio = StudioClient(port)
 
@@ -116,25 +121,100 @@ class ReviewRequestApiTest(
     }
 
     @Test
-    @DisplayName("review가 받지 않으면 502이고 심사 요청은 저장되지 않는다. review가 돌아오면 같은 요청이 성공한다")
-    fun failsWhenReviewRejects() {
-        val projectId = studio.createProject("review-send-3")
+    @DisplayName("심사를 요청하면 outbox에 한 행이 남고, 바로 전달돼 발행된 것으로 적힌다. key는 프로젝트 id다")
+    fun publishesThroughOutbox() {
+        val projectId = studio.createProject("review-outbox-1")
         studio.makeReady(projectId)
 
-        listOf(500, 503, 401, 403, 400).forEach { status ->
-            FakeReview.status = status
-            val response = studio.post("/projects/$projectId/review-requests", """{"contentVersion":3}""")
+        val response = studio.post("/projects/$projectId/review-requests", """{"contentVersion":3}""")
 
-            assertProblem(response, 502, "STUDIO-019")
-            assertEquals(0, reviewRequestRepository.findAll().count { it.projectId == projectId }, "review의 답: $status")
-        }
-        assertTrue(studio.get("/projects/$projectId").body().contains(""""reviewRequest":null"""))
+        val row = outboxStore.findByKey(projectId).single()
+        assertEquals("REVIEW_REQUEST", row.type)
+        assertEquals(1, row.attempts)
+        assertNotNull(row.publishedAt)
+        assertNull(row.failedAt)
+        // 보낸 본문은 outbox에 저장한 payload 그대로다.
+        assertEquals(row.payload, FakeReview.receivedFor(field(response, "id")).single().body)
+    }
+
+    @Test
+    @DisplayName("review가 5xx로 답해도 심사 요청은 저장되고 201이다. relay가 다시 전달한다")
+    fun relayDeliversAfterFailure() {
+        val projectId = studio.createProject("review-outbox-2")
+        studio.makeReady(projectId)
+        FakeReview.status = 503
+
+        val response = studio.post("/projects/$projectId/review-requests", """{"contentVersion":3}""")
+
+        assertEquals(201, response.statusCode(), response.body())
+        val id = field(response, "id")
+        assertEquals("REQUESTED", reviewRequestRepository.findById(id).orElseThrow().status)
+        val pending = outboxStore.findByKey(projectId).single()
+        assertEquals(1, pending.attempts)
+        assertNull(pending.publishedAt)
+        assertNull(pending.failedAt)
+        assertTrue(pending.nextAttemptAt.isAfter(pending.createdAt))
+
+        // 다음 시도 시각 전에는 relay가 집지 않는다.
+        FakeReview.status = 201
+        outboxRelay.run()
+        assertEquals(1, FakeReview.receivedFor(id).size)
+
+        awaitDue(projectId)
+        outboxRelay.run()
+
+        val published = outboxStore.findByKey(projectId).single()
+        assertEquals(2, published.attempts)
+        assertNotNull(published.publishedAt)
+        val sent = FakeReview.receivedFor(id)
+        assertEquals(2, sent.size)
+        assertEquals(sent[0].body, sent[1].body)
+    }
+
+    @Test
+    @DisplayName("전달에 실패한 심사 요청을 다시 요청하면 relay를 기다리지 않고 바로 전달한 뒤 200이다")
+    fun requestingAgainDeliversNow() {
+        val projectId = studio.createProject("review-outbox-3")
+        studio.makeReady(projectId)
+        FakeReview.status = 500
+        val first = studio.post("/projects/$projectId/review-requests", """{"contentVersion":3}""")
+        assertEquals(201, first.statusCode(), first.body())
 
         FakeReview.status = 201
-        val retried = studio.post("/projects/$projectId/review-requests", """{"contentVersion":3}""")
+        val again = studio.post("/projects/$projectId/review-requests", """{"contentVersion":3}""")
 
-        assertEquals(201, retried.statusCode(), retried.body())
-        assertEquals(1, reviewRequestRepository.findAll().count { it.projectId == projectId })
+        assertEquals(200, again.statusCode(), again.body())
+        assertEquals(first.body(), again.body())
+        val row = outboxStore.findByKey(projectId).single()
+        assertEquals(2, row.attempts)
+        assertNotNull(row.publishedAt)
+        assertEquals(2, FakeReview.receivedFor(field(first, "id")).size)
+    }
+
+    @Test
+    @DisplayName("review가 4xx로 거절하면 201이고 심사 요청은 REQUESTED로 남는다. outbox에 실패로 남고 다시 보내지 않는다")
+    fun rejectedRequestIsNotRetried() {
+        listOf(400, 401, 403, 409).forEachIndexed { index, status ->
+            val projectId = studio.createProject("review-outbox-4-$index")
+            studio.makeReady(projectId)
+            FakeReview.status = status
+
+            val response = studio.post("/projects/$projectId/review-requests", """{"contentVersion":3}""")
+
+            assertEquals(201, response.statusCode(), "review $status: ${response.body()}")
+            val id = field(response, "id")
+            assertEquals("REQUESTED", reviewRequestRepository.findById(id).orElseThrow().status)
+            val failed = outboxStore.findByKey(projectId).single()
+            assertNotNull(failed.failedAt)
+            assertEquals(status, failed.failedStatus)
+            assertNull(failed.publishedAt)
+
+            // relay도, 같은 요청을 다시 보내는 것도 다시 전달하지 않는다.
+            FakeReview.status = 201
+            outboxRelay.run()
+            assertEquals(200, studio.post("/projects/$projectId/review-requests", """{"contentVersion":3}""").statusCode())
+            assertEquals(1, FakeReview.receivedFor(id).size)
+        }
     }
 
     @Test
@@ -240,5 +320,11 @@ class ReviewRequestApiTest(
         assertEquals(1, reviewRequestRepository.findAll().count { it.projectId == projectId })
         // review에도 한 번만 간다.
         assertEquals(1, FakeReview.received.size)
+    }
+
+    // 그 프로젝트의 outbox에서 다음 시도 시각이 지날 때까지 기다린다.
+    private fun awaitDue(projectId: String) {
+        val wait = outboxStore.findByKey(projectId).maxOf { it.nextAttemptAt }.toEpochMilli() - System.currentTimeMillis() + 50
+        if (wait > 0) Thread.sleep(wait)
     }
 }
