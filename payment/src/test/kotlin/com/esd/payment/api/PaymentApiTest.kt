@@ -6,15 +6,20 @@ import com.esd.payment.api.PaymentClient.Companion.field
 import com.esd.payment.api.PaymentClient.Companion.memberToken
 import com.esd.payment.api.PaymentClient.Companion.newBuyer
 import com.esd.payment.api.PaymentClient.Companion.number
+import com.esd.payment.application.RelayOutbox
+import com.esd.payment.storage.OutboxRepository
 import com.esd.payment.storage.PaymentRepository
 import com.esd.payment.storage.WalletEntryRepository
 import com.nimbusds.jose.crypto.MACVerifier
 import com.nimbusds.jwt.SignedJWT
+import java.time.Instant
 import java.util.Base64
+import java.util.UUID
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotEquals
+import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
@@ -25,6 +30,8 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.test.web.server.LocalServerPort
 import org.springframework.context.annotation.Import
+import org.springframework.jdbc.core.simple.JdbcClient
+import org.springframework.transaction.support.TransactionTemplate
 
 // 실제 포트에 서버를 띄운다. order 자리에는 가짜 서버(FakeOrder)를 세운다. 테스트마다 새 구매자와 새 주문을 쓴다.
 @Tag("db")
@@ -34,6 +41,10 @@ class PaymentApiTest(
     @param:LocalServerPort private val port: Int,
     @param:Autowired private val paymentRepository: PaymentRepository,
     @param:Autowired private val walletEntryRepository: WalletEntryRepository,
+    @param:Autowired private val outboxRepository: OutboxRepository,
+    @param:Autowired private val relayOutbox: RelayOutbox,
+    @param:Autowired private val transactionTemplate: TransactionTemplate,
+    @param:Autowired private val jdbcClient: JdbcClient,
 ) {
     private val payment = PaymentClient(port)
 
@@ -41,6 +52,19 @@ class PaymentApiTest(
     fun resetFakes() = FakeOrder.reset()
 
     private fun balance(token: String): Long = number(payment.get("/wallet", token), "balance")
+
+    // 그 주문의 outbox 행. 넣은 순서다.
+    private fun outbox(orderId: String) = jdbcSeq(orderId).map { outboxRepository.findById(it).orElseThrow() }
+
+    private fun jdbcSeq(orderId: String): List<String> =
+        jdbcClient.sql("select id from outbox where key = ? order by seq").param(orderId).query(String::class.java).list().filterNotNull()
+
+    // 그 주문의 outbox에서 가장 늦은 다음 시도 시각이 지날 때까지 기다린다.
+    private fun awaitDue(orderId: String) {
+        val latest = outbox(orderId).maxOf { it.nextAttemptAt }
+        val wait = latest.toEpochMilli() - System.currentTimeMillis() + 50
+        if (wait > 0) Thread.sleep(wait)
+    }
 
     private fun entries(buyerId: String) = walletEntryRepository.findAll().filter { it.accountId == buyerId }
 
@@ -69,7 +93,9 @@ class PaymentApiTest(
 
         val saved = paymentRepository.findById(id).orElseThrow()
         assertEquals(buyerId, saved.accountId)
-        assertTrue(saved.resultSent)
+        val sent = outbox(order.orderId).single()
+        assertEquals("""{"paymentId":"$id","outcome":"PAID"}""", sent.payload)
+        assertNotNull(sent.publishedAt)
         val entry = entries(buyerId).single { it.type == "PAYMENT" }
         assertEquals(id, entry.paymentId)
         assertNull(entry.requestId)
@@ -135,7 +161,7 @@ class PaymentApiTest(
         assertNull(order.paymentId)
         val canceled = paymentRepository.findAll().single { it.orderId == order.orderId }
         assertEquals("CANCELED", canceled.status)
-        assertTrue(canceled.resultSent)
+        assertNotNull(outbox(order.orderId).single().publishedAt)
 
         payment.charge(10000, token = buyer)
         val paid = payment.pay(order.orderId, buyer)
@@ -216,33 +242,67 @@ class PaymentApiTest(
     }
 
     @Test
-    @DisplayName("차감한 뒤 결과 전달에 실패하면 502다. 다시 요청하면 다시 차감하지 않고 결과를 전달한 뒤 200이다")
-    fun resendsPaidResult() {
+    @DisplayName("차감한 뒤 결과 전달에 실패해도 201이다. 결과는 outbox에 남고 relay가 전달해 주문이 PAID가 된다")
+    fun relayDeliversPaidResult() {
         val buyerId = newBuyer()
         val buyer = memberToken(buyerId)
         payment.charge(20000, token = buyer)
         val order = FakeOrder.put(buyerId, 12000)
         FakeOrder.failResultWith = 500
 
-        assertProblem(payment.pay(order.orderId, buyer), 502, "PAYMENT-012")
+        val paid = payment.pay(order.orderId, buyer)
+
+        assertEquals(201, paid.statusCode(), paid.body())
         assertEquals(8000, balance(buyer))
         assertEquals("PAYMENT_PROCESSING", order.status)
-        val paid = paymentRepository.findAll().single { it.orderId == order.orderId }
-        assertEquals("PAID", paid.status)
-        assertTrue(!paid.resultSent)
+        val pending = outbox(order.orderId).single()
+        assertEquals("PAYMENT_RESULT", pending.type)
+        assertEquals(1, pending.attempts)
+        assertNull(pending.publishedAt)
+        assertNull(pending.failedAt)
+
+        // 다음 시도 시각 전에는 relay가 집지 않는다.
+        FakeOrder.failResultWith = 0
+        relayOutbox.execute()
+        assertEquals("PAYMENT_PROCESSING", order.status)
+
+        awaitDue(order.orderId)
+        relayOutbox.execute()
+
+        assertEquals("PAID", order.status)
+        assertEquals(field(paid, "id"), order.paymentId)
+        val published = outbox(order.orderId).single()
+        assertEquals(2, published.attempts)
+        assertNotNull(published.publishedAt)
+        assertEquals(8000, balance(buyer))
+    }
+
+    @Test
+    @DisplayName("결과 전달에 실패한 결제를 다시 요청하면 relay를 기다리지 않고 바로 전달한 뒤 200이다")
+    fun replayDeliversPaidResult() {
+        val buyerId = newBuyer()
+        val buyer = memberToken(buyerId)
+        payment.charge(20000, token = buyer)
+        val order = FakeOrder.put(buyerId, 12000)
+        FakeOrder.failResultWith = 500
+        val paid = payment.pay(order.orderId, buyer)
+
+        // order가 여전히 응답하지 못해도 이미 결제한 주문은 200이다.
+        assertEquals(200, payment.pay(order.orderId, buyer).statusCode())
+        assertEquals("PAYMENT_PROCESSING", order.status)
 
         FakeOrder.failResultWith = 0
         val again = payment.pay(order.orderId, buyer)
 
         assertEquals(200, again.statusCode(), again.body())
-        assertEquals(paid.paymentId, field(again, "id"))
+        assertEquals(paid.body(), again.body())
         assertEquals(8000, balance(buyer))
         assertEquals("PAID", order.status)
-        assertTrue(paymentRepository.findById(paid.paymentId).orElseThrow().resultSent)
+        assertNotNull(outbox(order.orderId).single().publishedAt)
     }
 
     @Test
-    @DisplayName("잔액 부족의 취소를 전달하지 못해도 409다. 다음 요청이 취소를 먼저 전달하고 새 결제로 결제한다")
+    @DisplayName("잔액 부족의 취소를 전달하지 못해도 409다. 전달 전의 재요청은 502이고, 전달된 뒤에는 결제된다")
     fun resendsCanceledResult() {
         val buyerId = newBuyer()
         val buyer = memberToken(buyerId)
@@ -252,9 +312,10 @@ class PaymentApiTest(
 
         assertProblem(payment.pay(order.orderId, buyer), 409, "PAYMENT-010")
         assertEquals("PAYMENT_PROCESSING", order.status)
-        // 주문이 아직 잡혀 있고 전달이 또 실패하면 새 결제를 만들지 않는다.
+        // 주문이 아직 앞 결제의 몫으로 잡혀 있다. admission을 요청하지 않는다.
+        val admissions = FakeOrder.requestsFor(order.orderId, "payment-admission").size
         assertProblem(payment.pay(order.orderId, buyer), 502, "PAYMENT-012")
-        assertEquals(1, paymentRepository.findAll().count { it.orderId == order.orderId })
+        assertEquals(admissions, FakeOrder.requestsFor(order.orderId, "payment-admission").size)
 
         FakeOrder.failResultWith = 0
         payment.charge(10000, token = buyer)
@@ -264,6 +325,68 @@ class PaymentApiTest(
         assertEquals(3000, balance(buyer))
         assertEquals("PAID", order.status)
         assertEquals(field(paid, "id"), order.paymentId)
+        // CANCELED가 먼저, PAID가 다음이다.
+        assertEquals(listOf("CANCELED", "PAID"), outbox(order.orderId).map { Regex("\"outcome\":\"(\\w+)\"").find(it.payload)!!.groupValues[1] })
+        assertTrue(outbox(order.orderId).all { it.publishedAt != null })
+    }
+
+    @Test
+    @DisplayName("order가 결과를 4xx로 거절하면 실패로 남기고 다시 보내지 않는다")
+    fun rejectedResultIsNotRetried() {
+        val buyerId = newBuyer()
+        val buyer = memberToken(buyerId)
+        payment.charge(20000, token = buyer)
+        val order = FakeOrder.put(buyerId, 12000)
+        FakeOrder.failResultWith = 409
+
+        assertEquals(201, payment.pay(order.orderId, buyer).statusCode())
+
+        val failed = outbox(order.orderId).single()
+        assertNotNull(failed.failedAt)
+        assertEquals(409, failed.failedStatus)
+        assertNull(failed.publishedAt)
+
+        FakeOrder.failResultWith = 0
+        val sent = FakeOrder.requestsFor(order.orderId, "payment-result").size
+        Thread.sleep(1100)
+        relayOutbox.execute()
+        assertEquals(200, payment.pay(order.orderId, buyer).statusCode())
+
+        assertEquals(sent, FakeOrder.requestsFor(order.orderId, "payment-result").size)
+        assertEquals("PAYMENT_PROCESSING", order.status)
+    }
+
+    @Test
+    @DisplayName("같은 key의 앞선 것이 전달되지 않으면 뒤의 것을 보내지 않는다. 다른 key는 막지 않는다")
+    fun keepsOrderWithinKey() {
+        val buyerId = newBuyer()
+        val buyer = memberToken(buyerId)
+        payment.charge(50000, token = buyer)
+        val blocked = FakeOrder.put(buyerId, 12000)
+        val other = FakeOrder.put(buyerId, 12000)
+        FakeOrder.failResultWith = 500
+        payment.pay(blocked.orderId, buyer)
+        payment.pay(other.orderId, buyer)
+        // blocked 주문의 key에 뒤따르는 한 건을 더 넣는다.
+        val now = Instant.now()
+        transactionTemplate.executeWithoutResult {
+            outboxRepository.insert("obx_" + UUID.randomUUID().toString().replace("-", ""), "PAYMENT_RESULT", blocked.orderId, """{"paymentId":"pay_${"0".repeat(32)}","outcome":"CANCELED"}""", now)
+        }
+
+        // 앞선 것은 다음 시도 시각 전이다. 뒤의 것은 시각이 됐어도 집지 않는다.
+        relayOutbox.execute()
+        assertEquals(listOf(1, 0), outbox(blocked.orderId).map { it.attempts })
+
+        FakeOrder.failResultWith = 0
+        awaitDue(blocked.orderId)
+        relayOutbox.execute()
+
+        assertEquals("PAID", blocked.status)
+        assertEquals("PAID", other.status)
+        val rows = outbox(blocked.orderId)
+        assertNotNull(rows[0].publishedAt)
+        // 뒤의 것은 그 주문이 이미 PAID라 order가 409로 거절한다.
+        assertEquals(409, rows[1].failedStatus)
     }
 
     @Test

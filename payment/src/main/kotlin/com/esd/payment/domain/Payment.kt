@@ -12,8 +12,6 @@ data class Payment(
     val amount: Long?,
     val currency: String?,
     val status: PaymentStatus,
-    // 결과를 order에 전달했는가.
-    val resultSent: Boolean,
     val createdAt: Instant,
     val paidAt: Instant?,
 ) {

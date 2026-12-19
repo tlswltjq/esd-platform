@@ -11,3 +11,8 @@ order:
     # 테스트용 키. 운영 키가 아니다. order의 테스트 설정에 있는 payment 키와 같은 값이다.
     kid: payment-key-1
     key: cGF5bWVudC1rZXktcGF5bWVudC1rZXktcGF5bWVudC0=
+
+payment:
+  outbox:
+    # 테스트는 relay를 직접 호출한다. 주기 실행이 다른 테스트의 전달을 가로채지 않게 끈다.
+    enabled: false
