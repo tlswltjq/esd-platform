@@ -1,66 +1,62 @@
 package com.esd.review.api
 
-import com.sun.net.httpserver.HttpExchange
-import com.sun.net.httpserver.HttpServer
-import java.net.InetSocketAddress
+import com.esd.review.TestKafka
+import java.time.Duration
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.Executors
-import org.springframework.boot.test.context.TestConfiguration
-import org.springframework.context.annotation.Bean
-import org.springframework.test.context.DynamicPropertyRegistrar
+import org.apache.kafka.clients.consumer.ConsumerConfig
+import org.apache.kafka.clients.consumer.KafkaConsumer
+import org.apache.kafka.common.serialization.StringDeserializer
 
-// studio 서비스 자리에 세우는 가짜 HTTP 서버. JDK에 든 HttpServer를 쓴다. 새 의존성이 없다.
-// 받은 요청을 모두 기록하고, 정해 둔 상태 코드로 답한다. 테스트 JVM에 하나만 뜬다.
+// studio 서비스 자리에 세우는 가짜다. Kafka topic review.review-decided를 읽어 받은 메시지를 모두 기록한다.
+// 테스트 JVM에 하나만 뜬다. 처음 쓸 때 읽기 시작하고, group이 처음이라 topic의 처음부터 읽는다.
 object FakeStudio {
-    class Received(val method: String, val path: String, val token: String?, val contentType: String?, val body: String)
+    class Received(val topic: String, val key: String?, val headers: Map<String, String>, val body: String)
 
-    private val server: HttpServer = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
     val received = CopyOnWriteArrayList<Received>()
 
-    // 다음 요청들에 답할 상태 코드. 실제 studio는 결과를 적으면 200으로 답한다.
+    // true면 판정 결과의 발행이 실패한다(TestOutboxSender). broker에 닿지 못하는 상황이다.
     @Volatile
-    var status: Int = 200
+    var failPublish: Boolean = false
 
-    val url: String get() = "http://127.0.0.1:${server.address.port}"
+    // 읽은 메시지의 event-id(outbox 행 id).
+    private val consumed = ConcurrentHashMap.newKeySet<String>()
 
     init {
-        server.executor = Executors.newCachedThreadPool()
-        server.createContext("/") { exchange -> handle(exchange) }
-        server.start()
+        Thread(::consume, "fake-studio-consumer").apply { isDaemon = true }.start()
     }
 
     fun reset() {
-        status = 200
+        failPublish = false
         received.clear()
     }
 
-    // 그 심사 id로 온 요청들.
-    fun receivedFor(reviewRequestId: String): List<Received> = received.filter { it.body.contains("\"$reviewRequestId\"") }
+    // 그 심사 id가 key인 메시지들.
+    fun receivedFor(reviewRequestId: String): List<Received> = received.filter { it.key == reviewRequestId }
 
-    private fun handle(exchange: HttpExchange) {
-        val body = exchange.requestBody.readAllBytes().toString(Charsets.UTF_8)
-        received.add(
-            Received(
-                method = exchange.requestMethod,
-                path = exchange.requestURI.path,
-                token = exchange.requestHeaders.getFirst("X-Internal-Token"),
-                contentType = exchange.requestHeaders.getFirst("Content-Type"),
-                body = body,
-            ),
-        )
-        try {
-            exchange.sendResponseHeaders(status, -1)
-        } finally {
-            exchange.close()
+    // 그 event-id의 메시지를 읽을 때까지 기다린다(10초까지).
+    fun awaitConsumed(eventId: String) {
+        val deadline = System.nanoTime() + 10_000_000_000
+        while (eventId !in consumed && System.nanoTime() < deadline) {
+            Thread.sleep(5)
         }
     }
-}
 
-// 이 설정을 가져온 테스트는 review가 가짜 studio를 부른다. 가져오지 않은 테스트는 아무도 듣지 않는 주소를 부른다.
-@TestConfiguration(proxyBeanMethods = false)
-class FakeStudioConfiguration {
-    @Bean
-    fun fakeStudioUrl(): DynamicPropertyRegistrar = DynamicPropertyRegistrar { registry ->
-        registry.add("studio.url") { FakeStudio.url }
+    private fun consume() {
+        val props = mapOf<String, Any>(
+            ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG to TestKafka.bootstrapServers,
+            ConsumerConfig.GROUP_ID_CONFIG to "fake-studio",
+            ConsumerConfig.AUTO_OFFSET_RESET_CONFIG to "earliest",
+        )
+        KafkaConsumer(props, StringDeserializer(), StringDeserializer()).use { consumer ->
+            consumer.subscribe(listOf("review.review-decided"))
+            while (true) {
+                consumer.poll(Duration.ofMillis(100)).forEach { record ->
+                    val headers = record.headers().associate { it.key() to String(it.value(), Charsets.UTF_8) }
+                    received.add(Received(record.topic(), record.key(), headers, record.value()))
+                    headers["event-id"]?.let { consumed.add(it) }
+                }
+            }
+        }
     }
 }

@@ -33,7 +33,7 @@ class CatalogUnreachableApiTest(
         studio.makeReady(projectId)
         val reviewRequestId = field(studio.post("/projects/$projectId/review-requests", """{"contentVersion":3}"""), "id")
         val approval = """{"reviewRequestId":"$reviewRequestId","status":"APPROVED","decidedAt":"2026-12-16T01:02:03Z","rejectionReason":null}"""
-        assertEquals(200, studio.post("/internal/review-results", approval, InternalTokens.signService()).statusCode())
+        StudioClient.publishReviewResult(approval)
 
         val response = studio.post("/projects/$projectId/release-requests", """{"contentVersion":3}""")
 

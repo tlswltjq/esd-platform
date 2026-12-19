@@ -4,16 +4,11 @@ import com.esd.outbox.OutboxRelay
 import com.esd.outbox.OutboxStore
 import com.esd.review.PostgresTestConfiguration
 import com.esd.review.storage.ReviewJpaRepository
-import com.nimbusds.jose.JWSAlgorithm
-import com.nimbusds.jose.crypto.MACVerifier
-import com.nimbusds.jwt.SignedJWT
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
-import java.time.Duration
 import java.time.Instant
-import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.ConcurrentLinkedQueue
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -32,9 +27,9 @@ import org.springframework.context.annotation.Import
 import tools.jackson.databind.json.JsonMapper
 
 // 실제 포트에 서버를 띄우고, 게이트웨이 대신 테스트가 서명한 내부 토큰으로 심사자의 판정을 보낸다.
-// 판정을 알릴 studio 자리에는 가짜 서버(FakeStudio)를 세운다.
+// 판정 결과를 읽는 studio 자리에는 가짜 consumer(FakeStudio)를 세운다.
 @Tag("db")
-@Import(PostgresTestConfiguration::class, FakeStudioConfiguration::class)
+@Import(PostgresTestConfiguration::class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class ReviewDecisionApiTest(
     @param:LocalServerPort private val port: Int,
@@ -51,7 +46,7 @@ class ReviewDecisionApiTest(
     }
 
     @Test
-    @DisplayName("승인하면 studio에 결과를 한 번 알린다. 본문은 심사 id, 상태, 판정 시각이고 사유는 null이다")
+    @DisplayName("승인하면 topic review.review-decided에 결과를 한 번 발행한다. key는 심사 id, 본문은 심사 id, 상태, 판정 시각이고 사유는 null이다")
     fun sendsApprovalToStudio() {
         val id = receive()
 
@@ -59,9 +54,10 @@ class ReviewDecisionApiTest(
 
         assertEquals(200, response.statusCode(), response.body())
         val sent = FakeStudio.receivedFor(id).single()
-        assertEquals("POST", sent.method)
-        assertEquals("/internal/review-results", sent.path)
-        assertTrue(sent.contentType.orEmpty().startsWith("application/json"), sent.contentType)
+        assertEquals("review.review-decided", sent.topic)
+        assertEquals(id, sent.key)
+        assertEquals("REVIEW_RESULT", sent.headers["event-type"])
+        assertEquals(outbox(id).single().id, sent.headers["event-id"])
         val body = jsonMapper.readTree(sent.body)
         assertEquals(id, body["reviewRequestId"].asString())
         assertEquals("APPROVED", body["status"].asString())
@@ -83,25 +79,6 @@ class ReviewDecisionApiTest(
     }
 
     @Test
-    @DisplayName("studio를 부를 때 iss=review, aud=studio이고 sub가 없는 60초짜리 서비스 토큰을 싣는다")
-    fun signsServiceToken() {
-        val id = receive()
-
-        approve(id)
-
-        val jwt = SignedJWT.parse(FakeStudio.receivedFor(id).single().token)
-        assertEquals(JWSAlgorithm.HS256, jwt.header.algorithm)
-        assertEquals("review-test-key", jwt.header.keyID)
-        assertTrue(jwt.verify(MACVerifier(Base64.getDecoder().decode("cmV2aWV3LXRvLXN0dWRpby10ZXN0LWtleS0zMmJ5dGU="))))
-        val claims = jwt.jwtClaimsSet
-        assertEquals("review", claims.issuer)
-        assertEquals(listOf("studio"), claims.audience)
-        assertNull(claims.subject)
-        assertNull(claims.getClaim("account_type"))
-        assertEquals(Duration.ofSeconds(60), Duration.between(claims.issueTime.toInstant(), claims.expirationTime.toInstant()))
-    }
-
-    @Test
     @DisplayName("판정하면 outbox에 한 행이 남고, 바로 전달돼 발행된 것으로 적힌다. key는 심사 id다")
     fun publishesThroughOutbox() {
         val id = receive()
@@ -113,15 +90,15 @@ class ReviewDecisionApiTest(
         assertEquals(1, row.attempts)
         assertNotNull(row.publishedAt)
         assertNull(row.failedAt)
-        // 보낸 본문은 outbox에 저장한 payload 그대로다.
+        // 발행한 본문은 outbox에 저장한 payload 그대로다.
         assertEquals(row.payload, FakeStudio.receivedFor(id).single().body)
     }
 
     @Test
-    @DisplayName("studio가 5xx로 답해도 판정은 저장되고 200이다. relay가 다시 전달한다")
+    @DisplayName("발행에 실패해도 판정은 저장되고 200이다. relay가 다시 발행한다")
     fun relayDeliversAfterFailure() {
         val id = receive()
-        FakeStudio.status = 503
+        FakeStudio.failPublish = true
 
         val response = reject(id, "사유")
 
@@ -134,9 +111,9 @@ class ReviewDecisionApiTest(
         assertTrue(pending.nextAttemptAt.isAfter(pending.createdAt))
 
         // 다음 시도 시각 전에는 relay가 집지 않는다.
-        FakeStudio.status = 200
+        FakeStudio.failPublish = false
         outboxRelay.run()
-        assertEquals(1, FakeStudio.receivedFor(id).size)
+        assertEquals(0, FakeStudio.receivedFor(id).size)
 
         awaitDue(id)
         outboxRelay.run()
@@ -144,39 +121,15 @@ class ReviewDecisionApiTest(
         val published = outbox(id).single()
         assertEquals(2, published.attempts)
         assertNotNull(published.publishedAt)
-        val sent = FakeStudio.receivedFor(id)
-        assertEquals(2, sent.size)
-        assertEquals(sent[0].body, sent[1].body)
+        assertEquals(published.payload, FakeStudio.receivedFor(id).single().body)
 
         // 발행된 것은 다시 보내지 않는다.
         outboxRelay.run()
-        assertEquals(2, FakeStudio.receivedFor(id).size)
+        assertEquals(1, FakeStudio.receivedFor(id).size)
     }
 
     @Test
-    @DisplayName("studio가 4xx로 거절하면 판정은 그대로고 outbox에 실패로 남는다. 다시 보내지 않는다")
-    fun rejectedResultIsNotRetried() {
-        listOf(400, 401, 403, 404, 409).forEach { status ->
-            val id = receive()
-            FakeStudio.status = status
-
-            val response = approve(id)
-
-            assertEquals(200, response.statusCode(), "studio $status: ${response.body()}")
-            assertEquals("APPROVED", reviewJpaRepository.findById(id).orElseThrow().status)
-            val failed = outbox(id).single()
-            assertNotNull(failed.failedAt)
-            assertEquals(status, failed.failedStatus)
-            assertNull(failed.publishedAt)
-
-            FakeStudio.status = 200
-            outboxRelay.run()
-            assertEquals(1, FakeStudio.receivedFor(id).size)
-        }
-    }
-
-    @Test
-    @DisplayName("같은 판정을 다시 보내거나 다른 판정이 거절될 때는 outbox에 더 넣지 않고 studio에 다시 알리지 않는다")
+    @DisplayName("같은 판정을 다시 보내거나 다른 판정이 거절될 때는 outbox에 더 넣지 않고 다시 발행하지 않는다")
     fun doesNotSendAgain() {
         val id = receive()
         approve(id)
@@ -189,7 +142,7 @@ class ReviewDecisionApiTest(
     }
 
     @Test
-    @DisplayName("사유가 틀렸거나 없는 심사면 studio를 부르지 않는다")
+    @DisplayName("사유가 틀렸거나 없는 심사면 발행하지 않는다")
     fun doesNotSendWhenRejectedEarly() {
         val id = receive()
 
@@ -351,7 +304,7 @@ class ReviewDecisionApiTest(
                 assertEquals(if (decision == stored.status) 200 else 409, status, "$decision ${stored.status} $statuses")
             }
             assertEquals(stored.status == "REJECTED", stored.rejectionReason != null)
-            // studio에는 남은 판정 하나만 간다.
+            // 남은 판정 하나만 발행된다.
             val sent = FakeStudio.receivedFor(id).single()
             assertEquals(stored.status, jsonMapper.readTree(sent.body)["status"].asString())
         }

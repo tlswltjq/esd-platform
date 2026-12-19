@@ -20,7 +20,7 @@ import org.springframework.test.annotation.DirtiesContext
 // relay의 주기 실행을 켠 서버를 띄운다. 다른 테스트의 전달을 가로채지 않게 이 클래스가 끝나면 컨텍스트를 닫는다.
 @Tag("db")
 @DirtiesContext
-@Import(PostgresTestConfiguration::class, FakeStudioConfiguration::class)
+@Import(PostgresTestConfiguration::class)
 @SpringBootTest(
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
     properties = ["esd.outbox.enabled=true", "esd.outbox.interval=200ms"],
@@ -32,21 +32,22 @@ class OutboxRelaySchedulerTest(
     private val client: HttpClient = HttpClient.newHttpClient()
 
     @Test
-    @DisplayName("즉시 전달에 실패한 판정 결과를 심사자가 다시 판정하지 않아도 scheduler가 studio에 전달한다")
+    @DisplayName("즉시 발행에 실패한 판정 결과를 심사자가 다시 판정하지 않아도 scheduler가 발행한다")
     fun deliversOnSchedule() {
         val id = receive()
         FakeStudio.reset()
-        FakeStudio.status = 500
+        FakeStudio.failPublish = true
         assertEquals(200, send("POST", "/reviews/$id/approval", InternalTokens.signAccount(), null).statusCode())
         assertEquals("APPROVED", reviewJpaRepository.findById(id).orElseThrow().status)
 
-        FakeStudio.status = 200
+        FakeStudio.failPublish = false
         val deadline = System.currentTimeMillis() + 10000
-        while (System.currentTimeMillis() < deadline && FakeStudio.receivedFor(id).size < 2) {
+        while (System.currentTimeMillis() < deadline && FakeStudio.receivedFor(id).isEmpty()) {
             Thread.sleep(100)
         }
 
-        assertEquals(2, FakeStudio.receivedFor(id).size)
+        assertEquals(1, FakeStudio.receivedFor(id).size)
+        FakeStudio.reset()
     }
 
     private fun send(method: String, path: String, token: String, body: String?): HttpResponse<String> {

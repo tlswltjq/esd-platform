@@ -12,7 +12,7 @@ class OutboxAppender(
     private val outboxStore: OutboxStore,
     private val jsonMapper: JsonMapper,
 ) {
-    // 방금 남긴 판정의 결과. payload는 studio의 POST /internal/review-results가 받는 본문과 같다.
+    // 방금 남긴 판정의 결과. payload는 topic review.review-decided에 발행되는 본문이다.
     fun appendReviewResult(review: Review) {
         val decision = review.decision ?: throw IllegalStateException("판정이 없는 심사는 알리지 않는다")
         val payload = jsonMapper.writeValueAsString(

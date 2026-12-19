@@ -399,6 +399,6 @@ class ReleaseRequestApiTest(
     private fun sendResult(reviewRequestId: String, status: String, reason: String?) {
         val reasonJson = reason?.let { "\"$it\"" } ?: "null"
         val body = """{"reviewRequestId":"$reviewRequestId","status":"$status","decidedAt":"2026-12-16T01:02:03Z","rejectionReason":$reasonJson}"""
-        assertEquals(200, studio.post("/internal/review-results", body, InternalTokens.signService()).statusCode())
+        StudioClient.publishReviewResult(body)
     }
 }

@@ -8,7 +8,7 @@ import java.time.Instant
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 
-// Business 레이어. review가 알린 심사 결과(승인, 반려)를 심사 요청에 적는다.
+// Business 레이어. review가 발행한 심사 결과(승인, 반려)를 심사 요청에 적는다. ReviewResultConsumer가 호출한다.
 // 결과가 적히면 그 요청은 더 이상 진행 중이 아니라서, 창작자는 내용을 고쳐 다시 심사를 요청할 수 있다.
 @Service
 class ReceiveReviewResult(
