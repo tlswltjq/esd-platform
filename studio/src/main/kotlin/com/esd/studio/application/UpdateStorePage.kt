@@ -5,8 +5,8 @@ import com.esd.studio.domain.ProjectDetail
 import com.esd.studio.domain.ProjectDetailReader
 import com.esd.studio.domain.ProjectReader
 import com.esd.studio.domain.ProjectUpdater
-import com.esd.studio.domain.StaleContentVersionException
 import com.esd.studio.domain.StorePageInput
+import com.esd.studio.domain.StorePageUpdateChecker
 import com.esd.studio.domain.StorePageValidator
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -17,6 +17,7 @@ import org.springframework.transaction.annotation.Transactional
 class UpdateStorePage(
     private val storePageValidator: StorePageValidator,
     private val projectReader: ProjectReader,
+    private val storePageUpdateChecker: StorePageUpdateChecker,
     private val projectUpdater: ProjectUpdater,
     private val projectDetailReader: ProjectDetailReader,
 ) {
@@ -26,9 +27,7 @@ class UpdateStorePage(
         val storePage = storePageValidator.validate(input)
 
         val project = projectReader.getOwnedForUpdate(rawProjectId, creatorId)
-        if (project.contentVersion != contentVersion) {
-            throw StaleContentVersionException()
-        }
+        storePageUpdateChecker.check(project, contentVersion)
 
         val updated = project.withStorePage(storePage)
         projectUpdater.update(updated)
