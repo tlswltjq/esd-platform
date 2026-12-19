@@ -512,10 +512,11 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 |---|---|---|
 | `api` | Presentation | `...Controller`, 요청·응답 타입 |
 | `application` | Business | 기능 하나에 클래스 하나. 동사로 시작한다 (`RegisterAccount`, `Login`, `GetMyAccount`) |
-| `domain` | Implement | 맡은 일을 이름 끝에 적는다 (`AccountReader`, `AccountAppender`, `PasswordHasher`). 다른 서비스 호출의 port도 같다 (`CatalogProductReader`, `ReleaseSender`) |
+| `domain` | Implement | 맡은 일을 이름 끝에 적는다 (`OrderPlacer`, `DuplicateAccountChecker`, `PasswordHasher`). 다른 서비스 호출의 port도 같다 (`CatalogProductReader`, `ReleaseSender`) |
 | `storage` | Data Access | `...Entity`, `...Repository`. port의 구현은 `Http` + port 이름 (`HttpCatalogProductReader`, `HttpReleaseSender`) |
 
-- Business 클래스는 `@Service`이고 공개 메서드는 `execute` 하나다. 그 기능의 흐름만 적는다.
+- Business 클래스는 `@Service`이고 공개 메서드는 `execute` 하나다. 그 기능의 흐름만 적는다. 조건 판단, 값 조립, 반복, 예외를 잡아 다시 처리하는 일은 Implement로 내린다.
+- Implement의 이름은 table이 아니라 업무에서 하는 일로 짓는다(`OrderPlacer` = 주문을 넣는다, `OrderableProductFinder` = 주문할 수 있는 상품을 찾는다). `...Reader`, `...Appender`, `...Updater`는 조회나 저장만 할 때 쓴다. 판단이 들어가면 그 판단을 이름으로 가진 Implement를 따로 둔다. 이미 있는 이름은 그 class를 고칠 때 맞춘다([#415][issue-415]).
 - Implement 클래스는 `@Component`다. port는 interface이고 구현(`storage`)이 `@Component`다. `domain`의 나머지 타입(값, 예외)은 레이어 사이를 오가는 타입이다.
 - 트랜잭션은 Business에서 연다. 여러 DB 작업을 하나로 묶어야 할 때만 연다.
 - 참조 규칙과 패키지 배치는 테스트(`LayerRulesTest`, ArchUnit)가 검사한다.
@@ -638,6 +639,7 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 [issue-408]: https://github.com/tlswltjq/esd-platform/issues/408
 [issue-409]: https://github.com/tlswltjq/esd-platform/issues/409
 [issue-410]: https://github.com/tlswltjq/esd-platform/issues/410
+[issue-415]: https://github.com/tlswltjq/esd-platform/issues/415
 [issue-420]: https://github.com/tlswltjq/esd-platform/issues/420
 [issue-323]: https://github.com/tlswltjq/esd-platform/issues/323
 [issue-357]: https://github.com/tlswltjq/esd-platform/issues/357

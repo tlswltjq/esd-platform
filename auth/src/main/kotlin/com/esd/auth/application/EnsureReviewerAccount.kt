@@ -1,10 +1,8 @@
 package com.esd.auth.application
 
 import com.esd.auth.domain.AccountAppender
-import com.esd.auth.domain.AccountReader
 import com.esd.auth.domain.AccountType
-import com.esd.auth.domain.DuplicateEmailException
-import com.esd.auth.domain.LoginIdTakenByOtherTypeException
+import com.esd.auth.domain.DuplicateAccountChecker
 import com.esd.auth.domain.NewAccount
 import com.esd.auth.domain.PasswordHasher
 import com.esd.auth.domain.SignupInputValidator
@@ -16,7 +14,7 @@ import org.springframework.transaction.annotation.Transactional
 @Service
 class EnsureReviewerAccount(
     private val signupInputValidator: SignupInputValidator,
-    private val accountReader: AccountReader,
+    private val duplicateAccountChecker: DuplicateAccountChecker,
     private val passwordHasher: PasswordHasher,
     private val accountAppender: AccountAppender,
 ) {
@@ -28,18 +26,11 @@ class EnsureReviewerAccount(
         val email = signupInputValidator.normalizeEmail(rawEmail)
         signupInputValidator.validatePassword(rawPassword)
 
-        val existingType = accountReader.findTypeByLoginId(loginId)
-        if (existingType != null) {
-            // 누가 같은 아이디로 먼저 가입해 두었다면 그 계정을 심사자로 여기면 안 된다.
-            if (existingType != AccountType.REVIEWER) {
-                throw LoginIdTakenByOtherTypeException()
-            }
-            // 이미 있으면 비밀번호와 이메일을 덮어쓰지 않는다. 기동할 때마다 결과가 같다.
+        // 이미 있으면 비밀번호와 이메일을 덮어쓰지 않는다. 기동할 때마다 결과가 같다.
+        if (duplicateAccountChecker.reviewerExists(loginId)) {
             return false
         }
-        if (accountReader.existsByTypeAndEmail(AccountType.REVIEWER, email)) {
-            throw DuplicateEmailException()
-        }
+        duplicateAccountChecker.checkEmail(AccountType.REVIEWER, email)
 
         accountAppender.append(NewAccount(loginId, AccountType.REVIEWER, email, passwordHasher.hash(rawPassword)))
         return true
