@@ -1,0 +1,41 @@
+plugins {
+    // 버전은 이 library를 쓰는 서비스와 맞춘다.
+    kotlin("jvm") version "2.3.21"
+    `java-library`
+}
+
+// 서비스가 참조하는 좌표는 "esd:outbox"다(group + settings.gradle.kts의 rootProject.name).
+group = "esd"
+version = "0.0.1-SNAPSHOT"
+
+kotlin {
+    jvmToolchain(21)
+    compilerOptions {
+        freeCompilerArgs.add("-Xjsr305=strict")
+    }
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    // 의존성 버전은 Spring Boot BOM이 정한다. 서비스와 같은 버전을 쓴다.
+    implementation(platform("org.springframework.boot:spring-boot-dependencies:4.1.3"))
+
+    // JdbcClient와 TransactionTemplate. 공개 class의 생성자에 드러나서 api로 둔다.
+    api("org.springframework:spring-jdbc")
+    api("org.springframework:spring-tx")
+    // 자동 설정(@AutoConfiguration, @ConditionalOnProperty)과 scheduler(@Scheduled).
+    implementation("org.springframework.boot:spring-boot-autoconfigure")
+    implementation("org.springframework:spring-context")
+    implementation("org.slf4j:slf4j-api")
+
+    testImplementation(platform("org.springframework.boot:spring-boot-dependencies:4.1.3"))
+    testImplementation("org.junit.jupiter:junit-jupiter")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+}
+
+tasks.withType<Test> {
+    useJUnitPlatform()
+}

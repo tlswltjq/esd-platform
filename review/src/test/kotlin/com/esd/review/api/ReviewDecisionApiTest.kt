@@ -1,8 +1,8 @@
 package com.esd.review.api
 
+import com.esd.outbox.OutboxRelay
+import com.esd.outbox.OutboxStore
 import com.esd.review.PostgresTestConfiguration
-import com.esd.review.application.RelayOutbox
-import com.esd.review.storage.OutboxRepository
 import com.esd.review.storage.ReviewRepository
 import com.nimbusds.jose.JWSAlgorithm
 import com.nimbusds.jose.crypto.MACVerifier
@@ -29,7 +29,6 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.test.web.server.LocalServerPort
 import org.springframework.context.annotation.Import
-import org.springframework.jdbc.core.simple.JdbcClient
 import tools.jackson.databind.json.JsonMapper
 
 // 실제 포트에 서버를 띄우고, 게이트웨이 대신 테스트가 서명한 내부 토큰으로 심사자의 판정을 보낸다.
@@ -40,9 +39,8 @@ import tools.jackson.databind.json.JsonMapper
 class ReviewDecisionApiTest(
     @param:LocalServerPort private val port: Int,
     @param:Autowired private val reviewRepository: ReviewRepository,
-    @param:Autowired private val outboxRepository: OutboxRepository,
-    @param:Autowired private val relayOutbox: RelayOutbox,
-    @param:Autowired private val jdbcClient: JdbcClient,
+    @param:Autowired private val outboxStore: OutboxStore,
+    @param:Autowired private val outboxRelay: OutboxRelay,
 ) {
     private val client: HttpClient = HttpClient.newHttpClient()
     private val jsonMapper = JsonMapper.builder().build()
@@ -137,11 +135,11 @@ class ReviewDecisionApiTest(
 
         // 다음 시도 시각 전에는 relay가 집지 않는다.
         FakeStudio.status = 200
-        relayOutbox.execute()
+        outboxRelay.run()
         assertEquals(1, FakeStudio.receivedFor(id).size)
 
         awaitDue(id)
-        relayOutbox.execute()
+        outboxRelay.run()
 
         val published = outbox(id).single()
         assertEquals(2, published.attempts)
@@ -151,7 +149,7 @@ class ReviewDecisionApiTest(
         assertEquals(sent[0].body, sent[1].body)
 
         // 발행된 것은 다시 보내지 않는다.
-        relayOutbox.execute()
+        outboxRelay.run()
         assertEquals(2, FakeStudio.receivedFor(id).size)
     }
 
@@ -172,7 +170,7 @@ class ReviewDecisionApiTest(
             assertNull(failed.publishedAt)
 
             FakeStudio.status = 200
-            relayOutbox.execute()
+            outboxRelay.run()
             assertEquals(1, FakeStudio.receivedFor(id).size)
         }
     }
@@ -412,9 +410,7 @@ class ReviewDecisionApiTest(
     }
 
     // 그 심사의 outbox 행을 넣은 순서대로 읽는다.
-    private fun outbox(id: String) =
-        jdbcClient.sql("select id from outbox where key = ? order by seq").param(id).query(String::class.java).list()
-            .filterNotNull().map { outboxRepository.findById(it).orElseThrow() }
+    private fun outbox(id: String) = outboxStore.findByKey(id)
 
     // 그 심사의 outbox에서 다음 시도 시각이 지날 때까지 기다린다.
     private fun awaitDue(id: String) {

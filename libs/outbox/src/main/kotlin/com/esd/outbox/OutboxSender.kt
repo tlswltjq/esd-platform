@@ -1,6 +1,7 @@
-package com.esd.review.domain
+package com.esd.outbox
 
-// outbox의 한 건을 받는 쪽에 보내는 port다. 구현은 Data Access에 있다(storage의 HttpOutboxSender).
+// outbox의 한 건을 받는 쪽에 보내는 port다. 서비스가 구현한다(storage의 HttpOutboxSender).
+// 받는 서비스, 경로, 인증은 구현이 정한다. Kafka로 바꿀 때도 이 구현을 교체한다.
 // 받는 쪽은 같은 것을 두 번 받아도 한 번 받은 것과 같아야 한다(at-least-once).
 interface OutboxSender {
     //   받는 쪽이 4xx로 거절했다          -> OutboxRejectedException

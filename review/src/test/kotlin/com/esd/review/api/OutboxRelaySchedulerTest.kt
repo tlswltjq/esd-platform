@@ -23,7 +23,7 @@ import org.springframework.test.annotation.DirtiesContext
 @Import(PostgresTestConfiguration::class, FakeStudioConfiguration::class)
 @SpringBootTest(
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-    properties = ["review.outbox.enabled=true", "review.outbox.interval=200ms"],
+    properties = ["esd.outbox.enabled=true", "esd.outbox.interval=200ms"],
 )
 class OutboxRelaySchedulerTest(
     @param:LocalServerPort private val port: Int,

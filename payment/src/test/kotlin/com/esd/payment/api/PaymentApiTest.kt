@@ -1,13 +1,13 @@
 package com.esd.payment.api
 
+import com.esd.outbox.OutboxRelay
+import com.esd.outbox.OutboxStore
 import com.esd.payment.PostgresTestConfiguration
 import com.esd.payment.api.PaymentClient.Companion.assertProblem
 import com.esd.payment.api.PaymentClient.Companion.field
 import com.esd.payment.api.PaymentClient.Companion.memberToken
 import com.esd.payment.api.PaymentClient.Companion.newBuyer
 import com.esd.payment.api.PaymentClient.Companion.number
-import com.esd.payment.application.RelayOutbox
-import com.esd.payment.storage.OutboxRepository
 import com.esd.payment.storage.PaymentRepository
 import com.esd.payment.storage.WalletEntryRepository
 import com.nimbusds.jose.crypto.MACVerifier
@@ -30,7 +30,6 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.test.web.server.LocalServerPort
 import org.springframework.context.annotation.Import
-import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.transaction.support.TransactionTemplate
 
 // 실제 포트에 서버를 띄운다. order 자리에는 가짜 서버(FakeOrder)를 세운다. 테스트마다 새 구매자와 새 주문을 쓴다.
@@ -41,10 +40,9 @@ class PaymentApiTest(
     @param:LocalServerPort private val port: Int,
     @param:Autowired private val paymentRepository: PaymentRepository,
     @param:Autowired private val walletEntryRepository: WalletEntryRepository,
-    @param:Autowired private val outboxRepository: OutboxRepository,
-    @param:Autowired private val relayOutbox: RelayOutbox,
+    @param:Autowired private val outboxStore: OutboxStore,
+    @param:Autowired private val outboxRelay: OutboxRelay,
     @param:Autowired private val transactionTemplate: TransactionTemplate,
-    @param:Autowired private val jdbcClient: JdbcClient,
 ) {
     private val payment = PaymentClient(port)
 
@@ -54,10 +52,7 @@ class PaymentApiTest(
     private fun balance(token: String): Long = number(payment.get("/wallet", token), "balance")
 
     // 그 주문의 outbox 행. 넣은 순서다.
-    private fun outbox(orderId: String) = jdbcSeq(orderId).map { outboxRepository.findById(it).orElseThrow() }
-
-    private fun jdbcSeq(orderId: String): List<String> =
-        jdbcClient.sql("select id from outbox where key = ? order by seq").param(orderId).query(String::class.java).list().filterNotNull()
+    private fun outbox(orderId: String) = outboxStore.findByKey(orderId)
 
     // 그 주문의 outbox에서 가장 늦은 다음 시도 시각이 지날 때까지 기다린다.
     private fun awaitDue(orderId: String) {
@@ -263,11 +258,11 @@ class PaymentApiTest(
 
         // 다음 시도 시각 전에는 relay가 집지 않는다.
         FakeOrder.failResultWith = 0
-        relayOutbox.execute()
+        outboxRelay.run()
         assertEquals("PAYMENT_PROCESSING", order.status)
 
         awaitDue(order.orderId)
-        relayOutbox.execute()
+        outboxRelay.run()
 
         assertEquals("PAID", order.status)
         assertEquals(field(paid, "id"), order.paymentId)
@@ -349,7 +344,7 @@ class PaymentApiTest(
         FakeOrder.failResultWith = 0
         val sent = FakeOrder.requestsFor(order.orderId, "payment-result").size
         Thread.sleep(1100)
-        relayOutbox.execute()
+        outboxRelay.run()
         assertEquals(200, payment.pay(order.orderId, buyer).statusCode())
 
         assertEquals(sent, FakeOrder.requestsFor(order.orderId, "payment-result").size)
@@ -370,16 +365,16 @@ class PaymentApiTest(
         // blocked 주문의 key에 뒤따르는 한 건을 더 넣는다.
         val now = Instant.now()
         transactionTemplate.executeWithoutResult {
-            outboxRepository.insert("obx_" + UUID.randomUUID().toString().replace("-", ""), "PAYMENT_RESULT", blocked.orderId, """{"paymentId":"pay_${"0".repeat(32)}","outcome":"CANCELED"}""", now)
+            outboxStore.append("PAYMENT_RESULT", blocked.orderId, """{"paymentId":"pay_${"0".repeat(32)}","outcome":"CANCELED"}""", now)
         }
 
         // 앞선 것은 다음 시도 시각 전이다. 뒤의 것은 시각이 됐어도 집지 않는다.
-        relayOutbox.execute()
+        outboxRelay.run()
         assertEquals(listOf(1, 0), outbox(blocked.orderId).map { it.attempts })
 
         FakeOrder.failResultWith = 0
         awaitDue(blocked.orderId)
-        relayOutbox.execute()
+        outboxRelay.run()
 
         assertEquals("PAID", blocked.status)
         assertEquals("PAID", other.status)

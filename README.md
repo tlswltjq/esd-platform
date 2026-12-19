@@ -5,7 +5,7 @@
 
 ## 구성
 
-서비스마다 폴더 하나, 폴더마다 독립 Gradle 빌드다. 서비스 사이에 코드를 공유하지 않는다.
+서비스마다 폴더 하나, 폴더마다 독립 Gradle 빌드다. 서비스는 다른 서비스의 코드를 참조하지 않는다. 업무를 모르는 기술 코드만 `libs/`의 library로 함께 쓴다([공유 library](#공유-library)).
 
 | 폴더 | 서비스 | 포트 | 상태 |
 |---|---|---|---|
@@ -30,7 +30,7 @@ cd auth      # 또는 cd gateway, cd studio, cd review, cd catalog, cd store, cd
 ./gradlew unitTest   # auth, studio, review, catalog, store, order, payment만. DB가 필요 없는 테스트만 돌린다. Docker가 없어도 된다
 ```
 
-맨 위에서 돌릴 때는 서비스 이름을 앞에 붙인다(예: `./gradlew :auth:build`). CI는 서비스 폴더에서 돌린다.
+맨 위에서 돌릴 때는 서비스 이름을 앞에 붙인다(예: `./gradlew :auth:build`). CI는 서비스 폴더에서 돌린다. library는 `cd libs/outbox && ./gradlew build`로 따로 돌린다. library를 참조하는 서비스를 빌드하면 library도 함께 컴파일된다.
 
 JDK 21이 없으면 Gradle이 내려받는다. `auth`, `studio`, `review`, `catalog`, `store`, `order`, `payment`의 DB를 쓰는 테스트는 PostgreSQL을 Docker 컨테이너로 띄운다. `gateway`의 테스트는 Docker가 필요 없다. PR마다 CI가 전체 테스트를 돌린다.
 
@@ -289,7 +289,7 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
   - outbox의 key는 심사 요청 id다. 판정은 심사마다 한 번이라 key마다 행이 하나다. 이미 같은 판정이 있어 그대로 답하는 `200`에서는 행을 넣지 않는다.
   - 연결 실패, timeout, `5xx`는 1초부터 두 배씩(최대 5분) 간격을 늘려 다시 시도한다. `4xx`는 다시 시도하지 않고 `failed_at`, `failed_status`를 남긴다. 이때 `review`의 판정은 그대로고 `studio`의 심사 요청은 진행 중으로 남는다. 다시 발행하는 수단은 아직 없다.
   - 전달이 끝나기 전에는 `review`는 판정됨, `studio`는 진행 중으로 잠시 다르다.
-  - 구조는 `payment`의 outbox와 같다(`OutboxAppender`, `OutboxDeliverer`, port `OutboxSender`와 `HttpOutboxSender`, Business `RelayOutbox`, `api/OutboxRelayScheduler`). 서비스 사이에 코드를 공유하지 않아 같은 코드를 둔다.
+  - outbox와 relay는 `payment`와 함께 `libs/outbox`를 쓴다([공유 library](#공유-library)). `review`에는 종류와 payload를 정하는 `OutboxAppender`(`domain`)와 `studio`로 보내는 `HttpOutboxSender`(`storage`)만 있다.
 - 심사자는 `auth`가 기동할 때 만든 계정으로 로그인해 게이트웨이로 이 경로를 쓴다([#335][issue-335]). 창작자나 일반 회원의 토큰으로 부르면 게이트웨이는 넘기고 `review`가 `403`으로 답한다.
 - `review`는 부르는 쪽을 둘 받는다. `studio`의 토큰은 `/internal/`만, `gateway`가 넘긴 계정의 토큰은 계정 타입에 따라 `/reviews`만 쓴다. 어느 쪽인지는 토큰의 `iss`와 키의 주인으로 가리고, 경로 규칙은 `api/SecurityConfiguration.kt`에 있다.
 - 내용의 규칙(제목 길이, 장르 등)은 `studio`가 확인한 것을 믿는다. `review`는 열쇠로 쓰는 값의 모양만 본다.
@@ -459,7 +459,7 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
   - 연결 실패, 타임아웃, `5xx`는 간격을 두고 다시 시도한다. 간격은 1초에서 시작해 두 배씩 늘고 5분을 넘지 않는다. 횟수 제한은 없다.
   - `4xx` 거절은 다시 보내지 않고 `failed_at`과 상태 코드를 남기고 error 로그를 남긴다. 실패한 행을 다시 보내는 수단은 아직 없다.
   - 전에 취소된 결제의 `CANCELED`가 아직 전달되지 않은 주문은 새 결제를 받지 않고 `502`다. 주문이 앞 결제의 몫으로 잡혀 있어서다.
-  - 전송은 port `OutboxSender`(`domain`)와 구현 `HttpOutboxSender`(`storage`)다. Kafka로 바꿀 때 구현을 교체한다([#401][issue-401]).
+  - outbox와 relay의 코드는 `libs/outbox`에 있다([공유 library](#공유-library)). `payment`에는 종류와 payload를 정하는 `OutboxAppender`(`domain`)와 `order`로 보내는 `HttpOutboxSender`(`storage`)만 있다. 전송은 library의 port `OutboxSender`를 구현한 것이라, Kafka로 바꿀 때 이 구현을 교체한다([#401][issue-401]).
   - 발행된 행은 지우지 않는다. 정리는 아직 없다.
 - 3단계는 `order`의 답을 기다리는 동안(타임아웃 1초/5초) 결제 행의 잠금과 DB 연결을 쥔다. 같은 주문의 요청이 엇갈려 취소된 결제로 주문을 다시 잡아 두는 일을 막기 위해서다. 잔액 행은 `order`의 답을 받은 뒤에 잠그므로 그동안 충전은 막히지 않는다.
 - admission 호출은 port `OrderPaymentSender`(`domain`)와 구현 `HttpOrderPaymentSender`(`storage`)다. `KRW`가 아닌 금액을 받으면 차감하지 않고 `502`다.
@@ -506,6 +506,37 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 - 참조 규칙과 패키지 배치는 테스트(`LayerRulesTest`, ArchUnit)가 검사한다.
 
 (근거: [#4][issue-4], [#306][issue-306])
+
+### 공유 library
+
+서비스들이 함께 쓰는 코드는 `libs/<이름>`에 독립 Gradle 빌드로 둔다. 지금은 `libs/outbox` 하나다.
+
+- 참조는 composite build다. 서비스의 `settings.gradle.kts`에 `includeBuild("../libs/outbox")`를 적고, `build.gradle.kts`에 `implementation("esd:outbox")`를 적는다. 좌표는 library의 `group`(`esd`)과 `rootProject.name`이다. Gradle이 이 좌표를 저장소 안의 빌드로 바꿔 함께 컴파일한다. artifact 저장소에 올리지 않고 버전도 적지 않는다. 서비스의 독립 빌드는 그대로다.
+- 공유하는 것은 업무를 모르는 기술 코드뿐이다. 오류 코드의 값, 이벤트와 API의 본문 타입, domain 모델은 서비스마다 둔다.
+- library는 서비스의 package(`com.esd.<서비스>`)를 참조하지 않는다. 서비스마다 다른 것(받는 서비스, 경로, 인증, payload)은 서비스가 interface를 구현하거나 값으로 넘긴다.
+- library를 바꾸면 참조하는 모든 서비스가 함께 바뀐다. 공개 class와 메서드, 설정 이름, table 컬럼은 호환을 깨지 않게 바꾼다(추가는 되고, 이름 변경과 삭제는 참조하는 서비스를 같은 PR에서 함께 고친다).
+- CI는 `libs/<이름>/`이 바뀌면 그 library와, `settings.gradle.kts`에서 그것을 참조하는 서비스를 모두 돌린다.
+- library의 class는 레이어 규칙 검사(`LayerRulesTest`)의 대상이 아니다. 서비스 쪽에서는 Business와 Implement가 library의 class를 쓰고, port 구현은 Data Access(`storage`)에 둔다.
+
+`libs/outbox`(package `com.esd.outbox`)에 있는 것:
+
+| class | 이름의 뜻 | 하는 일 |
+|---|---|---|
+| `OutboxStore` | store = 저장소 | table `outbox`를 SQL(`JdbcClient`)로 읽고 쓴다. `append`로 한 건을 넣는다 |
+| `OutboxDeliverer` | deliver = 전달하다 | 한 건을 잠그고, 보내고, 결과를 적는다. 호출한 쪽의 transaction 안에서 실행한다 |
+| `OutboxSender` | send = 보내다 | 한 건을 받는 쪽에 보내는 interface(port). 서비스가 구현한다 |
+| `OutboxRelay` | relay = 이어서 전달하다 | 시도할 시각이 된 것을 한 건에 transaction 하나로 순서대로 전달한다 |
+| `OutboxRelayScheduler` | schedule = 주기 실행 | `esd.outbox.interval`마다 `OutboxRelay`를 실행한다 |
+| `OutboxAutoConfiguration` | auto configuration = 자동 설정 | 위 class들을 서비스의 Spring bean으로 등록한다 |
+| `OutboxMessage`, `Delivery`, `OutboxBackoff` | | 한 건의 값, 시도 한 번의 결과, 재시도 간격 |
+
+서비스가 준비할 것:
+
+- table `outbox`를 만드는 migration(컬럼은 `payment`의 `V3__create_outbox.sql`과 같다). migration은 서비스마다 버전 번호가 달라 library에 두지 않는다.
+- `OutboxSender`를 구현한 bean 하나(`storage/HttpOutboxSender`).
+- 설정 `esd.outbox.enabled`, `esd.outbox.interval`. 환경 변수 이름은 서비스의 `application.yml`이 정한다(`PAYMENT_OUTBOX_*`, `REVIEW_OUTBOX_*`).
+
+(근거: [#401][issue-401], [#408][issue-408])
 
 ### 인증과 권한
 

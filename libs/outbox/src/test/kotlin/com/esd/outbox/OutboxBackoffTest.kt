@@ -1,4 +1,4 @@
-package com.esd.review.domain
+package com.esd.outbox
 
 import java.time.Duration
 import org.junit.jupiter.api.Assertions.assertEquals

@@ -31,7 +31,8 @@ studio:
     kid: ${STUDIO_INTERNAL_TOKEN_KID}
     key: ${STUDIO_INTERNAL_TOKEN_KEY}
 
-review:
+# outbox library(libs/outbox)의 설정.
+esd:
   outbox:
     # false면 relay를 실행하지 않는다. outbox에는 계속 쌓이고, 판정 직후의 즉시 전달만 남는다.
     enabled: ${REVIEW_OUTBOX_ENABLED:true}
