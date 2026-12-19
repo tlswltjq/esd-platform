@@ -16,7 +16,7 @@
 | `catalog/` | 출시된 상품의 정본 | 8094 | 6단계: `studio`의 출시 요청을 받아 상품으로 저장한다. 외부에 노출하지 않는다 |
 | `store/` | 출시된 상품의 조회 | 8095 | 7단계: `catalog`를 polling해 상품 사본을 동기화하고, 상품 목록·검색, 상세, 장르를 인증 없이 조회한다 |
 | `order/` | 구매자의 주문 | 8096 | 8단계: `catalog`에서 상품을 읽어 주문을 만들고, 구매자가 자기 주문을 조회한다 |
-| `payment/` | 재화(캐시)와 주문 결제 | 8097 | 9단계 진행 중: 구매자가 재화를 충전하고 잔액을 조회한다. 주문 결제와 `gateway` 라우팅은 아직 없다 |
+| `payment/` | 재화(캐시)와 주문 결제 | 8097 | 9단계 진행 중: 구매자가 재화를 충전하고, 잔액을 조회하고, 주문을 재화로 결제한다. `gateway` 라우팅은 아직 없다 |
 
 밖에는 `gateway`의 포트만 연다. 뒤 서비스의 포트는 열지 않는다.
 
@@ -72,6 +72,8 @@ JDK 21이 없으면 Gradle이 내려받는다. `auth`, `studio`, `review`, `cata
 | `order` | `ORDER_EXPIRY_INTERVAL`, `ORDER_EXPIRY_ENABLED` | 만료 처리 간격(기본 `1m`)과 주기 만료 처리 여부(기본 `true`) | `1m`, `true` |
 | `payment` | `SPRING_DATASOURCE_URL`, `..._USERNAME`, `..._PASSWORD` | `auth`와 같은 뜻. 데이터베이스는 따로 둔다 | `jdbc:postgresql://localhost:5432/payment` |
 | `payment` | `INTERNAL_TOKEN_KEYS` | 내부 토큰을 확인하는 키. 발급자를 적지 않은 항목은 `gateway`의 키다. 없으면 뜨지 않는다 | `k9:<base64>` |
+| `payment` | `ORDER_URL` | `order`의 주소. 없으면 뜨지 않는다 | `http://localhost:8096` |
+| `payment` | `ORDER_INTERNAL_TOKEN_KID`, `ORDER_INTERNAL_TOKEN_KEY` | `order`의 결제용 내부 API를 호출할 때 내부 토큰에 서명하는 키. `order`의 `INTERNAL_TOKEN_KEYS`에 `payment:`로 적힌 짝과 같아야 한다. 없으면 뜨지 않는다 | `k8`, `<base64>` |
 | `gateway` | `STUDIO_URL` | `studio`의 주소 | `http://localhost:8092` |
 | `gateway` | `STUDIO_INTERNAL_TOKEN_KID`, `STUDIO_INTERNAL_TOKEN_KEY` | `studio`에게 보낼 내부 토큰에 서명하는 키 | `k1`, `<base64>` |
 | `gateway` | `REVIEW_URL` | `review`의 주소. 없으면 뜨지 않는다 | `http://localhost:8093` |
@@ -407,12 +409,14 @@ curl -i localhost:8080/orders -H 'Authorization: Bearer <accessToken>'
 
 ## payment
 
-구매자의 재화(캐시)를 맡는다. 1 캐시는 1원이다. 주문 결제는 재화 차감으로 한다([#385][issue-385]). 지금은 충전과 잔액 조회만 있다. 주문 결제([#393][issue-393])와 `gateway` 라우팅([#394][issue-394])은 아직 없다.
+구매자의 재화(캐시)를 맡는다. 1 캐시는 1원이다. 주문 결제는 재화 차감으로 한다([#385][issue-385]). `gateway` 라우팅([#394][issue-394])은 아직 없다.
 
 | 요청 | 호출 가능 | 성공 | 실패 |
 |---|---|---|---|
 | `GET /wallet` 내 잔액 | 구매자(`MEMBER`) | `200`. `balance`. 한 번도 충전하지 않았으면 0 | |
 | `POST /wallet/charges` 충전. `requestId`(UUID), `amount`를 받는다 | 구매자(`MEMBER`) | 새 충전이면 `201`, 같은 `requestId`의 충전이 있으면 `200`. 본문은 `id`, `requestId`, `amount`, `balanceAfter`, `createdAt` | 입력이 규칙에 맞지 않으면 `400`, 같은 `requestId`로 다른 금액이면 `409`, 잔액 상한을 넘으면 `409` |
+| `POST /payments` 주문을 재화로 결제. `orderId`를 받는다 | 구매자(`MEMBER`) | 새로 결제했으면 `201`, 이미 결제한 주문이면 `200`. 본문은 `id`, `orderId`, `method`, `amount`, `currency`, `status`, `createdAt`, `paidAt` | `orderId`가 주문 id가 아니면 `400`. 없는 주문, 남의 주문은 `404`. 만료된 주문은 `409`(`PAYMENT-008`), 끝난 주문은 `409`(`PAYMENT-009`), 잔액 부족은 `409`(`PAYMENT-010`). `order`를 호출하지 못하면 `502` |
+| `GET /payments/{paymentId}` 내 결제 하나 | 구매자(`MEMBER`) | `200`. 본문은 `POST /payments`와 같다 | 없는 결제, 남의 결제, 형식이 틀린 id는 `404` |
 
 - PG가 없다([#387][issue-387]). 충전은 요청한 금액을 그대로 잔액에 더한다. PG가 붙으면 충전 앞에 승인이 들어간다.
 - 한 번의 충전은 1,000 이상 1,000,000 이하이고, 잔액의 상한은 10,000,000이다.
@@ -420,9 +424,19 @@ curl -i localhost:8080/orders -H 'Authorization: Bearer <accessToken>'
 - 충전은 transaction 하나다. 잔액 행을 잠그고(`select ... for update`), 멱등 키를 확인하고, 잔액을 바꾸고, 원장에 기록한다. 잠금을 먼저 잡아서 같은 계정의 요청은 하나씩 순서대로 처리된다.
 - 멱등 키는 본문의 `requestId`다. unique는 (계정, `requestId`)다. 같은 키의 재요청은 잔액을 바꾸지 않고 저장된 충전을 응답한다. `balanceAfter`도 그때의 값이다. 대소문자만 다른 UUID는 같은 키다.
 - 응답에 계정 id는 없다. 누구의 잔액인지는 내부 토큰의 계정으로 정한다.
+- 결제는 네 단계다([#393][issue-393]). 단계마다 따로 커밋해서, 어디서 끊겨도 같은 요청을 다시 보내면 이어서 처리하고 두 번 차감하지 않는다.
+  1. 전에 취소됐는데 `order`에 전달하지 못한 결제가 있으면 먼저 전달한다.
+  2. 결제 행(`payment`, `PROCESSING`)을 만든다. 이미 있으면 그것을 쓴다.
+  3. 결제 행을 잠그고 `order`에 admission을 요청해 금액을 받은 뒤, 잔액 행을 잠그고 차감하고 원장에 `PAYMENT` 한 줄을 넣는다. transaction 하나다.
+  4. 결과(`PAID`, `CANCELED`)를 `order`에 전달하고 전달했다고 적는다(`result_sent`).
+- 결제의 상태는 `PROCESSING`, `PAID`, `CANCELED`다. 멱등 키는 `orderId`다. 주문 하나에 취소되지 않은 결제는 하나다(partial unique index). 결제 수단(`method`)은 `WALLET`뿐이다.
+- 잔액이 부족하면 차감하지 않고 결제를 `CANCELED`로 끝낸 뒤 `order`에 `CANCELED`를 전달한다. 주문은 `PENDING`으로 돌아가고, 충전한 뒤 다시 결제하면 새 결제(새 id)가 생긴다. `order`가 admission을 거절한 결제(없는 주문, 만료, 끝난 주문)도 `CANCELED`로 끝낸다.
+- 결과 전달에 실패한 결제는 같은 주문의 다음 `POST /payments`가 다시 전달한다. `PAID`의 전달이 실패하면 응답은 `502`이고 차감은 남는다. 다시 요청하면 전달만 하고 `200`이다. 다시 요청하지 않으면 주문은 `PAYMENT_PROCESSING`으로 남는다. 주기적으로 다시 전달하는 일은 아직 없다.
+- 3단계는 `order`의 답을 기다리는 동안(타임아웃 1초/5초) 결제 행의 잠금과 DB 연결을 쥔다. 같은 주문의 요청이 엇갈려 취소된 결제로 주문을 다시 잡아 두는 일을 막기 위해서다. 잔액 행은 `order`의 답을 받은 뒤에 잠그므로 그동안 충전은 막히지 않는다.
+- `order` 호출은 port `OrderPaymentSender`(`domain`)와 구현 `HttpOrderPaymentSender`(`storage`)다. `KRW`가 아닌 금액을 받으면 차감하지 않고 `502`다.
 - 오류 코드의 목록은 `payment`의 `api/ErrorCode.kt`에 있다.
 
-(근거: [#385][issue-385], [#392][issue-392])
+(근거: [#385][issue-385], [#392][issue-392], [#393][issue-393])
 
 ## 코드 규칙
 

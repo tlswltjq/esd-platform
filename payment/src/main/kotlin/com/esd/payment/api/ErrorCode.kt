@@ -23,6 +23,19 @@ enum class ErrorCode(
     REQUEST_ID_REUSED("PAYMENT-004", HttpStatus.CONFLICT, "같은 requestId로 다른 내용을 요청했습니다."),
     BALANCE_LIMIT_EXCEEDED("PAYMENT-005", HttpStatus.CONFLICT, "잔액은 10000000을 넘을 수 없습니다."),
 
+    INVALID_PAYMENT_REQUEST("PAYMENT-006", HttpStatus.BAD_REQUEST, "orderId는 주문 id여야 합니다."),
+    // 없는 주문, 남의 주문을 구분하지 않는다.
+    ORDER_NOT_FOUND("PAYMENT-007", HttpStatus.NOT_FOUND, "주문을 찾을 수 없습니다."),
+    ORDER_EXPIRED("PAYMENT-008", HttpStatus.CONFLICT, "결제 가능 시간이 지난 주문입니다."),
+    // 이미 끝난 주문 등.
+    ORDER_NOT_PAYABLE("PAYMENT-009", HttpStatus.CONFLICT, "결제할 수 없는 상태의 주문입니다."),
+    // 차감하지 않았다. 주문은 다시 결제할 수 있다.
+    INSUFFICIENT_BALANCE("PAYMENT-010", HttpStatus.CONFLICT, "잔액이 부족합니다."),
+    // 없는 결제, 남의 결제, id 형식 오류를 구분하지 않는다.
+    PAYMENT_NOT_FOUND("PAYMENT-011", HttpStatus.NOT_FOUND, "결제를 찾을 수 없습니다."),
+    // order를 호출하지 못했다. 같은 요청을 다시 보내면 이어서 처리한다. 두 번 차감되지 않는다.
+    ORDER_UNAVAILABLE("PAYMENT-012", HttpStatus.BAD_GATEWAY, "결제를 끝내지 못했습니다. 잠시 뒤 같은 요청을 다시 보내 주세요."),
+
     // Spring이 컨트롤러에 닿기 전에 거절한 요청(깨진 JSON, 없는 경로, 지원하지 않는 메서드 등). 상태 코드는 Spring이 정한 것을 쓴다.
     REQUEST_REJECTED("PAYMENT-900", HttpStatus.BAD_REQUEST, "요청을 처리할 수 없습니다. 주소, 메서드, 본문 형식을 확인해 주세요."),
 

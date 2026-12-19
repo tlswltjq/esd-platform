@@ -19,6 +19,9 @@ class PaymentClient(private val port: Int) {
     fun charge(amount: Long, requestId: String = UUID.randomUUID().toString(), token: String? = memberToken()): HttpResponse<String> =
         post("/wallet/charges", """{"requestId":"$requestId","amount":$amount}""", token)
 
+    fun pay(orderId: String, token: String? = memberToken()): HttpResponse<String> =
+        post("/payments", """{"orderId":"$orderId"}""", token)
+
     private fun send(method: String, path: String, body: String?, token: String?): HttpResponse<String> {
         val publisher = body?.let { HttpRequest.BodyPublishers.ofString(it) } ?: HttpRequest.BodyPublishers.noBody()
         val builder = HttpRequest.newBuilder(URI("http://localhost:$port$path")).method(method, publisher)
