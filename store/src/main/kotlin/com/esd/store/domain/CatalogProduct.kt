@@ -14,7 +14,7 @@ data class CatalogProductVersion(
     val contentVersion: Long,
 )
 
-// catalog에서 읽은 상품 하나의 지금 내용. store의 Product로 옮길 입력이다(ProductUpdater.apply).
+// catalog에서 읽은 상품 하나의 지금 내용. store의 Product로 옮길 입력이다(ProductRefresher).
 // 소유자, 프로젝트, 빌드 파일 정보는 읽지 않는다.
 data class CatalogProduct(
     val productCode: String,

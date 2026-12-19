@@ -2,7 +2,7 @@ package com.esd.store.domain
 
 import java.time.Instant
 
-// store의 상품. catalog 상품의 공개 값을 옮겨 둔 것이고 정본은 catalog다(ProductUpdater).
+// store의 상품. catalog 상품의 공개 값을 옮겨 둔 것이고 정본은 catalog다(ProductRefresher).
 data class Product(
     val productCode: String,
     // catalog 상품의 버전. 신구는 이 값으로만 판정한다.
