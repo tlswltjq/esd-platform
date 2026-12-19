@@ -48,6 +48,9 @@ dependencies {
     // order를 HTTP로 호출한다(RestClient).
     implementation("org.springframework.boot:spring-boot-starter-restclient")
 
+    // 결제 결과를 Kafka에 발행한다(libs/outbox의 KafkaOutboxPublisher).
+    implementation("org.springframework.boot:spring-boot-starter-kafka")
+
     // DB 접근(Spring Data JPA + Hibernate)
     implementation("org.springframework.boot:spring-boot-starter-data-jpa")
     // 테이블은 Flyway 마이그레이션으로 만든다.
@@ -68,6 +71,8 @@ dependencies {
     // 테스트에서 PostgreSQL을 Docker 컨테이너로 띄운다.
     testImplementation("org.springframework.boot:spring-boot-testcontainers")
     testImplementation("org.testcontainers:testcontainers-postgresql")
+    // 테스트에서 Kafka를 Docker 없이 띄운다(embedded broker).
+    testImplementation("org.springframework.kafka:spring-kafka-test")
     // 레이어 참조 규칙 검사. Spring Boot BOM 밖이라 버전을 직접 적는다.
     testImplementation("com.tngtech.archunit:archunit:1.4.1")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")

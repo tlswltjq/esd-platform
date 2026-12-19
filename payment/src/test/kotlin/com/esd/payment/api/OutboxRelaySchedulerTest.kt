@@ -26,7 +26,7 @@ class OutboxRelaySchedulerTest(
     private val payment = PaymentClient(port)
 
     @Test
-    @DisplayName("결과 전달에 실패한 결제를 구매자가 다시 요청하지 않아도 scheduler가 전달해 주문이 PAID가 된다")
+    @DisplayName("결과 발행에 실패한 결제를 구매자가 다시 요청하지 않아도 scheduler가 전달해 주문이 PAID가 된다")
     fun deliversOnSchedule() {
         val buyerId = newBuyer()
         val buyer = memberToken(buyerId)

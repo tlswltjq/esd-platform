@@ -1,6 +1,7 @@
 package com.esd.order.application
 
 import com.esd.order.PostgresTestConfiguration
+import com.esd.order.TestKafka
 import com.esd.order.api.FakeCatalog
 import com.esd.order.api.FakeCatalogConfiguration
 import com.esd.order.api.InternalTokens
@@ -116,8 +117,14 @@ class ExpireOrdersTest(
     private fun close(orderId: String, buyerId: String, outcome: String) {
         val paymentId = newPaymentId()
         assertEquals(200, admit(orderId, buyerId, paymentId).statusCode())
-        val response = order.post("/internal/orders/$orderId/payment-result", """{"paymentId":"$paymentId","outcome":"$outcome"}""", payment)
-        assertEquals(200, response.statusCode(), response.body())
+        TestKafka.publish("payment.payment-result", orderId, """{"orderId":"$orderId","paymentId":"$paymentId","outcome":"$outcome"}""")
+        // 결과는 Kafka로 받아서 적용이 조금 뒤에 된다. 적용될 때까지 기다린다.
+        val expected = if (outcome == "CANCELED") "PENDING" else outcome
+        val deadline = System.nanoTime() + 10_000_000_000
+        while (status(orderId) != expected && System.nanoTime() < deadline) {
+            Thread.sleep(20)
+        }
+        assertEquals(expected, status(orderId))
     }
 
     private fun status(orderId: String): String = dataSource.connection.use { connection ->

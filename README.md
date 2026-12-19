@@ -32,7 +32,7 @@ cd auth      # 또는 cd gateway, cd studio, cd review, cd catalog, cd store, cd
 
 맨 위에서 돌릴 때는 서비스 이름을 앞에 붙인다(예: `./gradlew :auth:build`). CI는 서비스 폴더에서 돌린다. library는 `cd libs/outbox && ./gradlew build`로 따로 돌린다. library를 참조하는 서비스를 빌드하면 library도 함께 컴파일된다.
 
-Kafka는 `docker compose up -d`로 띄운다(`docker-compose.yml`, `localhost:9092`). 지금은 Kafka로 발행하는 서비스가 없어서 띄우지 않아도 된다([#445][issue-445]). 테스트는 Docker 없이 도는 embedded broker를 쓴다.
+Kafka는 `docker compose up -d`로 띄운다(`docker-compose.yml`, `localhost:9092`). `payment`와 `order`가 Kafka를 쓴다([#447][issue-447]). broker가 없어도 뜨지만 결제 결과가 전달되지 않는다. 테스트는 Docker 없이 도는 embedded broker를 쓴다.
 
 JDK 21이 없으면 Gradle이 내려받는다. `auth`, `studio`, `review`, `catalog`, `store`, `order`, `payment`의 DB를 쓰는 테스트는 PostgreSQL을 Docker 컨테이너로 띄운다. `gateway`의 테스트는 Docker가 필요 없다. PR마다 CI가 전체 테스트를 돌린다.
 
@@ -72,6 +72,7 @@ JDK 21이 없으면 Gradle이 내려받는다. `auth`, `studio`, `review`, `cata
 | `order` | `INTERNAL_TOKEN_KEYS` | 내부 토큰을 확인하는 키. 발급자를 적지 않은 항목은 `gateway`의 키다. `payment`가 결제용 내부 API를 호출할 때 쓰는 키는 `payment:`로 적는다. 없으면 뜨지 않는다 | `k7:<base64>,payment:k8:<base64>` |
 | `order` | `CATALOG_URL` | `catalog`의 주소. 없으면 뜨지 않는다 | `http://localhost:8094` |
 | `order` | `CATALOG_INTERNAL_TOKEN_KID`, `CATALOG_INTERNAL_TOKEN_KEY` | `catalog`에서 상품을 읽을 때 내부 토큰에 서명하는 키. `catalog`의 `INTERNAL_TOKEN_KEYS`에 `order:`로 적힌 짝과 같아야 한다. 없으면 뜨지 않는다 | `k6`, `<base64>` |
+| `order`, `payment` | `KAFKA_BOOTSTRAP_SERVERS` | Kafka broker의 주소(기본 `localhost:9092`) | `localhost:9092` |
 | `order` | `ORDER_EXPIRY_INTERVAL`, `ORDER_EXPIRY_ENABLED` | 만료 처리 간격(기본 `1m`)과 주기 만료 처리 여부(기본 `true`) | `1m`, `true` |
 | `payment` | `SPRING_DATASOURCE_URL`, `..._USERNAME`, `..._PASSWORD` | `auth`와 같은 뜻. 데이터베이스는 따로 둔다 | `jdbc:postgresql://localhost:5432/payment` |
 | `payment` | `INTERNAL_TOKEN_KEYS` | 내부 토큰을 확인하는 키. 발급자를 적지 않은 항목은 `gateway`의 키다. 없으면 뜨지 않는다 | `k9:<base64>` |
@@ -384,14 +385,17 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 - 만료 처리는 scheduler다([#391][issue-391]). 기동 직후 한 번, 그 뒤로 회차가 끝나고 `ORDER_EXPIRY_INTERVAL`(기본 1분)마다 `expiresAt`이 지난 `PENDING` 주문을 `EXPIRED`로 바꾼다. `PAYMENT_PROCESSING`은 건드리지 않는다. 조건부 update라 admission과 동시에 와도 하나만 통과하고, 인스턴스가 여럿이어도 된다. 만료 시각부터 `EXPIRED`가 되기까지 최대 한 주기가 걸리지만, 그 사이에도 admission은 만료 시각으로 거절한다.
 - 같은 상품의 주문이 여러 개 생기는 것은 막지 않는다. 이미 보유한 상품인지는 license 단계에서 확인한다.
 - 조회는 자기 주문만 본다. 남의 주문은 없는 주문과 같은 `404`(`ORDER-010`)다. 목록의 정렬은 `createdAt` 역순이고, 같으면 id 역순이다. 조회는 `catalog`를 호출하지 않는다.
-- 결제에 따른 상태 전환은 `payment`가 내부 API로 요청한다([#390][issue-390]). `payment`가 서명한 서비스 토큰만 받는다.
+- 결제 전의 상태 전환(admission)은 `payment`가 내부 API로 요청한다([#390][issue-390]). `payment`가 서명한 서비스 토큰만 받는다.
 
   | 요청 | 성공 | 실패 |
   |---|---|---|
   | `POST /internal/orders/{orderId}/payment-admission` 결제 전. `paymentId`, `buyerId`를 받는다 | `200`. `PENDING → PAYMENT_PROCESSING`. `orderId`, `paymentId`, `amount`, `currency`, `expiresAt` | 없는 주문, 남의 주문은 `404`. 만료됐으면 `409`(`ORDER-011`). 끝난 주문이거나 다른 결제가 진행 중이면 `409`(`ORDER-012`) |
-  | `POST /internal/orders/{orderId}/payment-result` 결제 후. `paymentId`, `outcome`(`PAID`, `FAILED`, `CANCELED`)을 받는다 | `200`. `PAID`, `FAILED`로 끝내거나 `CANCELED`면 `PENDING`으로 되돌린다. `orderId`, `status` | 없는 주문은 `404`. 그 결제로 진행 중인 주문이 아니면 `409`(`ORDER-012`) |
 
-- 내부 API는 둘 다 `paymentId`에 멱등하다. 같은 요청을 다시 받으면 같은 응답이다. 전환은 조건부 update라 동시에 온 요청은 하나만 통과한다.
+- 결제 결과는 Kafka로 받는다([#447][issue-447]). topic `payment.payment-result`를 group `order`로 읽어(`PaymentResultConsumer`, consume = 받아서 처리하다) 주문에 적용한다. `PAID`, `FAILED`는 주문을 끝내고 `CANCELED`는 `PENDING`으로 되돌린다. `POST /internal/orders/{orderId}/payment-result`는 없어졌다.
+  - 본문은 `orderId`, `paymentId`, `outcome`이다. 같은 주문의 결과는 key(주문 id)가 같아 발행된 순서대로 온다.
+  - 받아들일 수 없는 결과(읽을 수 없는 본문, 규칙에 맞지 않는 입력, 없는 주문, 그 결제로 진행 중이 아닌 주문)는 error 로그를 남기고 넘긴다. `payment`에 되돌려 보내지 않는다.
+  - 그 밖의 예외(DB에 닿지 못함 등)는 같은 메시지를 다시 읽는다. 간격은 1초에서 시작해 두 배씩 늘고 30초를 넘지 않는다. 횟수 제한은 없다. 그동안 그 partition의 뒤 메시지는 기다린다(`KafkaConfiguration`).
+- admission과 결제 결과는 둘 다 `paymentId`에 멱등하다. 같은 것을 다시 받으면 그대로다. 전환은 조건부 update라 동시에 온 것은 하나만 통과한다.
 - 응답에 구매자 id는 없다. table 이름은 `orders`다(`order`가 SQL 예약어다).
 - 오류 코드의 목록은 `order`의 `api/ErrorCode.kt`에 있다.
 
@@ -463,20 +467,21 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 - 멱등 키는 본문의 `requestId`다. unique는 (계정, `requestId`)다. 같은 키의 재요청은 잔액을 바꾸지 않고 저장된 충전을 응답한다. `balanceAfter`도 그때의 값이다. 대소문자만 다른 UUID는 같은 키다.
 - 응답에 계정 id는 없다. 누구의 잔액인지는 내부 토큰의 계정으로 정한다.
 - 결제는 네 단계다([#393][issue-393]). 단계마다 따로 커밋해서, 어디서 끊겨도 같은 요청을 다시 보내면 이어서 처리하고 두 번 차감하지 않는다.
-  1. 그 주문의 outbox에 남은 결과가 있으면 지금 전달한다. 다른 thread(즉시 전달, relay)가 그 결과를 전달하는 중이면 끝나기를 기다린다([#418][issue-418]).
+  1. 그 주문의 outbox에 남은 결과가 있으면 지금 발행한다. 다른 thread(즉시 전달, relay)가 그 결과를 발행하는 중이면 끝나기를 기다린다([#418][issue-418]).
   2. 결제 행(`payment`, `PROCESSING`)을 만든다. 이미 있으면 그것을 쓴다.
   3. 결제 행을 잠그고 `order`에 admission을 요청해 금액을 받은 뒤, 잔액 행을 잠그고 차감하고 원장에 `PAYMENT` 한 줄을 넣는다. 결과(`PAID`, `CANCELED`)는 같은 transaction에 outbox로 넣는다.
   4. 3번이 커밋되면 outbox library가 그 결과를 바로 한 번 전달해 본다([공유 library](#공유-library)). 실패해도 응답은 바뀌지 않는다. 남은 것은 relay가 전달한다.
 - 결제의 상태는 `PROCESSING`, `PAID`, `CANCELED`다. 멱등 키는 `orderId`다. 주문 하나에 취소되지 않은 결제는 하나다(partial unique index). 결제 수단(`method`)은 `WALLET`뿐이다.
 - 잔액이 부족하면 차감하지 않고 결제를 `CANCELED`로 끝낸 뒤 `order`에 `CANCELED`를 전달한다. 주문은 `PENDING`으로 돌아가고, 충전한 뒤 다시 결제하면 새 결제(새 id)가 생긴다. `order`가 admission을 거절한 결제(없는 주문, 만료, 끝난 주문)도 `CANCELED`로 끝낸다.
-- 결과 전달은 outbox다([#407][issue-407]). table `outbox`에 결제의 확정과 함께 한 행을 넣고, relay(scheduler)가 `PAYMENT_OUTBOX_INTERVAL`(기본 1초)마다 `order`의 `payment-result`를 호출한다. 그래서 `PAID`의 전달이 실패해도 응답은 `201`이고, 구매자가 다시 요청하지 않아도 주문이 `PAID`가 된다.
-  - relay는 전달할 행 하나를 `for update skip locked`로 잠그고, 보내고, 결과를 적는다. 한 건에 transaction 하나다. 인스턴스가 여럿이어도 된다. 보내는 동안(타임아웃 1초/5초) 그 행의 잠금과 DB 연결을 쥔다.
+- 결과 전달은 outbox와 Kafka다([#407][issue-407], [#447][issue-447]). table `outbox`에 결제의 확정과 함께 한 행을 넣고, relay(scheduler)가 `PAYMENT_OUTBOX_INTERVAL`(기본 1초)마다 topic `payment.payment-result`에 발행한다. `order`가 그 topic을 읽는다. 그래서 발행이 실패해도 응답은 `201`이고, 구매자가 다시 요청하지 않아도 주문이 `PAID`가 된다.
+  - relay는 전달할 행 하나를 `for update skip locked`로 잠그고, 보내고, 결과를 적는다. 한 건에 transaction 하나다. 인스턴스가 여럿이어도 된다. 발행하는 동안(broker의 답을 5초까지 기다린다) 그 행의 잠금과 DB 연결을 쥔다.
   - 같은 key(주문 id)의 행은 넣은 순서대로 보낸다. 앞선 행이 끝나지 않으면 뒤의 행을 집지 않는다.
-  - 전달은 at-least-once다. `order`의 `payment-result`는 `paymentId`에 멱등하다.
-  - 연결 실패, 타임아웃, `5xx`는 간격을 두고 다시 시도한다. 간격은 1초에서 시작해 두 배씩 늘고 5분을 넘지 않는다. 횟수 제한은 없다.
-  - `4xx` 거절은 다시 보내지 않고 `failed_at`과 상태 코드를 남기고 error 로그를 남긴다. 실패한 행을 다시 보내는 수단은 아직 없다.
-  - 전에 취소된 결제의 `CANCELED`가 아직 전달되지 않은 주문은 새 결제를 받지 않고 `502`다. 주문이 앞 결제의 몫으로 잡혀 있어서다. 1단계에서 전달을 시도했는데도 `order`가 받지 못했을 때만 그렇다. 전달하는 중이었을 뿐이면 기다렸다가 결제한다.
-  - outbox와 relay의 코드는 `libs/outbox`에 있다([공유 library](#공유-library)). `payment`에는 종류와 payload를 정하는 `OutboxAppender`(`domain`)와 `order`로 보내는 `HttpOutboxSender`(`storage`)만 있다. 전송은 library의 port `OutboxSender`를 구현한 것이라, Kafka로 바꿀 때 이 구현을 교체한다([#401][issue-401]).
+  - 전달은 at-least-once다. 같은 결과가 topic에 두 번 들어갈 수 있고, `order`는 `paymentId`에 멱등하게 처리한다. 본문은 `orderId`, `paymentId`, `outcome`이고 key는 주문 id다.
+  - broker에 닿지 못하거나 답을 받지 못하면 간격을 두고 다시 발행한다. 간격은 1초에서 시작해 두 배씩 늘고 5분을 넘지 않는다. 횟수 제한은 없다.
+  - Kafka에는 받는 쪽의 거절(`4xx`)이 없다. broker가 받으면 발행된 것이다. `order`가 받아들일 수 없는 결과는 `order`가 error 로그를 남기고 넘긴다.
+  - 전에 취소된 결제의 `CANCELED`가 아직 발행되지 않은 주문은 새 결제를 받지 않고 `502`다. 주문이 앞 결제의 몫으로 잡혀 있어서다. 1단계에서 발행을 시도했는데도 broker가 받지 못했을 때만 그렇다. 발행하는 중이었을 뿐이면 기다렸다가 결제한다.
+  - 발행과 반영은 따로다. `CANCELED`가 발행됐어도 `order`가 아직 읽지 않았으면 주문은 앞 결제의 몫으로 남아 있다. 그 틈에 다시 결제하면 admission이 `409`로 거절되고 새 결제는 취소된다(`PAYMENT-009`). 잠시 뒤 다시 요청하면 된다. HTTP 때는 `order`의 응답을 받아야 전달된 것이라 이 틈이 없었다.
+  - outbox와 relay의 코드는 `libs/outbox`에 있다([공유 library](#공유-library)). `payment`에는 종류와 payload를 정하는 `OutboxAppender`(`domain`)와 topic을 골라 발행하는 `KafkaOutboxSender`(`storage`)만 있다. 전송은 library의 port `OutboxSender`를 구현한 것이라, HTTP에서 Kafka로 옮길 때 이 구현만 바꿨다([#401][issue-401]).
   - 발행된 행은 지우지 않는다. 정리는 아직 없다.
 - `PayOrder`(`application`)에는 단계의 순서만 있다([#415][issue-415]). 단계마다 따로 커밋해야 해서 `execute`에 `@Transactional`을 붙이지 않고, transaction은 단계를 맡은 Implement가 연다([코드 규칙](#코드-규칙)). 2단계는 `PaymentStarter.startIfAbsent`, 3단계는 `PaymentProcessor.process`(`domain`, process = 처리하다)다. `process`는 잠금, admission, 차감, 상태 변경과 outbox 추가(`OutboxAppender`)를 한 transaction으로 한다. 입력 검사는 `PaymentRequestValidator`다.
 - 3단계는 `order`의 답을 기다리는 동안(타임아웃 1초/5초) 결제 행의 잠금과 DB 연결을 쥔다. 같은 주문의 요청이 엇갈려 취소된 결제로 주문을 다시 잡아 두는 일을 막기 위해서다. 잔액 행은 `order`의 답을 받은 뒤에 잠그므로 그동안 충전은 막히지 않는다.
@@ -580,7 +585,9 @@ commit 직후의 즉시 전달([#417][issue-417]):
 
 Kafka 발행([#422][issue-422], [#445][issue-445]):
 
-- 알림을 HTTP에서 Kafka로 옮기는 중이다. 지금은 발행하는 class만 있고 쓰는 서비스는 없다.
+- 알림을 HTTP에서 Kafka로 옮기는 중이다. 옮긴 것은 결제 결과(`payment` → `order`, [#447][issue-447])다.
+- 읽는 쪽(consumer)은 Presentation(`api`)에 `...Consumer`로 둔다. 컨트롤러처럼 입력을 읽어 Business를 호출하기만 한다. 받아들일 수 없는 메시지는 error 로그를 남기고 넘기고, 그 밖의 예외는 던져서 다시 읽는다. 처리는 자연 키에 멱등해야 한다.
+- 테스트는 테스트 JVM에 띄운 embedded broker를 쓴다(`TestKafka`).
 - 서비스는 `build.gradle.kts`에 `spring-kafka`를 더하고, `OutboxSender` 구현에서 종류(type)에 맞는 topic을 골라 `KafkaOutboxPublisher.publish(topic, message)`를 호출한다. broker 주소는 `spring.kafka.bootstrap-servers`다.
 - topic 이름은 `<발행 서비스>.<이벤트>`다(예: `payment.payment-result`). topic 이름은 업무라서 library에 두지 않는다.
 - key는 outbox의 key다. 같은 key는 같은 partition에 들어가 넣은 순서대로 읽힌다. 값은 payload 그대로다.
@@ -686,4 +693,5 @@ Kafka 발행([#422][issue-422], [#445][issue-445]):
 [issue-440]: https://github.com/tlswltjq/esd-platform/issues/440
 [issue-422]: https://github.com/tlswltjq/esd-platform/issues/422
 [issue-445]: https://github.com/tlswltjq/esd-platform/issues/445
+[issue-447]: https://github.com/tlswltjq/esd-platform/issues/447
 [issues]: https://github.com/tlswltjq/esd/issues?q=is%3Aissue
