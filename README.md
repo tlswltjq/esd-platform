@@ -32,6 +32,8 @@ cd auth      # 또는 cd gateway, cd studio, cd review, cd catalog, cd store, cd
 
 맨 위에서 돌릴 때는 서비스 이름을 앞에 붙인다(예: `./gradlew :auth:build`). CI는 서비스 폴더에서 돌린다. library는 `cd libs/outbox && ./gradlew build`로 따로 돌린다. library를 참조하는 서비스를 빌드하면 library도 함께 컴파일된다.
 
+Kafka는 `docker compose up -d`로 띄운다(`docker-compose.yml`, `localhost:9092`). 지금은 Kafka로 발행하는 서비스가 없어서 띄우지 않아도 된다([#445][issue-445]). 테스트는 Docker 없이 도는 embedded broker를 쓴다.
+
 JDK 21이 없으면 Gradle이 내려받는다. `auth`, `studio`, `review`, `catalog`, `store`, `order`, `payment`의 DB를 쓰는 테스트는 PostgreSQL을 Docker 컨테이너로 띄운다. `gateway`의 테스트는 Docker가 필요 없다. PR마다 CI가 전체 테스트를 돌린다.
 
 ### 함께 띄우기
@@ -553,6 +555,7 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 | `OutboxListener` | listen = 듣다 | 전달 결과(성공, `4xx` 거절)를 듣는 interface. 결과에 따라 업무 상태를 바꿀 서비스만 구현한다. outbox 행에 결과를 적는 것과 같은 transaction에서 호출된다 |
 | `OutboxRelay` | relay = 이어서 전달하다 | 시도할 시각이 된 것을 한 건에 transaction 하나로 순서대로 전달한다 |
 | `OutboxRelayScheduler` | schedule = 주기 실행 | `esd.outbox.interval`마다 `OutboxRelay`를 실행한다 |
+| `KafkaOutboxPublisher` | publish = 발행하다 | 한 건을 Kafka topic에 발행한다. `spring-kafka`를 의존성에 더한 서비스에만 등록된다 |
 | `OutboxAutoConfiguration` | auto configuration = 자동 설정 | 위 class들을 서비스의 Spring bean으로 등록한다 |
 | `OutboxMessage`, `Delivery`, `OutboxBackoff` | | 한 건의 값, 시도 한 번의 결과, 재시도 간격 |
 
@@ -574,6 +577,15 @@ commit 직후의 즉시 전달([#417][issue-417]):
 - 앞의 것이 전달된 뒤에만 다음 일을 할 수 있는 서비스는 `OutboxInstantDeliverer.deliverNow(key)`를 transaction 밖에서 호출한다([#418][issue-418]). 다른 곳에서 그 행을 전달하는 중이면 건너뛰지 않고 끝나기를 기다린다(`for update`, `skip locked` 없음). 실패해도 예외를 내지 않는다. `payment`의 `PayOrder` 1단계가 쓴다.
 
 (근거: [#401][issue-401], [#408][issue-408], [#410][issue-410], [#415][issue-415], [#417][issue-417], [#418][issue-418])
+
+Kafka 발행([#422][issue-422], [#445][issue-445]):
+
+- 알림을 HTTP에서 Kafka로 옮기는 중이다. 지금은 발행하는 class만 있고 쓰는 서비스는 없다.
+- 서비스는 `build.gradle.kts`에 `spring-kafka`를 더하고, `OutboxSender` 구현에서 종류(type)에 맞는 topic을 골라 `KafkaOutboxPublisher.publish(topic, message)`를 호출한다. broker 주소는 `spring.kafka.bootstrap-servers`다.
+- topic 이름은 `<발행 서비스>.<이벤트>`다(예: `payment.payment-result`). topic 이름은 업무라서 library에 두지 않는다.
+- key는 outbox의 key다. 같은 key는 같은 partition에 들어가 넣은 순서대로 읽힌다. 값은 payload 그대로다.
+- header는 `event-id`(outbox 행 id), `event-type`(종류), `occurred-at`(넣은 시각)이다. 받는 쪽은 `event-id`로 중복을 알 수 있다.
+- broker가 받았다고 답할 때까지(5초) 기다린다. 받지 못하면 `OutboxUnavailableException`이라 relay가 간격을 두고 다시 발행한다. 그래서 같은 이벤트가 두 번 들어갈 수 있다(at-least-once).
 
 ### 인증과 권한
 
@@ -672,4 +684,6 @@ commit 직후의 즉시 전달([#417][issue-417]):
 [issue-341]: https://github.com/tlswltjq/esd-platform/issues/341
 [issue-342]: https://github.com/tlswltjq/esd-platform/issues/342
 [issue-440]: https://github.com/tlswltjq/esd-platform/issues/440
+[issue-422]: https://github.com/tlswltjq/esd-platform/issues/422
+[issue-445]: https://github.com/tlswltjq/esd-platform/issues/445
 [issues]: https://github.com/tlswltjq/esd/issues?q=is%3Aissue

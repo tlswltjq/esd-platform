@@ -30,10 +30,15 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-autoconfigure")
     implementation("org.springframework:spring-context")
     implementation("org.slf4j:slf4j-api")
+    // Kafka 발행(KafkaOutboxPublisher). Kafka로 발행하는 서비스만 spring-kafka를 의존성에 더한다. 그래서 compileOnly다.
+    compileOnly("org.springframework.kafka:spring-kafka")
 
     testImplementation(platform("org.springframework.boot:spring-boot-dependencies:4.1.3"))
     testImplementation("org.junit.jupiter:junit-jupiter")
     testImplementation("org.mockito:mockito-core")
+    testImplementation("org.springframework.kafka:spring-kafka")
+    // Docker 없이 도는 embedded broker.
+    testImplementation("org.springframework.kafka:spring-kafka-test")
     testImplementation("com.tngtech.archunit:archunit:1.4.1")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }

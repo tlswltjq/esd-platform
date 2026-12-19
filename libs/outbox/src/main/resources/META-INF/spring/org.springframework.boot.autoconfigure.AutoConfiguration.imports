@@ -1,1 +1,2 @@
 com.esd.outbox.OutboxAutoConfiguration
+com.esd.outbox.OutboxKafkaAutoConfiguration
