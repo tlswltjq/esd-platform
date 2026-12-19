@@ -2,6 +2,7 @@ package com.esd.studio.api
 
 import com.esd.studio.application.CreateProject
 import com.esd.studio.application.GetMyProject
+import com.esd.studio.application.GetReleaseRequest
 import com.esd.studio.application.ListMyProjects
 import com.esd.studio.application.RegisterBuild
 import com.esd.studio.application.RequestRelease
@@ -33,6 +34,7 @@ class ProjectController(
     private val registerBuild: RegisterBuild,
     private val requestReview: RequestReview,
     private val requestRelease: RequestRelease,
+    private val getReleaseRequest: GetReleaseRequest,
 ) {
     @PostMapping("/projects")
     @ResponseStatus(HttpStatus.CREATED)
@@ -92,7 +94,8 @@ class ProjectController(
         return ResponseEntity.status(status).body(ReviewRequestResponse.from(requested.reviewRequest))
     }
 
-    // 새로 만들었으면 201, 이 버전을 이미 출시해 그 요청을 돌려줬으면 200이다.
+    // 새로 만들었으면 201, 이 버전의 출시 요청이 이미 있어 그것을 돌려줬으면 200이다.
+    // 새 요청의 status는 항상 REQUESTED다. 전달 결과는 아래의 출시 요청 조회로 확인한다.
     @PostMapping("/projects/{projectId}/release-requests")
     fun requestRelease(
         @AuthenticationPrincipal creator: AccountCaller,
@@ -103,4 +106,12 @@ class ProjectController(
         val status = if (requested.created) HttpStatus.CREATED else HttpStatus.OK
         return ResponseEntity.status(status).body(ReleaseRequestResponse.from(requested.releaseRequest))
     }
+
+    // 출시 요청 하나. REQUESTED로 답을 받은 창작자가 결과를 확인한다.
+    @GetMapping("/projects/{projectId}/release-requests/{releaseRequestId}")
+    fun getReleaseRequest(
+        @AuthenticationPrincipal creator: AccountCaller,
+        @PathVariable projectId: String,
+        @PathVariable releaseRequestId: String,
+    ): ReleaseRequestResponse = ReleaseRequestResponse.from(getReleaseRequest.execute(creator.accountId, projectId, releaseRequestId))
 }

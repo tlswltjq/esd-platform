@@ -71,6 +71,7 @@ class Routes(
             route("studio-build-register").POST("/projects/{projectId}/builds", http()),
             route("studio-review-request").POST("/projects/{projectId}/review-requests", http()),
             route("studio-release-request").POST("/projects/{projectId}/release-requests", http()),
+            route("studio-release-request-get").GET("/projects/{projectId}/release-requests/{releaseRequestId}", http()),
         ).map { builder ->
             builder.before(uri(studioUrl))
                 .filter(upstreamErrorPolicy)

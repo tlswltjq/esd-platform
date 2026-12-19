@@ -27,14 +27,14 @@ class ReleaseRequestEntity(
     val contentVersion: Long,
 
     @Column(name = "status", nullable = false, length = 20)
-    val status: String,
+    var status: String,
 
     @Column(name = "created_at", nullable = false)
     val createdAt: Instant,
 
-    // catalog가 출시를 저장한 시각.
-    @Column(name = "released_at", nullable = false)
-    val releasedAt: Instant,
+    // catalog가 출시를 저장한 시각. COMPLETED가 되기 전에는 없다.
+    @Column(name = "released_at")
+    var releasedAt: Instant?,
 ) : Persistable<String> {
     // ProjectEntity와 같은 이유다.
     @Transient

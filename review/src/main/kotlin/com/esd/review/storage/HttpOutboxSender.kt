@@ -27,7 +27,7 @@ class HttpOutboxSender(
     private val studioClient: RestClient = restClientBuilder.baseUrl(studio.url).build()
     private val studioTokenSigner = ServiceTokenSigner(audience = "studio", kid = studio.internalToken.kid, base64Key = studio.internalToken.key)
 
-    override fun send(message: OutboxMessage) {
+    override fun send(message: OutboxMessage): String? {
         try {
             when (OutboxType.valueOf(message.type)) {
                 // POST /internal/review-results. 심사 요청 id는 본문에 있다.
@@ -39,6 +39,8 @@ class HttpOutboxSender(
                     .retrieve()
                     .toBodilessEntity()
             }
+            // 응답에서 쓸 값이 없다.
+            return null
         } catch (e: RestClientResponseException) {
             val status = e.statusCode.value()
             if (e.statusCode.is4xxClientError) {

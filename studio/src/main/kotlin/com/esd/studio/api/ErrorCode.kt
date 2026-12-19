@@ -43,8 +43,9 @@ enum class ErrorCode(
 
     // 출시 요청의 오류.
     NOT_APPROVED("STUDIO-023", HttpStatus.CONFLICT, "지금 내용이 승인되지 않았습니다. 승인된 뒤에 출시할 수 있습니다."),
-    // catalog가 출시 요청을 받지 못했다. 출시 요청은 저장되지 않았다. 같은 요청을 다시 보내면 된다.
-    CATALOG_UNAVAILABLE("STUDIO-024", HttpStatus.BAD_GATEWAY, "출시를 처리하지 못했습니다. 잠시 뒤 다시 요청해 주세요."),
+    // STUDIO-024는 쓰지 않는다. "출시 요청을 catalog에 전하지 못했다"(502)였고, 출시 요청을 outbox로 전달하면서 없어졌다(#410).
+    // 다른 뜻으로 다시 쓰지 않는다.
+    RELEASE_REQUEST_NOT_FOUND("STUDIO-025", HttpStatus.NOT_FOUND, "출시 요청을 찾을 수 없습니다."),
 
     // Spring이 컨트롤러에 닿기 전에 거절한 요청(깨진 JSON, 없는 경로, 지원하지 않는 메서드 등). 상태 코드는 Spring이 정한 것을 쓴다.
     REQUEST_REJECTED("STUDIO-900", HttpStatus.BAD_REQUEST, "요청을 처리할 수 없습니다. 주소, 메서드, 본문 형식을 확인해 주세요."),

@@ -12,8 +12,11 @@ import org.springframework.jdbc.core.simple.JdbcClient
 // 모든 메서드는 호출한 쪽이 연 transaction 안에서 실행된다.
 class OutboxStore(
     private val jdbcClient: JdbcClient,
+    // commit 직후의 즉시 전달을 맡는 쪽. OutboxInstantDeliverer가 이 class를 거쳐 행을 읽으므로 늦게 찾는다. 없으면 즉시 전달을 하지 않는다.
+    private val instantDeliverer: () -> OutboxInstantDeliverer? = { null },
 ) {
     // 전달할 것을 넣는다. 업무 변경과 같은 transaction에서 호출한다. 그래야 함께 저장되거나 함께 사라진다.
+    // 그 transaction이 commit되면 library가 그 key를 한 번 바로 전달해 본다(OutboxInstantDeliverer). 서비스는 따로 전달하지 않는다.
     // 넣은 행의 id를 돌려준다.
     fun append(type: String, key: String, payload: String, now: Instant): String {
         val id = "obx_" + UUID.randomUUID().toString().replace("-", "")
@@ -25,6 +28,7 @@ class OutboxStore(
         )
             .param("id", id).param("type", type).param("key", key).param("payload", payload).param("now", utc(now))
             .update()
+        instantDeliverer()?.deliverAfterCommit(key)
         return id
     }
 
@@ -47,7 +51,7 @@ class OutboxStore(
         """,
     ).param("now", utc(now)).query(::toMessage).optional().orElse(null)
 
-    // 그 key의 행 가운데 가장 먼저 넣은 것. 시도할 시각을 기다리지 않는다. 요청 처리 중에 바로 전달할 때 쓴다.
+    // 그 key의 행 가운데 가장 먼저 넣은 것. 시도할 시각을 기다리지 않는다. commit 직후 바로 전달할 때 쓴다.
     fun lockNextOfKey(key: String): OutboxMessage? = jdbcClient.sql(
         """
         select o.* from outbox o

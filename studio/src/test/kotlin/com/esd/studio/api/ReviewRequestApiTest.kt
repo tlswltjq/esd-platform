@@ -172,8 +172,8 @@ class ReviewRequestApiTest(
     }
 
     @Test
-    @DisplayName("전달에 실패한 심사 요청을 다시 요청하면 relay를 기다리지 않고 바로 전달한 뒤 200이다")
-    fun requestingAgainDeliversNow() {
+    @DisplayName("전달에 실패한 심사 요청을 다시 요청해도 바로 전달하지 않는다. 200이고 남은 것은 relay가 전달한다")
+    fun requestingAgainLeavesDeliveryToRelay() {
         val projectId = studio.createProject("review-outbox-3")
         studio.makeReady(projectId)
         FakeReview.status = 500
@@ -185,6 +185,11 @@ class ReviewRequestApiTest(
 
         assertEquals(200, again.statusCode(), again.body())
         assertEquals(first.body(), again.body())
+        assertEquals(1, outboxStore.findByKey(projectId).single().attempts)
+        assertEquals(1, FakeReview.receivedFor(field(first, "id")).size)
+
+        awaitDue(projectId)
+        outboxRelay.run()
         val row = outboxStore.findByKey(projectId).single()
         assertEquals(2, row.attempts)
         assertNotNull(row.publishedAt)
@@ -192,7 +197,7 @@ class ReviewRequestApiTest(
     }
 
     @Test
-    @DisplayName("review가 4xx로 거절하면 201이고 심사 요청은 REQUESTED로 남는다. outbox에 실패로 남고 다시 보내지 않는다")
+    @DisplayName("review가 4xx로 거절하면 응답은 201과 REQUESTED고 심사 요청은 FAILED가 된다. 그 요청은 다시 보내지 않고, 다시 요청하면 새 심사 요청이 생긴다")
     fun rejectedRequestIsNotRetried() {
         listOf(400, 401, 403, 409).forEachIndexed { index, status ->
             val projectId = studio.createProject("review-outbox-4-$index")
@@ -203,17 +208,28 @@ class ReviewRequestApiTest(
 
             assertEquals(201, response.statusCode(), "review $status: ${response.body()}")
             val id = field(response, "id")
-            assertEquals("REQUESTED", reviewRequestRepository.findById(id).orElseThrow().status)
+            // 응답은 전달 결과를 싣지 않는다.
+            assertEquals("REQUESTED", field(response, "status"))
+            assertEquals("FAILED", reviewRequestRepository.findById(id).orElseThrow().status)
             val failed = outboxStore.findByKey(projectId).single()
             assertNotNull(failed.failedAt)
             assertEquals(status, failed.failedStatus)
             assertNull(failed.publishedAt)
 
-            // relay도, 같은 요청을 다시 보내는 것도 다시 전달하지 않는다.
+            // relay는 거절된 것을 다시 전달하지 않는다.
             FakeReview.status = 201
             outboxRelay.run()
-            assertEquals(200, studio.post("/projects/$projectId/review-requests", """{"contentVersion":3}""").statusCode())
             assertEquals(1, FakeReview.receivedFor(id).size)
+            assertTrue(studio.get("/projects/$projectId").body().contains("\"reviewRequest\":{\"id\":\"$id\",\"status\":\"FAILED\""))
+
+            // 같은 내용으로 다시 요청하면 새 id의 심사 요청이 생기고 review에 전달된다. 거절된 요청은 FAILED로 남는다.
+            val again = studio.post("/projects/$projectId/review-requests", """{"contentVersion":3}""")
+            assertEquals(201, again.statusCode(), again.body())
+            val newId = field(again, "id")
+            assertTrue(id != newId)
+            assertEquals("REQUESTED", field(again, "status"))
+            assertEquals(1, FakeReview.receivedFor(newId).size)
+            assertEquals(listOf("FAILED", "REQUESTED"), reviewRequestRepository.findAll().filter { it.projectId == projectId }.map { it.status }.sorted())
         }
     }
 

@@ -178,7 +178,7 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 | `PUT /projects/{id}/store-page` | `studio` | 필요 |
 | `POST /projects/{id}/builds` | `studio` | 필요 |
 | `POST /projects/{id}/review-requests` | `studio` | 필요 |
-| `POST /projects/{id}/release-requests` | `studio` | 필요 |
+| `POST /projects/{id}/release-requests`, `GET /projects/{id}/release-requests/{releaseRequestId}` | `studio` | 필요 |
 | `GET /reviews`, `GET /reviews/{id}` | `review` | 필요 |
 | `POST /reviews/{id}/approval`, `POST /reviews/{id}/rejection` | `review` | 필요 |
 | `GET /products`, `GET /products/{productCode}` | `store` | 필요 없음 |
@@ -242,7 +242,8 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 | `PUT /projects/{id}/store-page` 스토어 페이지를 통째로 바꾼다. 내가 본 `contentVersion`을 함께 보낸다 | `200`과 프로젝트 | 입력이 규칙에 맞지 않으면 `400`, 버전이 다르면 `409` |
 | `POST /projects/{id}/builds` 빌드 기록 더하기. 버전, 파일 이름, 크기, 체크섬을 받는다 | `201`과 프로젝트 | 입력이 규칙에 맞지 않으면 `400`, 이미 있는 빌드 버전이면 `409` |
 | `POST /projects/{id}/review-requests` 심사 요청. 내가 본 `contentVersion`을 보낸다 | 새로 만들면 `201`, 같은 내용의 요청이 이미 있으면 그것과 `200` | 버전이 다르거나, 준비가 덜 됐거나, 이전 내용의 심사가 진행 중이면 `409` |
-| `POST /projects/{id}/release-requests` 출시 요청. 내가 본 `contentVersion`을 보낸다 | 새로 만들면 `201`, 그 버전을 이미 출시했으면 그 요청과 `200`. 둘 다 출시 요청(`id`, `status`, `contentVersion`, `reviewRequestId`, `createdAt`, `releasedAt`)을 답한다 | 버전이 다르거나(`STUDIO-013`) 그 버전이 승인되지 않았으면(`STUDIO-023`) `409`. `catalog` 호출이 실패하면 `502`(`STUDIO-024`) |
+| `POST /projects/{id}/release-requests` 출시 요청. 내가 본 `contentVersion`을 보낸다 | 새로 만들면 `201`, 그 버전에 `FAILED`가 아닌 출시 요청이 이미 있으면 그 요청과 `200`. 둘 다 출시 요청(`id`, `status`, `contentVersion`, `reviewRequestId`, `createdAt`, `releasedAt`)을 답한다. 새 요청의 `status`는 항상 `REQUESTED`다. 전달 결과(`COMPLETED`, `FAILED`)는 아래의 출시 요청 조회로 확인한다 | 버전이 다르거나(`STUDIO-013`) 그 버전이 승인되지 않았으면(`STUDIO-023`) `409` |
+| `GET /projects/{id}/release-requests/{releaseRequestId}` 출시 요청 하나. 출시의 상태(`REQUESTED`, `COMPLETED`, `FAILED`)를 확인한다 | `200`과 출시 요청 | 없는 출시 요청(id 모양이 틀렸거나 다른 프로젝트의 것 포함)이면 `404`(`STUDIO-025`) |
 
 모든 요청에 공통으로, 내부 토큰이 없거나 확인에 실패하면 `401`, `CREATOR` 계정이 아니면 `403`, 없는 프로젝트면 `404`, 남의 프로젝트면 `403`이다. 오류 코드의 목록은 `studio`의 `api/ErrorCode.kt`에 있다.
 
@@ -258,18 +259,25 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 - 새 심사 요청의 전달은 outbox다([#409][issue-409]). 요청과 같은 transaction에 table `outbox`의 한 행을 넣고, 커밋한 직후 `review`의 `POST /internal/review-requests`를 한 번 호출한다. 실패하면 relay(scheduler)가 `STUDIO_OUTBOX_INTERVAL`(기본 1초)마다 다시 전달한다. 그래서 `review`가 꺼져 있어도 요청은 저장되고 응답은 `201`이다. 이전의 `502`(`STUDIO-019`)는 없어졌다.
   - 프로젝트 행의 잠금을 쥔 채 `review`를 호출하지 않는다. `review`만 심사를 갖고 `studio`에는 요청이 없는 경우도 생기지 않는다.
   - outbox의 key는 프로젝트 id다. 같은 프로젝트의 행은 넣은 순서대로 전달한다. payload는 요청 id, 요청 시각, 저장한 것과 같은 스냅샷이다.
-  - 같은 내용으로 다시 요청하면 `200`이고 outbox에 더 넣지 않는다. 앞의 전달이 실패해 남아 있으면 이때 바로 다시 전달한다.
+  - 같은 내용으로 다시 요청하면 `200`이고 outbox에 더 넣지 않는다. 앞의 전달이 실패해 남아 있어도 이때 다시 전달하지 않는다. relay가 전달한다([#415][issue-415]).
   - 연결 실패, timeout, `5xx`는 1초부터 두 배씩(최대 5분) 간격을 늘려 다시 시도한다.
-  - `4xx`는 다시 시도하지 않고 `failed_at`, `failed_status`를 남긴다. 이때 심사 요청의 상태는 바꾸지 않아 `REQUESTED`로 남고, 그 프로젝트는 새 심사를 요청하지 못한다. `4xx`는 키 설정이나 두 서비스의 계약이 어긋난 경우라 원인을 고친 뒤 실패한 행을 다시 발행해야 하는데, 그 수단은 아직 없다.
+  - `4xx`는 다시 시도하지 않고 `failed_at`, `failed_status`를 남긴다. 이때 심사 요청을 `FAILED`로 바꾼다([#420][issue-420]). outbox 행에 실패를 적는 것과 같은 transaction이다(`OutboxResultListener`). 심사 요청의 응답은 이 결과를 싣지 않고 `REQUESTED`로 답하며, 창작자는 프로젝트 조회로 상태를 본다. `FAILED`는 진행 중이 아니라서 창작자는 같은 내용으로 다시 요청할 수 있고, 그때 새 심사 요청(새 id)이 생긴다. `FAILED`에는 심사 결과가 없다.
   - 전달이 끝나기 전에는 `studio`에는 요청이 있고 `review`의 대기 목록에는 없다.
   - outbox와 relay는 `libs/outbox`를 쓴다([공유 library](#공유-library)). `studio`에는 `OutboxAppender`(`domain`)와 `HttpOutboxSender`(`storage`)만 있다.
 - 출시 요청([#323][issue-323]): 지금 `contentVersion`이 `APPROVED`인 심사 요청이 있어야 한다. 그 심사 요청의 스냅샷을 그대로 `catalog`의 `POST /internal/releases`에 넘긴다. 승인 뒤 내용을 고쳤으면 버전이 올라 다시 심사받아야 한다.
-- `catalog`가 `2xx`와 `releasedAt`으로 응답하면 `release_request`를 `COMPLETED`로 저장한다. 호출이 실패하면(연결 실패, 타임아웃, `4xx`, `5xx`, 읽지 못한 응답) `502`이고 저장하지 않는다. 같은 요청을 다시 보내면 된다.
-- 멱등 키는 (프로젝트, `contentVersion`)이다. 이미 출시한 버전을 다시 요청하면 `catalog`를 호출하지 않고 저장된 요청을 답한다. `gateway`가 이 경로를 `studio`로 라우팅한다([#357][issue-357]). `catalog`로 가는 라우팅은 없다.
-- `catalog` 호출은 심사 요청과 같이 프로젝트 행 잠금과 트랜잭션 안에서 한다. `catalog`는 저장했는데 `studio`의 커밋이 실패하면 `catalog`에만 출시가 남고, 재요청은 새 id로 넘어가 `catalog`에 같은 버전의 이력이 하나 더 생긴다(상품은 그대로다). 10단계에서 해소한다.
+- 출시 요청의 전달은 outbox다([#410][issue-410]). 출시 요청을 `REQUESTED`로 저장하면서 같은 transaction에 outbox 행을 넣고, 커밋한 직후 한 번 전달한다. 실패하면 relay가 다시 전달한다. 이전의 `502`(`STUDIO-024`)는 없어졌다.
+  - 상태는 `REQUESTED`, `COMPLETED`, `FAILED`다. `REQUESTED`에서 한 번만 바뀐다.
+  - `catalog`가 `2xx`와 `releasedAt`으로 응답하면 `COMPLETED`로 바꾸고 `releasedAt`을 적는다. `releasedAt`은 `catalog`가 정한 값이다. `2xx`인데 `releasedAt`을 읽지 못하면 전달하지 못한 것으로 보고 다시 시도한다.
+  - `catalog`가 `4xx`로 거절하면 `FAILED`로 바꾸고 다시 전달하지 않는다. 연결 실패, timeout, `5xx`는 `REQUESTED`로 둔 채 간격을 늘려 다시 시도한다.
+  - 상태 변경은 outbox 행에 결과를 적는 것과 같은 transaction에서 한다(`OutboxResultListener`가 library의 `OutboxListener`를 구현하고, `ReleaseRequestUpdater`와 `ReviewRequestUpdater`를 호출한다).
+  - 응답은 전달 결과를 싣지 않는다. 출시 요청과 심사 요청 모두 transaction에서 저장한 상태로 답하므로 새 요청은 항상 `REQUESTED`다.
+  - outbox의 key는 프로젝트 id고 payload는 `catalog`에 보내는 본문 그대로다(출시 요청 id와 승인된 심사 요청의 스냅샷). `HttpOutboxSender`는 payload를 보내기만 하고 DB를 읽지 않는다. `catalog`의 내부 API는 바꾸지 않았다.
+  - 프로젝트 행의 잠금을 쥔 채 `catalog`를 호출하지 않는다. 재전달은 같은 출시 요청 id로 가므로 `catalog`에 이력이 중복되지 않는다.
+- 멱등 키는 (프로젝트, `contentVersion`)이다. 그 버전에 `REQUESTED`나 `COMPLETED`인 출시 요청이 있으면 새로 만들지 않고 저장된 요청을 답한다. `REQUESTED`여도 이때 다시 전달하지 않고 relay에 맡긴다([#415][issue-415]). `FAILED`는 이 확인에서 빼므로, `catalog`가 거절한 버전은 같은 버전으로 다시 요청하면 새 출시 요청(새 id)이 생긴다(`201`). 거절된 요청은 `FAILED`로 남는다. 버전마다 `FAILED`가 아닌 요청은 하나다(partial unique index).
+- `gateway`가 출시 요청과 출시 요청 조회를 `studio`로 라우팅한다([#357][issue-357], [#410][issue-410]). `catalog`로 가는 라우팅은 없다.
 - 수정, 빌드 등록, 심사 요청, 출시 요청은 프로젝트 행을 잠그고 한다. 같은 프로젝트에 동시에 들어온 요청은 차례로 처리된다.
 
-(근거: [esd-platform #308][issue-308], [#401][issue-401], [#409][issue-409])
+(근거: [esd-platform #308][issue-308], [#401][issue-401], [#409][issue-409], [#410][issue-410])
 
 ## review
 
@@ -456,7 +464,7 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
   1. 그 주문의 outbox에 남은 결과가 있으면 지금 전달해 본다.
   2. 결제 행(`payment`, `PROCESSING`)을 만든다. 이미 있으면 그것을 쓴다.
   3. 결제 행을 잠그고 `order`에 admission을 요청해 금액을 받은 뒤, 잔액 행을 잠그고 차감하고 원장에 `PAYMENT` 한 줄을 넣는다. 결과(`PAID`, `CANCELED`)는 같은 transaction에 outbox로 넣는다.
-  4. 커밋한 뒤 그 결과를 바로 한 번 전달해 본다. 실패해도 응답은 바뀌지 않는다. 남은 것은 relay가 전달한다.
+  4. 3번이 커밋되면 outbox library가 그 결과를 바로 한 번 전달해 본다([공유 library](#공유-library)). 실패해도 응답은 바뀌지 않는다. 남은 것은 relay가 전달한다.
 - 결제의 상태는 `PROCESSING`, `PAID`, `CANCELED`다. 멱등 키는 `orderId`다. 주문 하나에 취소되지 않은 결제는 하나다(partial unique index). 결제 수단(`method`)은 `WALLET`뿐이다.
 - 잔액이 부족하면 차감하지 않고 결제를 `CANCELED`로 끝낸 뒤 `order`에 `CANCELED`를 전달한다. 주문은 `PENDING`으로 돌아가고, 충전한 뒤 다시 결제하면 새 결제(새 id)가 생긴다. `order`가 admission을 거절한 결제(없는 주문, 만료, 끝난 주문)도 `CANCELED`로 끝낸다.
 - 결과 전달은 outbox다([#407][issue-407]). table `outbox`에 결제의 확정과 함께 한 행을 넣고, relay(scheduler)가 `PAYMENT_OUTBOX_INTERVAL`(기본 1초)마다 `order`의 `payment-result`를 호출한다. 그래서 `PAID`의 전달이 실패해도 응답은 `201`이고, 구매자가 다시 요청하지 않아도 주문이 `PAID`가 된다.
@@ -532,7 +540,9 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 |---|---|---|
 | `OutboxStore` | store = 저장소 | table `outbox`를 SQL(`JdbcClient`)로 읽고 쓴다. `append`로 한 건을 넣는다 |
 | `OutboxDeliverer` | deliver = 전달하다 | 한 건을 잠그고, 보내고, 결과를 적는다. 호출한 쪽의 transaction 안에서 실행한다 |
-| `OutboxSender` | send = 보내다 | 한 건을 받는 쪽에 보내는 interface(port). 서비스가 구현한다 |
+| `OutboxInstantDeliverer` | instant = 즉시 | `append`한 transaction이 commit된 직후 그 key를 한 번 바로 전달한다. `OutboxStore.append`가 등록하므로 서비스는 호출하지 않는다 |
+| `OutboxSender` | send = 보내다 | 한 건을 받는 쪽에 보내는 interface(port). 서비스가 구현한다. 응답에서 쓸 값을 문자열로 돌려줄 수 있다 |
+| `OutboxListener` | listen = 듣다 | 전달 결과(성공, `4xx` 거절)를 듣는 interface. 결과에 따라 업무 상태를 바꿀 서비스만 구현한다. outbox 행에 결과를 적는 것과 같은 transaction에서 호출된다 |
 | `OutboxRelay` | relay = 이어서 전달하다 | 시도할 시각이 된 것을 한 건에 transaction 하나로 순서대로 전달한다 |
 | `OutboxRelayScheduler` | schedule = 주기 실행 | `esd.outbox.interval`마다 `OutboxRelay`를 실행한다 |
 | `OutboxAutoConfiguration` | auto configuration = 자동 설정 | 위 class들을 서비스의 Spring bean으로 등록한다 |
@@ -541,10 +551,20 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 서비스가 준비할 것:
 
 - table `outbox`를 만드는 migration(컬럼은 `payment`의 `V3__create_outbox.sql`과 같다). migration은 서비스마다 버전 번호가 달라 library에 두지 않는다.
-- `OutboxSender`를 구현한 bean 하나(`storage/HttpOutboxSender`).
+- `OutboxSender`를 구현한 bean 하나(`storage/HttpOutboxSender`). 필요하면 `OutboxListener`를 구현한 bean(`studio`의 `OutboxResultListener`).
 - 설정 `esd.outbox.enabled`, `esd.outbox.interval`. 환경 변수 이름은 서비스의 `application.yml`이 정한다(`PAYMENT_OUTBOX_*`, `REVIEW_OUTBOX_*`, `STUDIO_OUTBOX_*`).
 
-(근거: [#401][issue-401], [#408][issue-408])
+commit 직후의 즉시 전달([#417][issue-417]):
+
+- 서비스는 `@Transactional` 안에서 `OutboxStore.append`만 한다. 그 transaction이 commit되면 library가 그 key에 남은 것을 넣은 순서대로 전달한다. 한 건마다 transaction 하나고, 전달하지 못하면 멈춘다. 한 번에 10건까지다.
+- rollback되면 전달하지 않는다. 한 transaction에서 같은 key는 한 번만 전달한다. transaction 밖에서 넣은 것은 relay가 전달한다.
+- 전달은 요청을 처리하던 thread가 아니라 library의 thread(2개, 대기열 100건)에서 한다. commit 직후의 요청 thread는 DB 연결을 아직 반납하지 않아서, 거기서 전달하면 연결을 둘 쥔 채 받는 쪽을 기다리고 동시 요청이 connection pool 크기에 이르면 멈춘다. 대기열이 가득 차면 버리고 relay에 맡긴다.
+- 응답은 받는 쪽을 기다리지 않고 나간다. 응답이 나간 시점에 전달이 끝났다는 보장은 없다. 서비스가 내려갈 때는 하던 전달을 5초까지 기다린다.
+- 테스트에서는 `AwaitOutboxFilter`(테스트 source에만 있다)가 즉시 전달이 끝난 뒤 응답을 내보낸다. 그래서 테스트는 응답 직후 전달 결과를 확인할 수 있다.
+- 실패해도 예외를 내지 않는다. 업무 변경은 이미 commit됐고 남은 것은 relay가 전달한다. 응답은 전달 결과와 상관없다.
+- `esd.outbox.enabled=false`여도 즉시 전달은 한다. 이 설정은 relay의 주기 실행만 끈다.
+
+(근거: [#401][issue-401], [#408][issue-408], [#410][issue-410], [#415][issue-415], [#417][issue-417])
 
 ### 인증과 권한
 
@@ -629,7 +649,10 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 [issue-407]: https://github.com/tlswltjq/esd-platform/issues/407
 [issue-408]: https://github.com/tlswltjq/esd-platform/issues/408
 [issue-409]: https://github.com/tlswltjq/esd-platform/issues/409
+[issue-410]: https://github.com/tlswltjq/esd-platform/issues/410
 [issue-415]: https://github.com/tlswltjq/esd-platform/issues/415
+[issue-417]: https://github.com/tlswltjq/esd-platform/issues/417
+[issue-420]: https://github.com/tlswltjq/esd-platform/issues/420
 [issue-323]: https://github.com/tlswltjq/esd-platform/issues/323
 [issue-357]: https://github.com/tlswltjq/esd-platform/issues/357
 [issue-355]: https://github.com/tlswltjq/esd-platform/issues/355
