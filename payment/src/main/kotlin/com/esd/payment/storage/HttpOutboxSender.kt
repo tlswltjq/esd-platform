@@ -5,6 +5,7 @@ import com.esd.outbox.OutboxRejectedException
 import com.esd.outbox.OutboxSender
 import com.esd.outbox.OutboxUnavailableException
 import com.esd.payment.domain.OutboxType
+import java.time.Clock
 import org.slf4j.LoggerFactory
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.http.MediaType
@@ -21,10 +22,11 @@ import org.springframework.web.client.RestClientResponseException
 class HttpOutboxSender(
     restClientBuilder: RestClient.Builder,
     order: OrderServiceProperties,
+    clock: Clock,
 ) : OutboxSender {
     private val log = LoggerFactory.getLogger(javaClass)
     private val orderClient: RestClient = restClientBuilder.baseUrl(order.url).build()
-    private val orderTokenSigner = ServiceTokenSigner(audience = "order", kid = order.internalToken.kid, base64Key = order.internalToken.key)
+    private val orderTokenSigner = ServiceTokenSigner(audience = "order", kid = order.internalToken.kid, base64Key = order.internalToken.key, clock = clock)
 
     override fun send(message: OutboxMessage): String? {
         try {

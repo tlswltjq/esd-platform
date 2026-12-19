@@ -1,6 +1,7 @@
 package com.esd.order.domain
 
 import com.esd.order.storage.OrderRepository
+import java.time.Clock
 import java.time.Instant
 import org.springframework.stereotype.Component
 
@@ -9,7 +10,7 @@ import org.springframework.stereotype.Component
 @Component
 class OrderPaymentAdmitter(
     private val orderRepository: OrderRepository,
-    private val currentTime: CurrentTime,
+    private val clock: Clock,
 ) {
     // PENDING이고 만료 전인 그 구매자의 주문을 PAYMENT_PROCESSING으로 바꾼다.
     //   없는 주문, 남의 주문                       -> OrderNotFoundException
@@ -17,7 +18,7 @@ class OrderPaymentAdmitter(
     //   만료됐다(EXPIRED, 또는 시각이 지난 PENDING)  -> OrderExpiredException
     //   그 밖의 상태, 다른 결제가 진행 중            -> OrderNotPayableException
     fun admit(request: PaymentAdmissionRequest) {
-        val now = currentTime.now()
+        val now = Instant.now(clock)
         if (orderRepository.admitIfPending(request.orderId, request.buyerId, request.paymentId, now)) {
             return
         }

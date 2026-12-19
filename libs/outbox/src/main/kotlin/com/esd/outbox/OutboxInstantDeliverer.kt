@@ -1,5 +1,6 @@
 package com.esd.outbox
 
+import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.time.temporal.ChronoUnit
@@ -25,6 +26,7 @@ import org.springframework.transaction.support.TransactionTemplate
 class OutboxInstantDeliverer(
     private val outboxDeliverer: OutboxDeliverer,
     private val transactionTemplate: TransactionTemplate,
+    private val clock: Clock,
 ) : AutoCloseable {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -87,7 +89,7 @@ class OutboxInstantDeliverer(
         try {
             repeat(LIMIT) {
                 // DB(timestamptz)는 마이크로초까지 담는다.
-                val now = Instant.now().truncatedTo(ChronoUnit.MICROS)
+                val now = Instant.now(clock).truncatedTo(ChronoUnit.MICROS)
                 val delivery = transactionTemplate.execute { deliverNext(now) }
                 if (delivery == Delivery.NOTHING || delivery == Delivery.POSTPONED) {
                     return

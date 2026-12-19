@@ -5,6 +5,7 @@ import com.nimbusds.jose.JWSAlgorithm
 import com.nimbusds.jose.crypto.MACVerifier
 import com.nimbusds.jwt.JWTClaimsSet
 import com.nimbusds.jwt.SignedJWT
+import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.util.Base64
@@ -25,6 +26,7 @@ import org.springframework.stereotype.Component
 @EnableConfigurationProperties(InternalTokenProperties::class)
 class InternalTokenVerifier(
     properties: InternalTokenProperties,
+    private val clock: Clock,
 ) {
     private val keys: Map<String, IssuerKey> = buildMap {
         properties.keys.split(",").map { it.trim() }.filter { it.isNotEmpty() }.forEach { entry ->
@@ -103,7 +105,7 @@ class InternalTokenVerifier(
             throw UnauthenticatedException("대상이 studio가 아니다")
         }
         val expiresAt = claims.expirationTime?.toInstant() ?: throw UnauthenticatedException("만료 시각이 없다")
-        if (!expiresAt.plus(CLOCK_SKEW).isAfter(Instant.now())) {
+        if (!expiresAt.plus(CLOCK_SKEW).isAfter(Instant.now(clock))) {
             throw UnauthenticatedException("만료됐다")
         }
         return claims

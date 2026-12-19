@@ -1,6 +1,7 @@
 package com.esd.review.api
 
 import com.nimbusds.jose.JWSAlgorithm
+import java.time.Clock
 import java.time.Instant
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -10,7 +11,7 @@ import org.junit.jupiter.api.Test
 
 // DB도 Spring도 쓰지 않는다.
 class InternalTokenVerifierTest {
-    private val verifier = InternalTokenVerifier(InternalTokenProperties(InternalTokens.KEYS))
+    private val verifier = InternalTokenVerifier(InternalTokenProperties(InternalTokens.KEYS), Clock.systemUTC())
 
     @Test
     @DisplayName("studio가 자기 키로 서명한 토큰에서 서비스 이름을 꺼낸다")
@@ -115,7 +116,7 @@ class InternalTokenVerifierTest {
             "studio:k1:$secret,catalog:k1:${InternalTokens.CATALOG_KEY}",
         )
         configurations.forEach { keys ->
-            val thrown = assertThrows(IllegalStateException::class.java, { InternalTokenVerifier(InternalTokenProperties(keys)) }, keys)
+            val thrown = assertThrows(IllegalStateException::class.java, { InternalTokenVerifier(InternalTokenProperties(keys), Clock.systemUTC()) }, keys)
             assertFalse(thrown.message!!.contains(secret), keys)
         }
     }

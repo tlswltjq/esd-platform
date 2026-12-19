@@ -1,5 +1,6 @@
 package com.esd.outbox
 
+import java.time.Clock
 import org.springframework.beans.factory.ObjectProvider
 import org.springframework.boot.autoconfigure.AutoConfiguration
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
@@ -21,8 +22,8 @@ class OutboxAutoConfiguration {
 
     // 주기 실행(esd.outbox.enabled)과 상관없이 항상 등록한다. 서비스가 내려갈 때 Spring이 close를 호출해 전달 thread를 닫는다.
     @Bean
-    fun outboxInstantDeliverer(outboxDeliverer: OutboxDeliverer, transactionTemplate: TransactionTemplate): OutboxInstantDeliverer =
-        OutboxInstantDeliverer(outboxDeliverer, transactionTemplate)
+    fun outboxInstantDeliverer(outboxDeliverer: OutboxDeliverer, transactionTemplate: TransactionTemplate, clock: Clock): OutboxInstantDeliverer =
+        OutboxInstantDeliverer(outboxDeliverer, transactionTemplate, clock)
 
     @Bean
     fun outboxDeliverer(
@@ -32,8 +33,8 @@ class OutboxAutoConfiguration {
     ): OutboxDeliverer = OutboxDeliverer(outboxStore, outboxSender, outboxListeners.orderedStream().toList())
 
     @Bean
-    fun outboxRelay(outboxDeliverer: OutboxDeliverer, transactionTemplate: TransactionTemplate): OutboxRelay =
-        OutboxRelay(outboxDeliverer, transactionTemplate)
+    fun outboxRelay(outboxDeliverer: OutboxDeliverer, transactionTemplate: TransactionTemplate, clock: Clock): OutboxRelay =
+        OutboxRelay(outboxDeliverer, transactionTemplate, clock)
 
     // false면 relay를 주기 실행하지 않는다. outbox에는 계속 쌓이고, commit 직후의 즉시 전달(OutboxInstantDeliverer)만 남는다.
     @Configuration(proxyBeanMethods = false)

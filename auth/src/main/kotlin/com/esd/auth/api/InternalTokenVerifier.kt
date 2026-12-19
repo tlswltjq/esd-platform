@@ -4,6 +4,7 @@ import com.esd.auth.domain.AccountId
 import com.nimbusds.jose.JWSAlgorithm
 import com.nimbusds.jose.crypto.MACVerifier
 import com.nimbusds.jwt.SignedJWT
+import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.util.Base64
@@ -23,6 +24,7 @@ import org.springframework.stereotype.Component
 @EnableConfigurationProperties(InternalTokenProperties::class)
 class InternalTokenVerifier(
     properties: InternalTokenProperties,
+    private val clock: Clock,
 ) {
     private val verifiers: Map<String, MACVerifier> = properties.keys.split(",")
         .map { it.trim() }
@@ -71,7 +73,7 @@ class InternalTokenVerifier(
             throw UnauthenticatedException("내부 토큰의 내용을 읽을 수 없다")
         }
         val expiresAt = claims.expirationTime?.toInstant() ?: throw UnauthenticatedException("만료 시각이 없다")
-        if (!expiresAt.plus(CLOCK_SKEW).isAfter(Instant.now())) {
+        if (!expiresAt.plus(CLOCK_SKEW).isAfter(Instant.now(clock))) {
             throw UnauthenticatedException("만료됐다")
         }
         if (claims.issuer != ISSUER) {

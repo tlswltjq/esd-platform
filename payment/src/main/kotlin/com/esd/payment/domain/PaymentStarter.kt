@@ -1,6 +1,8 @@
 package com.esd.payment.domain
 
 import com.esd.payment.storage.PaymentRepository
+import java.time.Clock
+import java.time.Instant
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
 
@@ -8,7 +10,7 @@ import org.springframework.transaction.annotation.Transactional
 @Component
 class PaymentStarter(
     private val paymentRepository: PaymentRepository,
-    private val currentTime: CurrentTime,
+    private val clock: Clock,
 ) {
     // 그 주문의 취소되지 않은 결제를 돌려준다. 없으면 PROCESSING으로 만든다.
     // 같은 주문의 요청이 동시에 와도 하나만 생기고 모두 같은 결제를 받는다.
@@ -17,7 +19,7 @@ class PaymentStarter(
     // 다른 계정이 그 주문으로 만들어 둔 결제가 있으면 남의 주문이다. OrderNotFoundException이다.
     @Transactional
     fun startIfAbsent(orderId: OrderId, accountId: AccountId): Payment? {
-        paymentRepository.insertIfAbsent(PaymentId.generate(), orderId, accountId, PaymentMethod.WALLET, currentTime.now())
+        paymentRepository.insertIfAbsent(PaymentId.generate(), orderId, accountId, PaymentMethod.WALLET, Instant.now(clock))
         val payment = paymentRepository.findActiveByOrderId(orderId) ?: return null
         if (payment.accountId != accountId) {
             throw OrderNotFoundException()

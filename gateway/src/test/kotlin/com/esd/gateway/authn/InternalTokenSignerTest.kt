@@ -2,6 +2,7 @@ package com.esd.gateway.authn
 
 import com.nimbusds.jose.crypto.MACVerifier
 import com.nimbusds.jwt.SignedJWT
+import java.time.Clock
 import java.util.Base64
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -19,8 +20,8 @@ class InternalTokenSignerTest {
     @DisplayName("받는 서비스마다 대상(aud)과 키가 다르다. 한 서비스의 키로는 다른 서비스에게 간 토큰이 확인되지 않는다")
     fun signsPerService() {
         val caller = Caller(accountId = "usr_00000000000000000000000000000001", accountType = "MEMBER")
-        val forAuth = SignedJWT.parse(InternalTokenSigner("auth", "k-auth", keyA).sign(caller))
-        val forOrder = SignedJWT.parse(InternalTokenSigner("order", "k-order", keyB).sign(caller))
+        val forAuth = SignedJWT.parse(InternalTokenSigner("auth", "k-auth", keyA, Clock.systemUTC()).sign(caller))
+        val forOrder = SignedJWT.parse(InternalTokenSigner("order", "k-order", keyB, Clock.systemUTC()).sign(caller))
 
         assertEquals(listOf("auth"), forAuth.jwtClaimsSet.audience)
         assertEquals("k-auth", forAuth.header.keyID)
@@ -35,9 +36,9 @@ class InternalTokenSignerTest {
         val shortKey = Base64.getEncoder().encodeToString(ByteArray(31) { 1 })
         val notBase64 = "not base64 !!"
 
-        assertThrows(IllegalArgumentException::class.java) { InternalTokenSigner("auth", " ", keyA) }
+        assertThrows(IllegalArgumentException::class.java) { InternalTokenSigner("auth", " ", keyA, Clock.systemUTC()) }
         listOf(shortKey, notBase64, "").forEach { key ->
-            val e = assertThrows(IllegalArgumentException::class.java) { InternalTokenSigner("auth", "k", key) }
+            val e = assertThrows(IllegalArgumentException::class.java) { InternalTokenSigner("auth", "k", key, Clock.systemUTC()) }
             if (key.isNotEmpty()) {
                 assertFalse(e.message!!.contains(key), e.message)
             }
