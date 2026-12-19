@@ -461,7 +461,7 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 - 멱등 키는 본문의 `requestId`다. unique는 (계정, `requestId`)다. 같은 키의 재요청은 잔액을 바꾸지 않고 저장된 충전을 응답한다. `balanceAfter`도 그때의 값이다. 대소문자만 다른 UUID는 같은 키다.
 - 응답에 계정 id는 없다. 누구의 잔액인지는 내부 토큰의 계정으로 정한다.
 - 결제는 네 단계다([#393][issue-393]). 단계마다 따로 커밋해서, 어디서 끊겨도 같은 요청을 다시 보내면 이어서 처리하고 두 번 차감하지 않는다.
-  1. 그 주문의 outbox에 남은 결과가 있으면 지금 전달해 본다.
+  1. 그 주문의 outbox에 남은 결과가 있으면 지금 전달한다. 다른 thread(즉시 전달, relay)가 그 결과를 전달하는 중이면 끝나기를 기다린다([#418][issue-418]).
   2. 결제 행(`payment`, `PROCESSING`)을 만든다. 이미 있으면 그것을 쓴다.
   3. 결제 행을 잠그고 `order`에 admission을 요청해 금액을 받은 뒤, 잔액 행을 잠그고 차감하고 원장에 `PAYMENT` 한 줄을 넣는다. 결과(`PAID`, `CANCELED`)는 같은 transaction에 outbox로 넣는다.
   4. 3번이 커밋되면 outbox library가 그 결과를 바로 한 번 전달해 본다([공유 library](#공유-library)). 실패해도 응답은 바뀌지 않는다. 남은 것은 relay가 전달한다.
@@ -473,9 +473,10 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
   - 전달은 at-least-once다. `order`의 `payment-result`는 `paymentId`에 멱등하다.
   - 연결 실패, 타임아웃, `5xx`는 간격을 두고 다시 시도한다. 간격은 1초에서 시작해 두 배씩 늘고 5분을 넘지 않는다. 횟수 제한은 없다.
   - `4xx` 거절은 다시 보내지 않고 `failed_at`과 상태 코드를 남기고 error 로그를 남긴다. 실패한 행을 다시 보내는 수단은 아직 없다.
-  - 전에 취소된 결제의 `CANCELED`가 아직 전달되지 않은 주문은 새 결제를 받지 않고 `502`다. 주문이 앞 결제의 몫으로 잡혀 있어서다.
+  - 전에 취소된 결제의 `CANCELED`가 아직 전달되지 않은 주문은 새 결제를 받지 않고 `502`다. 주문이 앞 결제의 몫으로 잡혀 있어서다. 1단계에서 전달을 시도했는데도 `order`가 받지 못했을 때만 그렇다. 전달하는 중이었을 뿐이면 기다렸다가 결제한다.
   - outbox와 relay의 코드는 `libs/outbox`에 있다([공유 library](#공유-library)). `payment`에는 종류와 payload를 정하는 `OutboxAppender`(`domain`)와 `order`로 보내는 `HttpOutboxSender`(`storage`)만 있다. 전송은 library의 port `OutboxSender`를 구현한 것이라, Kafka로 바꿀 때 이 구현을 교체한다([#401][issue-401]).
   - 발행된 행은 지우지 않는다. 정리는 아직 없다.
+- `PayOrder`(`application`)에는 단계의 순서만 있다([#415][issue-415]). 단계마다 따로 커밋해야 해서 `execute`에 `@Transactional`을 붙이지 않고, transaction은 단계를 맡은 Implement가 연다([코드 규칙](#코드-규칙)). 2단계는 `PaymentAppender.startIfAbsent`, 3단계는 `PaymentProcessor.process`(`domain`, process = 처리하다)다. `process`는 잠금, admission, 차감, 상태 변경과 outbox 추가(`OutboxAppender`)를 한 transaction으로 한다. 입력 검사는 `PaymentRequestValidator`다.
 - 3단계는 `order`의 답을 기다리는 동안(타임아웃 1초/5초) 결제 행의 잠금과 DB 연결을 쥔다. 같은 주문의 요청이 엇갈려 취소된 결제로 주문을 다시 잡아 두는 일을 막기 위해서다. 잔액 행은 `order`의 답을 받은 뒤에 잠그므로 그동안 충전은 막히지 않는다.
 - admission 호출은 port `OrderPaymentSender`(`domain`)와 구현 `HttpOrderPaymentSender`(`storage`)다. `KRW`가 아닌 금액을 받으면 차감하지 않고 `502`다.
 - 오류 코드의 목록은 `payment`의 `api/ErrorCode.kt`에 있다.
@@ -518,7 +519,9 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 - Business 클래스는 `@Service`이고 공개 메서드는 `execute` 하나다. 그 기능의 흐름만 적는다. 조건 판단, 값 조립, 반복, 예외를 잡아 다시 처리하는 일은 Implement로 내린다.
 - Implement의 이름은 table이 아니라 업무에서 하는 일로 짓는다(`OrderPlacer` = 주문을 넣는다, `OrderableProductFinder` = 주문할 수 있는 상품을 찾는다). `...Reader`, `...Appender`, `...Updater`는 조회나 저장만 할 때 쓴다. 판단이 들어가면 그 판단을 이름으로 가진 Implement를 따로 둔다. 이미 있는 이름은 그 class를 고칠 때 맞춘다([#415][issue-415]).
 - Implement 클래스는 `@Component`다. port는 interface이고 구현(`storage`)이 `@Component`다. `domain`의 나머지 타입(값, 예외)은 레이어 사이를 오가는 타입이다.
-- 트랜잭션은 Business에서 연다. 여러 DB 작업을 하나로 묶어야 할 때만 연다.
+- 트랜잭션은 Business에서 연다(`execute`의 `@Transactional`). 여러 DB 작업을 하나로 묶어야 할 때만 연다.
+  - 한 기능이 커밋을 여러 번 해야 하면 Business에는 열지 않고, 단계를 맡은 Implement의 메서드에 `@Transactional`을 둔다. Business에는 단계의 순서만 남는다. `TransactionTemplate`은 Business에 쓰지 않는다. 예: `payment`의 `PayOrder`는 `PaymentAppender.startIfAbsent`와 `PaymentProcessor.process`가 각자 커밋한다.
+  - 이런 Business에는 `@Transactional`을 붙이면 안 되는 이유를 주석으로 적는다. 붙이면 Implement의 트랜잭션이 거기에 합쳐져 커밋이 한 번이 된다.
 - 참조 규칙과 패키지 배치는 테스트(`LayerRulesTest`, ArchUnit)가 검사한다.
 
 (근거: [#4][issue-4], [#306][issue-306])
@@ -540,7 +543,7 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 |---|---|---|
 | `OutboxStore` | store = 저장소 | table `outbox`를 SQL(`JdbcClient`)로 읽고 쓴다. `append`로 한 건을 넣는다 |
 | `OutboxDeliverer` | deliver = 전달하다 | 한 건을 잠그고, 보내고, 결과를 적는다. 호출한 쪽의 transaction 안에서 실행한다 |
-| `OutboxInstantDeliverer` | instant = 즉시 | `append`한 transaction이 commit된 직후 그 key를 한 번 바로 전달한다. `OutboxStore.append`가 등록하므로 서비스는 호출하지 않는다 |
+| `OutboxInstantDeliverer` | instant = 즉시 | `append`한 transaction이 commit된 직후 그 key를 한 번 바로 전달한다. `OutboxStore.append`가 등록하므로 서비스는 호출하지 않는다. `deliverNow(key)`는 서비스가 직접 호출하는 것으로, 그 key에 남은 것을 호출한 thread에서 전달하고 끝난 뒤 돌아온다 |
 | `OutboxSender` | send = 보내다 | 한 건을 받는 쪽에 보내는 interface(port). 서비스가 구현한다. 응답에서 쓸 값을 문자열로 돌려줄 수 있다 |
 | `OutboxListener` | listen = 듣다 | 전달 결과(성공, `4xx` 거절)를 듣는 interface. 결과에 따라 업무 상태를 바꿀 서비스만 구현한다. outbox 행에 결과를 적는 것과 같은 transaction에서 호출된다 |
 | `OutboxRelay` | relay = 이어서 전달하다 | 시도할 시각이 된 것을 한 건에 transaction 하나로 순서대로 전달한다 |
@@ -563,8 +566,9 @@ commit 직후의 즉시 전달([#417][issue-417]):
 - 테스트에서는 `AwaitOutboxFilter`(테스트 source에만 있다)가 즉시 전달이 끝난 뒤 응답을 내보낸다. 그래서 테스트는 응답 직후 전달 결과를 확인할 수 있다.
 - 실패해도 예외를 내지 않는다. 업무 변경은 이미 commit됐고 남은 것은 relay가 전달한다. 응답은 전달 결과와 상관없다.
 - `esd.outbox.enabled=false`여도 즉시 전달은 한다. 이 설정은 relay의 주기 실행만 끈다.
+- 앞의 것이 전달된 뒤에만 다음 일을 할 수 있는 서비스는 `OutboxInstantDeliverer.deliverNow(key)`를 transaction 밖에서 호출한다([#418][issue-418]). 다른 곳에서 그 행을 전달하는 중이면 건너뛰지 않고 끝나기를 기다린다(`for update`, `skip locked` 없음). 실패해도 예외를 내지 않는다. `payment`의 `PayOrder` 1단계가 쓴다.
 
-(근거: [#401][issue-401], [#408][issue-408], [#410][issue-410], [#415][issue-415], [#417][issue-417])
+(근거: [#401][issue-401], [#408][issue-408], [#410][issue-410], [#415][issue-415], [#417][issue-417], [#418][issue-418])
 
 ### 인증과 권한
 
@@ -652,6 +656,7 @@ commit 직후의 즉시 전달([#417][issue-417]):
 [issue-410]: https://github.com/tlswltjq/esd-platform/issues/410
 [issue-415]: https://github.com/tlswltjq/esd-platform/issues/415
 [issue-417]: https://github.com/tlswltjq/esd-platform/issues/417
+[issue-418]: https://github.com/tlswltjq/esd-platform/issues/418
 [issue-420]: https://github.com/tlswltjq/esd-platform/issues/420
 [issue-323]: https://github.com/tlswltjq/esd-platform/issues/323
 [issue-357]: https://github.com/tlswltjq/esd-platform/issues/357

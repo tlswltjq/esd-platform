@@ -14,7 +14,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.transaction.support.TransactionTemplate
 
 // outbox에 넣은 것을 그 transaction이 commit된 직후 한 번 바로 전달한다(instant = 즉시).
-// relay의 주기를 기다리지 않게 하려는 것이다. 서비스는 이 class를 호출하지 않는다. OutboxStore.append가 등록한다.
+// relay의 주기를 기다리지 않게 하려는 것이다. OutboxStore.append가 등록하므로 서비스는 이것을 위해 이 class를 호출하지 않는다(서비스가 직접 쓰는 것은 deliverNow뿐이다).
 // esd.outbox.enabled=false(주기 실행 끔)여도 이 전달은 한다.
 //
 // 전달은 요청을 처리하던 thread가 아니라 이 class의 thread에서 한다.
@@ -75,15 +75,20 @@ class OutboxInstantDeliverer(
         }
     }
 
+    // 그 key에 남은 것을 호출한 thread에서 지금 전달하고, 끝난 뒤에 돌아온다. 실패해도 예외를 내지 않는다.
+    // 그 key의 건을 다른 곳(이 class의 thread, relay)에서 전달하는 중이면 끝나기를 기다린다. 건너뛰지 않는다.
+    // 돌아왔을 때 그 key에 남은 것이 있으면 받는 쪽이 받지 못한 것이다.
+    // 서비스가 "앞의 것이 전달된 뒤에만 다음 일을 할 수 있을 때" 쓴다. transaction 밖에서 호출한다. 한 건마다 transaction 하나를 연다.
+    fun deliverNow(key: String) = deliver(key) { now -> outboxDeliverer.deliverNextOfWaiting(key, now) }
+
     // 그 key에 남은 것을 넣은 순서대로 지금 전달한다. 한 건마다 transaction 하나다.
     // 전달할 것이 없거나 전달하지 못하면 멈춘다. 한 번에 10건까지만 한다.
-    // relay나 다른 thread가 같은 행을 잡고 있으면 건너뛴다(for update skip locked). 같은 건을 함께 보내지 않는다.
-    private fun deliver(key: String) {
+    private fun deliver(key: String, deliverNext: (Instant) -> Delivery) {
         try {
             repeat(LIMIT) {
                 // DB(timestamptz)는 마이크로초까지 담는다.
                 val now = Instant.now().truncatedTo(ChronoUnit.MICROS)
-                val delivery = transactionTemplate.execute { outboxDeliverer.deliverNextOf(key, now) }
+                val delivery = transactionTemplate.execute { deliverNext(now) }
                 if (delivery == Delivery.NOTHING || delivery == Delivery.POSTPONED) {
                     return
                 }
@@ -103,7 +108,8 @@ class OutboxInstantDeliverer(
                 waiting.incrementAndGet()
                 executor.execute {
                     try {
-                        deliver(key)
+                        // relay나 다른 thread가 같은 행을 잡고 있으면 건너뛴다(for update skip locked). 같은 건을 함께 보내지 않는다.
+                        deliver(key) { now -> outboxDeliverer.deliverNextOf(key, now) }
                     } finally {
                         waiting.decrementAndGet()
                     }

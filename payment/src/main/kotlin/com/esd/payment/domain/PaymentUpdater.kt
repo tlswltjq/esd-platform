@@ -6,7 +6,7 @@ import java.time.Instant
 import org.springframework.stereotype.Component
 
 // Implement 레이어. 결제의 상태 변경을 맡는다.
-// 모두 Business가 연 트랜잭션 안에서, lock을 먼저 호출한 뒤에 호출한다.
+// 모두 트랜잭션 안에서(PaymentProcessor), lock을 먼저 호출한 뒤에 호출한다.
 @Component
 class PaymentUpdater(
     private val paymentRepository: PaymentRepository,
