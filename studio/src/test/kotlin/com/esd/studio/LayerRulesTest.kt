@@ -4,6 +4,7 @@ import com.tngtech.archunit.base.DescribedPredicate
 import com.tngtech.archunit.core.domain.JavaClass
 import com.tngtech.archunit.core.domain.JavaClass.Predicates.INTERFACES
 import com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAPackage
+import com.tngtech.archunit.core.domain.JavaClass.Predicates.simpleNameEndingWith
 import com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAnyPackage
 import com.tngtech.archunit.core.domain.JavaClass.Predicates.simpleNameStartingWith
 import com.tngtech.archunit.core.domain.JavaClasses
@@ -116,6 +117,17 @@ class LayerRulesTest {
     fun serviceCallsAreUsedThroughPorts() {
         noClasses().that().resideOutsideOfPackage(STORAGE)
             .should().dependOnClassesThat(resideInAPackage(STORAGE).and(simpleNameStartingWith("Http")))
+            .check(classes)
+    }
+
+    @Test
+    @DisplayName("Implement는 Entity, JPA repository, Spring Data, JPA, Hibernate, DB 예외를 참조하지 않는다 (storage의 Store만 쓴다)")
+    fun implementDoesNotUsePersistenceTechnology() {
+        noClasses().that().resideInAPackage(DOMAIN)
+            .should().dependOnClassesThat(
+                resideInAPackage(STORAGE).and(simpleNameEndingWith("Entity").or(simpleNameEndingWith("Repository")))
+                    .or(resideInAnyPackage("org.springframework.data..", "org.springframework.dao..", "jakarta.persistence..", "org.hibernate..")),
+            )
             .check(classes)
     }
 
