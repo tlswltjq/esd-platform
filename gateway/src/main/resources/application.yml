@@ -41,6 +41,13 @@ gateway:
       # order의 INTERNAL_TOKEN_KEYS에 발급자 없이("식별자:비밀 값") 같은 짝이 있어야 한다. 다른 서비스의 키와 다른 값을 쓴다.
       kid: ${ORDER_INTERNAL_TOKEN_KID}
       key: ${ORDER_INTERNAL_TOKEN_KEY}
+  payment:
+    # 예: http://localhost:8097
+    url: ${PAYMENT_URL}
+    internal-token:
+      # payment의 INTERNAL_TOKEN_KEYS에 발급자 없이("식별자:비밀 값") 같은 짝이 있어야 한다. 다른 서비스의 키와 다른 값을 쓴다.
+      kid: ${PAYMENT_INTERNAL_TOKEN_KID}
+      key: ${PAYMENT_INTERNAL_TOKEN_KEY}
 
 server:
   port: 8080
