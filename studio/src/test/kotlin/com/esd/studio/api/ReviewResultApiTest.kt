@@ -4,7 +4,7 @@ import com.esd.studio.PostgresTestConfiguration
 import com.esd.studio.api.StudioClient.Companion.assertProblem
 import com.esd.studio.api.StudioClient.Companion.field
 import com.esd.studio.api.StudioClient.Companion.storePageBody
-import com.esd.studio.storage.ReviewRequestRepository
+import com.esd.studio.storage.ReviewRequestJpaRepository
 import java.util.UUID
 import java.util.concurrent.ConcurrentLinkedQueue
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -27,7 +27,7 @@ import org.springframework.context.annotation.Import
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class ReviewResultApiTest(
     @param:LocalServerPort private val port: Int,
-    @param:Autowired private val reviewRequestRepository: ReviewRequestRepository,
+    @param:Autowired private val reviewRequestJpaRepository: ReviewRequestJpaRepository,
 ) {
     private val studio = StudioClient(port)
 
@@ -48,7 +48,7 @@ class ReviewResultApiTest(
         assertEquals("APPROVED", field(response, "status"))
         assertEquals(DECIDED_AT, field(response, "decidedAt"))
         assertTrue(response.body().contains("\"rejectionReason\":null"), response.body())
-        val stored = reviewRequestRepository.findById(id).orElseThrow()
+        val stored = reviewRequestJpaRepository.findById(id).orElseThrow()
         assertEquals("APPROVED", stored.status)
         assertNull(stored.rejectionReason)
 
@@ -87,8 +87,8 @@ class ReviewResultApiTest(
         val second = field(again, "id")
         assertFalse(first == second)
         assertEquals("REQUESTED", field(again, "status"))
-        assertEquals("REJECTED", reviewRequestRepository.findById(first).orElseThrow().status)
-        assertTrue(reviewRequestRepository.findById(second).orElseThrow().snapshot.contains("고친 제목"))
+        assertEquals("REJECTED", reviewRequestJpaRepository.findById(first).orElseThrow().status)
+        assertTrue(reviewRequestJpaRepository.findById(second).orElseThrow().snapshot.contains("고친 제목"))
         // 새 요청도 review에 넘어갔다.
         assertEquals(1, FakeReview.receivedFor(second).size)
     }
@@ -103,13 +103,13 @@ class ReviewResultApiTest(
 
         assertEquals(200, second.statusCode(), second.body())
         assertEquals(first.body(), second.body())
-        assertEquals("처음 사유", reviewRequestRepository.findById(id).orElseThrow().rejectionReason)
+        assertEquals("처음 사유", reviewRequestJpaRepository.findById(id).orElseThrow().rejectionReason)
 
         val (_, concurrent) = requestReview("result-5")
         val statuses = ConcurrentLinkedQueue<Int>()
         (1..8).map { Thread.ofVirtual().start { statuses.add(sendResult(approval(concurrent)).statusCode()) } }.forEach { it.join() }
         assertEquals(List(8) { 200 }, statuses.toList())
-        assertEquals("APPROVED", reviewRequestRepository.findById(concurrent).orElseThrow().status)
+        assertEquals("APPROVED", reviewRequestJpaRepository.findById(concurrent).orElseThrow().status)
     }
 
     @Test
@@ -121,7 +121,7 @@ class ReviewResultApiTest(
         val response = sendResult(rejection(id, "뒤늦은 반려"))
 
         assertProblem(response, 409, "STUDIO-021")
-        val stored = reviewRequestRepository.findById(id).orElseThrow()
+        val stored = reviewRequestJpaRepository.findById(id).orElseThrow()
         assertEquals("APPROVED", stored.status)
         assertNull(stored.rejectionReason)
     }
@@ -151,7 +151,7 @@ class ReviewResultApiTest(
         )
         bodies.forEach { (case, body) ->
             assertProblem(sendResult(body), 400, "STUDIO-022")
-            assertEquals("REQUESTED", reviewRequestRepository.findById(id).orElseThrow().status, case)
+            assertEquals("REQUESTED", reviewRequestJpaRepository.findById(id).orElseThrow().status, case)
         }
     }
 
@@ -163,7 +163,7 @@ class ReviewResultApiTest(
         listOf("{", """{"reviewRequestId":"$id"}""", """{"reviewRequestId":"$id","status":"APPROVED","decidedAt":"어제"}""").forEach { body ->
             assertProblem(sendResult(body), 400, "STUDIO-900")
         }
-        assertEquals("REQUESTED", reviewRequestRepository.findById(id).orElseThrow().status)
+        assertEquals("REQUESTED", reviewRequestJpaRepository.findById(id).orElseThrow().status)
     }
 
     @Test
@@ -183,7 +183,7 @@ class ReviewResultApiTest(
 
             assertEquals(expected, response.statusCode(), response.body())
         }
-        assertEquals("REQUESTED", reviewRequestRepository.findById(id).orElseThrow().status)
+        assertEquals("REQUESTED", reviewRequestJpaRepository.findById(id).orElseThrow().status)
     }
 
     @Test

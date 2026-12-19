@@ -6,7 +6,7 @@ import com.esd.payment.api.PaymentClient.Companion.field
 import com.esd.payment.api.PaymentClient.Companion.memberToken
 import com.esd.payment.api.PaymentClient.Companion.newBuyer
 import com.esd.payment.api.PaymentClient.Companion.number
-import com.esd.payment.storage.WalletEntryRepository
+import com.esd.payment.storage.WalletEntryJpaRepository
 import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.Callable
@@ -27,7 +27,7 @@ import org.springframework.context.annotation.Import
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class WalletApiTest(
     @param:LocalServerPort private val port: Int,
-    @param:Autowired private val walletEntryRepository: WalletEntryRepository,
+    @param:Autowired private val walletEntryJpaRepository: WalletEntryJpaRepository,
 ) {
     private val payment = PaymentClient(port)
 
@@ -60,7 +60,7 @@ class WalletApiTest(
         assertEquals(15000, number(payment.get("/wallet", buyer), "balance"))
         assertTrue(!first.body().contains("usr_"), first.body())
 
-        val saved = walletEntryRepository.findById(id).orElseThrow()
+        val saved = walletEntryJpaRepository.findById(id).orElseThrow()
         assertEquals(buyerId, saved.accountId)
         assertEquals("CHARGE", saved.type)
         assertEquals(10000, saved.amount)

@@ -1,7 +1,7 @@
 package com.esd.auth.api
 
 import com.esd.auth.PostgresTestConfiguration
-import com.esd.auth.storage.AccountRepository
+import com.esd.auth.storage.AccountJpaRepository
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -24,7 +24,7 @@ import org.springframework.context.annotation.Import
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class AccountMeApiTest(
     @param:LocalServerPort private val port: Int,
-    @param:Autowired private val accountRepository: AccountRepository,
+    @param:Autowired private val accountJpaRepository: AccountJpaRepository,
 ) {
     private val client: HttpClient = HttpClient.newHttpClient()
 
@@ -143,7 +143,7 @@ class AccountMeApiTest(
     private fun signup(loginId: String, type: String = "MEMBER") = run {
         val body = """{"loginId":"$loginId","type":"$type","email":"$loginId@example.com","password":"password-1234"}"""
         assertEquals(201, post("/accounts", body).statusCode())
-        accountRepository.findByLoginId(loginId)!!
+        accountJpaRepository.findByLoginId(loginId)!!
     }
 
     private fun me(headers: Map<String, String>): HttpResponse<String> {

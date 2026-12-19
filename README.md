@@ -504,7 +504,7 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 - 다른 서비스 호출은 port(interface)로 분리한다. port는 사용하는 쪽인 Implement(`domain`)에 두고, HTTP 구현(`Http...`)은 Data Access(`storage`)에 둔다. 호출, `domain` 값으로의 변환, 예외 변환은 구현이 맡는다. Business는 port만 주입받는다.
 - 그래서 규칙 2에 예외가 하나 있다. Data Access는 port와 `domain`의 값, 예외를 참조할 수 있다. Presentation, Business, Implement class(`@Component`)는 참조하지 않는다.
 - DB, 파일 저장소, 메일에는 인터페이스를 따로 만들지 않는다.
-- DB 접근은 `storage`의 `<이름>Store`(store = 저장소)가 맡는다([#419][issue-419]). Store는 JPA repository를 감싼 class고 `domain` 값을 받고 돌려준다. Entity와 `domain` 값의 변환, Spring Data type(`PageRequest`, `Sort`), DB 예외를 `domain` 예외로 바꾸는 일을 Store가 한다. Implement는 Entity, JPA repository, Spring Data, JPA, Hibernate, DB 예외를 참조하지 않는다. Store를 그대로 호출만 하는 Implement는 만들지 않는다. 다른 Implement가 Store를 직접 쓴다. Business가 쓰는 Implement만 얇게 남는다(Business는 Store를 직접 쓰지 못한다). 이 규칙은 `LayerRulesTest`가 검사한다(모든 서비스).
+- DB 접근은 `storage`의 `<이름>Repository`가 맡는다([#419][issue-419]). Repository는 Spring Data JPA interface(`<이름>JpaRepository`)를 감싼 class고 `domain` 값을 받고 돌려준다. Entity와 `domain` 값의 변환, Spring Data type(`PageRequest`, `Sort`), DB 예외를 `domain` 예외로 바꾸는 일을 Repository가 한다. Implement는 Entity, `...JpaRepository`, Spring Data, JPA, Hibernate, DB 예외를 참조하지 않는다. Repository를 그대로 호출만 하는 Implement는 만들지 않는다. 다른 Implement가 Repository를 직접 쓴다. Business가 쓰는 Implement만 얇게 남는다(Business는 Repository를 직접 쓰지 못한다). 이 규칙은 `LayerRulesTest`가 검사한다(모든 서비스).
 
 (근거: [#1][issue-1])
 
@@ -515,7 +515,7 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 | `api` | Presentation | `...Controller`, 요청·응답 타입 |
 | `application` | Business | 기능 하나에 클래스 하나. 동사로 시작한다 (`RegisterAccount`, `Login`, `GetMyAccount`) |
 | `domain` | Implement | 맡은 일을 이름 끝에 적는다 (`OrderPlacer`, `DuplicateAccountChecker`, `PasswordHasher`). 다른 서비스 호출의 port도 같다 (`CatalogProductReader`, `ReleaseSender`) |
-| `storage` | Data Access | `...Entity`, `...Repository`. port의 구현은 `Http` + port 이름 (`HttpCatalogProductReader`, `HttpReleaseSender`) |
+| `storage` | Data Access | `...Entity`, `...Repository`(`domain` 값을 받고 돌려준다), `...JpaRepository`(Spring Data JPA interface). port의 구현은 `Http` + port 이름 (`HttpCatalogProductReader`, `HttpReleaseSender`) |
 
 - Business 클래스는 `@Service`이고 공개 메서드는 `execute` 하나다. 그 기능의 흐름만 적는다. 조건 판단, 값 조립, 반복, 예외를 잡아 다시 처리하는 일은 Implement로 내린다.
 - Implement의 이름은 table이 아니라 업무에서 하는 일로 짓는다(`OrderPlacer` = 주문을 넣는다, `OrderableProductFinder` = 주문할 수 있는 상품을 찾는다). `...Reader`, `...Appender`, `...Updater`는 조회나 저장만 할 때 쓴다. 판단이 들어가면 그 판단을 이름으로 가진 Implement를 따로 둔다. 이미 있는 이름은 그 class를 고칠 때 맞춘다([#415][issue-415]).

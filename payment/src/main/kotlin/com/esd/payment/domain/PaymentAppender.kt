@@ -1,13 +1,13 @@
 package com.esd.payment.domain
 
-import com.esd.payment.storage.PaymentStore
+import com.esd.payment.storage.PaymentRepository
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
 
 // Implement 레이어. 결제 생성을 맡는다.
 @Component
 class PaymentAppender(
-    private val paymentStore: PaymentStore,
+    private val paymentRepository: PaymentRepository,
     private val currentTime: CurrentTime,
 ) {
     // 그 주문의 취소되지 않은 결제를 돌려준다. 없으면 PROCESSING으로 만든다.
@@ -17,8 +17,8 @@ class PaymentAppender(
     // 다른 계정이 그 주문으로 만들어 둔 결제가 있으면 남의 주문이다. OrderNotFoundException이다.
     @Transactional
     fun startIfAbsent(orderId: OrderId, accountId: AccountId): Payment? {
-        paymentStore.insertIfAbsent(PaymentId.generate(), orderId, accountId, PaymentMethod.WALLET, currentTime.now())
-        val payment = paymentStore.findActiveByOrderId(orderId) ?: return null
+        paymentRepository.insertIfAbsent(PaymentId.generate(), orderId, accountId, PaymentMethod.WALLET, currentTime.now())
+        val payment = paymentRepository.findActiveByOrderId(orderId) ?: return null
         if (payment.accountId != accountId) {
             throw OrderNotFoundException()
         }

@@ -1,24 +1,24 @@
 package com.esd.studio.domain
 
-import com.esd.studio.storage.ReleaseRequestStore
+import com.esd.studio.storage.ReleaseRequestRepository
 import org.springframework.stereotype.Component
 
 // Implement 레이어. 출시 요청 조회를 맡는다.
 @Component
 class ReleaseRequestReader(
-    private val releaseRequestStore: ReleaseRequestStore,
+    private val releaseRequestRepository: ReleaseRequestRepository,
 ) {
     // 그 버전의 FAILED가 아닌 출시 요청(REQUESTED, COMPLETED). 프로젝트의 버전 하나에 많아야 하나다.
     // FAILED만 있으면 null이다. 그 버전은 다시 출시를 요청할 수 있다.
     fun findActive(projectId: ProjectId, contentVersion: Long): ReleaseRequest? =
-        releaseRequestStore.findByVersionExcept(projectId, contentVersion, ReleaseStatus.FAILED)
+        releaseRequestRepository.findByVersionExcept(projectId, contentVersion, ReleaseStatus.FAILED)
 
     // 가장 최근의 출시 요청. 없으면 null이다.
-    fun findLatest(projectId: ProjectId): ReleaseRequest? = releaseRequestStore.findLatest(projectId)
+    fun findLatest(projectId: ProjectId): ReleaseRequest? = releaseRequestRepository.findLatest(projectId)
 
     // 그 프로젝트의 출시 요청 하나. 없으면(id의 모양이 틀렸거나 다른 프로젝트의 것인 경우 포함) ReleaseRequestNotFoundException이다.
     fun getOf(projectId: ProjectId, rawReleaseRequestId: String): ReleaseRequest {
         val releaseRequestId = ReleaseRequestId.parse(rawReleaseRequestId) ?: throw ReleaseRequestNotFoundException()
-        return releaseRequestStore.find(releaseRequestId, projectId) ?: throw ReleaseRequestNotFoundException()
+        return releaseRequestRepository.find(releaseRequestId, projectId) ?: throw ReleaseRequestNotFoundException()
     }
 }

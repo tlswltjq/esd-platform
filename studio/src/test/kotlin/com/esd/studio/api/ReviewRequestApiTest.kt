@@ -7,7 +7,7 @@ import com.esd.studio.api.StudioClient.Companion.assertProblem
 import com.esd.studio.api.StudioClient.Companion.buildBody
 import com.esd.studio.api.StudioClient.Companion.field
 import com.esd.studio.api.StudioClient.Companion.storePageBody
-import com.esd.studio.storage.ReviewRequestRepository
+import com.esd.studio.storage.ReviewRequestJpaRepository
 import com.nimbusds.jose.JWSAlgorithm
 import com.nimbusds.jose.crypto.MACVerifier
 import com.nimbusds.jwt.SignedJWT
@@ -36,7 +36,7 @@ import org.springframework.context.annotation.Import
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class ReviewRequestApiTest(
     @param:LocalServerPort private val port: Int,
-    @param:Autowired private val reviewRequestRepository: ReviewRequestRepository,
+    @param:Autowired private val reviewRequestJpaRepository: ReviewRequestJpaRepository,
     @param:Autowired private val outboxStore: OutboxStore,
     @param:Autowired private val outboxRelay: OutboxRelay,
 ) {
@@ -61,7 +61,7 @@ class ReviewRequestApiTest(
         assertEquals("REQUESTED", field(response, "status"))
         assertTrue(response.body().contains(""""contentVersion":3"""), response.body())
 
-        val saved = reviewRequestRepository.findById(id).orElseThrow()
+        val saved = reviewRequestJpaRepository.findById(id).orElseThrow()
         val buildId = saved.buildId
         assertEquals(
             """{"projectId":"$projectId","productCode":"review-1","ownerId":"${StudioClient.CREATOR_A}","contentVersion":3,""" +
@@ -84,7 +84,7 @@ class ReviewRequestApiTest(
 
         assertEquals(201, response.statusCode(), response.body())
         val id = field(response, "id")
-        val saved = reviewRequestRepository.findById(id).orElseThrow()
+        val saved = reviewRequestJpaRepository.findById(id).orElseThrow()
         val sent = FakeReview.receivedFor(id)
         assertEquals(1, sent.size)
         assertEquals("POST", sent[0].method)
@@ -148,7 +148,7 @@ class ReviewRequestApiTest(
 
         assertEquals(201, response.statusCode(), response.body())
         val id = field(response, "id")
-        assertEquals("REQUESTED", reviewRequestRepository.findById(id).orElseThrow().status)
+        assertEquals("REQUESTED", reviewRequestJpaRepository.findById(id).orElseThrow().status)
         val pending = outboxStore.findByKey(projectId).single()
         assertEquals(1, pending.attempts)
         assertNull(pending.publishedAt)
@@ -210,7 +210,7 @@ class ReviewRequestApiTest(
             val id = field(response, "id")
             // 응답은 전달 결과를 싣지 않는다.
             assertEquals("REQUESTED", field(response, "status"))
-            assertEquals("FAILED", reviewRequestRepository.findById(id).orElseThrow().status)
+            assertEquals("FAILED", reviewRequestJpaRepository.findById(id).orElseThrow().status)
             val failed = outboxStore.findByKey(projectId).single()
             assertNotNull(failed.failedAt)
             assertEquals(status, failed.failedStatus)
@@ -229,7 +229,7 @@ class ReviewRequestApiTest(
             assertTrue(id != newId)
             assertEquals("REQUESTED", field(again, "status"))
             assertEquals(1, FakeReview.receivedFor(newId).size)
-            assertEquals(listOf("FAILED", "REQUESTED"), reviewRequestRepository.findAll().filter { it.projectId == projectId }.map { it.status }.sorted())
+            assertEquals(listOf("FAILED", "REQUESTED"), reviewRequestJpaRepository.findAll().filter { it.projectId == projectId }.map { it.status }.sorted())
         }
     }
 
@@ -256,7 +256,7 @@ class ReviewRequestApiTest(
         assertEquals(first.body(), again.body())
         // 이미 있는 요청은 review에 다시 넘기지 않는다.
         assertEquals(1, FakeReview.receivedFor(field(first, "id")).size)
-        assertEquals(1, reviewRequestRepository.findAll().count { it.projectId == projectId })
+        assertEquals(1, reviewRequestJpaRepository.findAll().count { it.projectId == projectId })
     }
 
     @Test
@@ -265,13 +265,13 @@ class ReviewRequestApiTest(
         val projectId = studio.createProject("review-3")
         studio.makeReady(projectId)
         val id = field(studio.post("/projects/$projectId/review-requests", """{"contentVersion":3}"""), "id")
-        val before = reviewRequestRepository.findById(id).orElseThrow().snapshot
+        val before = reviewRequestJpaRepository.findById(id).orElseThrow().snapshot
 
         assertEquals(200, studio.put("/projects/$projectId/store-page", storePageBody(contentVersion = 3, title = "고친 제목")).statusCode())
         val response = studio.post("/projects/$projectId/review-requests", """{"contentVersion":4}""")
 
         assertProblem(response, 409, "STUDIO-017")
-        assertEquals(before, reviewRequestRepository.findById(id).orElseThrow().snapshot)
+        assertEquals(before, reviewRequestJpaRepository.findById(id).orElseThrow().snapshot)
         assertTrue(before.contains(""""title":"내 게임""""), before)
     }
 
@@ -293,7 +293,7 @@ class ReviewRequestApiTest(
         studio.post("/projects/$noGenre/builds", buildBody("1.0.0"))
         assertProblem(studio.post("/projects/$noGenre/review-requests", """{"contentVersion":3}"""), 409, "STUDIO-016")
 
-        assertEquals(0, reviewRequestRepository.findAll().count { it.projectId in setOf(empty, noBuild, noGenre) })
+        assertEquals(0, reviewRequestJpaRepository.findAll().count { it.projectId in setOf(empty, noBuild, noGenre) })
         // 요청이 성립하지 않으면 review를 부르지 않는다.
         assertEquals(0, FakeReview.received.size)
     }
@@ -333,7 +333,7 @@ class ReviewRequestApiTest(
         assertEquals(1, statuses.count { it == 201 }, statuses.toString())
         assertEquals(requests - 1, statuses.count { it == 200 }, statuses.toString())
         assertEquals(1, responses.map { field(it, "id") }.toSet().size)
-        assertEquals(1, reviewRequestRepository.findAll().count { it.projectId == projectId })
+        assertEquals(1, reviewRequestJpaRepository.findAll().count { it.projectId == projectId })
         // review에도 한 번만 간다.
         assertEquals(1, FakeReview.received.size)
     }

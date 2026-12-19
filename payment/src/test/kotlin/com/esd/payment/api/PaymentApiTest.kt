@@ -9,8 +9,8 @@ import com.esd.payment.api.PaymentClient.Companion.field
 import com.esd.payment.api.PaymentClient.Companion.memberToken
 import com.esd.payment.api.PaymentClient.Companion.newBuyer
 import com.esd.payment.api.PaymentClient.Companion.number
-import com.esd.payment.storage.PaymentRepository
-import com.esd.payment.storage.WalletEntryRepository
+import com.esd.payment.storage.PaymentJpaRepository
+import com.esd.payment.storage.WalletEntryJpaRepository
 import com.nimbusds.jose.crypto.MACVerifier
 import com.nimbusds.jwt.SignedJWT
 import java.time.Instant
@@ -40,8 +40,8 @@ import org.springframework.transaction.support.TransactionTemplate
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class PaymentApiTest(
     @param:LocalServerPort private val port: Int,
-    @param:Autowired private val paymentRepository: PaymentRepository,
-    @param:Autowired private val walletEntryRepository: WalletEntryRepository,
+    @param:Autowired private val paymentJpaRepository: PaymentJpaRepository,
+    @param:Autowired private val walletEntryJpaRepository: WalletEntryJpaRepository,
     @param:Autowired private val outboxStore: OutboxStore,
     @param:Autowired private val outboxRelay: OutboxRelay,
     @param:Autowired private val outboxDeliverer: OutboxDeliverer,
@@ -64,7 +64,7 @@ class PaymentApiTest(
         if (wait > 0) Thread.sleep(wait)
     }
 
-    private fun entries(buyerId: String) = walletEntryRepository.findAll().filter { it.accountId == buyerId }
+    private fun entries(buyerId: String) = walletEntryJpaRepository.findAll().filter { it.accountId == buyerId }
 
     @Test
     @DisplayName("결제하면 201이고 잔액이 줄고 원장에 한 줄이 남고 주문이 PAID가 된다")
@@ -89,7 +89,7 @@ class PaymentApiTest(
         assertEquals("PAID", order.status)
         assertEquals(id, order.paymentId)
 
-        val saved = paymentRepository.findById(id).orElseThrow()
+        val saved = paymentJpaRepository.findById(id).orElseThrow()
         assertEquals(buyerId, saved.accountId)
         val sent = outbox(order.orderId).single()
         assertEquals("""{"paymentId":"$id","outcome":"PAID"}""", sent.payload)
@@ -157,7 +157,7 @@ class PaymentApiTest(
         assertEquals(5000, balance(buyer))
         assertEquals("PENDING", order.status)
         assertNull(order.paymentId)
-        val canceled = paymentRepository.findAll().single { it.orderId == order.orderId }
+        val canceled = paymentJpaRepository.findAll().single { it.orderId == order.orderId }
         assertEquals("CANCELED", canceled.status)
         assertNotNull(outbox(order.orderId).single().publishedAt)
 
@@ -228,7 +228,7 @@ class PaymentApiTest(
 
         assertProblem(payment.pay(order.orderId, buyer), 502, "PAYMENT-012")
         assertEquals(20000, balance(buyer))
-        val pending = paymentRepository.findAll().single { it.orderId == order.orderId }
+        val pending = paymentJpaRepository.findAll().single { it.orderId == order.orderId }
         assertEquals("PROCESSING", pending.status)
 
         FakeOrder.failAdmissionWith = 0

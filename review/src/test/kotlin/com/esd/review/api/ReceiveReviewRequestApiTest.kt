@@ -1,7 +1,7 @@
 package com.esd.review.api
 
 import com.esd.review.PostgresTestConfiguration
-import com.esd.review.storage.ReviewRepository
+import com.esd.review.storage.ReviewJpaRepository
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -25,7 +25,7 @@ import org.springframework.context.annotation.Import
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class ReceiveReviewRequestApiTest(
     @param:LocalServerPort private val port: Int,
-    @param:Autowired private val reviewRepository: ReviewRepository,
+    @param:Autowired private val reviewJpaRepository: ReviewJpaRepository,
 ) {
     private val client: HttpClient = HttpClient.newHttpClient()
 
@@ -40,7 +40,7 @@ class ReceiveReviewRequestApiTest(
         assertTrue(response.body().contains("\"id\":\"$id\""), response.body())
         assertTrue(response.body().contains("\"status\":\"REQUESTED\""), response.body())
         assertTrue(response.body().contains("\"requestedAt\":\"2026-12-15T01:02:03.123456Z\""), response.body())
-        val stored = reviewRepository.findById(id).orElseThrow()
+        val stored = reviewJpaRepository.findById(id).orElseThrow()
         assertEquals("REQUESTED", stored.status)
         assertEquals("첫 게임", stored.title)
         assertEquals(3, stored.contentVersion)
@@ -61,8 +61,8 @@ class ReceiveReviewRequestApiTest(
         assertEquals(201, first.statusCode(), first.body())
         assertEquals(200, second.statusCode(), second.body())
         assertEquals(first.body(), second.body())
-        assertEquals("처음 제목", reviewRepository.findById(id).orElseThrow().title)
-        assertEquals(1, reviewRepository.findAll().count { it.reviewId == id })
+        assertEquals("처음 제목", reviewJpaRepository.findById(id).orElseThrow().title)
+        assertEquals(1, reviewJpaRepository.findAll().count { it.reviewId == id })
     }
 
     @Test
@@ -76,7 +76,7 @@ class ReceiveReviewRequestApiTest(
 
         assertEquals(1, statuses.count { it == 201 }, statuses.toString())
         assertEquals(7, statuses.count { it == 200 }, statuses.toString())
-        assertEquals(1, reviewRepository.findAll().count { it.reviewId == id })
+        assertEquals(1, reviewJpaRepository.findAll().count { it.reviewId == id })
     }
 
     @Test
@@ -96,7 +96,7 @@ class ReceiveReviewRequestApiTest(
 
             assertEquals(401, response.statusCode(), case)
             assertTrue(response.body().contains("\"code\":\"REVIEW-001\""), response.body())
-            assertFalse(reviewRepository.existsById(id), case)
+            assertFalse(reviewJpaRepository.existsById(id), case)
         }
     }
 
@@ -115,7 +115,7 @@ class ReceiveReviewRequestApiTest(
 
             assertEquals(403, response.statusCode(), case)
             assertTrue(response.body().contains("\"code\":\"REVIEW-002\""), response.body())
-            assertFalse(reviewRepository.existsById(id), case)
+            assertFalse(reviewJpaRepository.existsById(id), case)
         }
     }
 
@@ -155,7 +155,7 @@ class ReceiveReviewRequestApiTest(
             assertTrue(response.body().contains("\"code\":\"REVIEW-900\""), response.body())
             assertFalse(response.body().contains(id), response.body())
         }
-        assertFalse(reviewRepository.existsById(id))
+        assertFalse(reviewJpaRepository.existsById(id))
     }
 
     @Test

@@ -1,7 +1,7 @@
 package com.esd.auth.api
 
 import com.esd.auth.PostgresTestConfiguration
-import com.esd.auth.storage.AccountRepository
+import com.esd.auth.storage.AccountJpaRepository
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -32,7 +32,7 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class SignupApiTest(
     @param:LocalServerPort private val port: Int,
-    @param:Autowired private val accountRepository: AccountRepository,
+    @param:Autowired private val accountJpaRepository: AccountJpaRepository,
 ) {
     private val client: HttpClient = HttpClient.newHttpClient()
 
@@ -51,7 +51,7 @@ class SignupApiTest(
         val response = signup(body(loginId = "  Mixed_Case1 ", type = "CREATOR", email = "  Mixed.Case@Example.COM "))
 
         assertEquals(201, response.statusCode(), response.body())
-        val stored = accountRepository.findByLoginId("mixed_case1")!!
+        val stored = accountJpaRepository.findByLoginId("mixed_case1")!!
         assertEquals("CREATOR", stored.type)
         assertEquals("mixed.case@example.com", stored.email)
     }
@@ -63,7 +63,7 @@ class SignupApiTest(
 
         val response = signup(body(loginId = "hash_user", email = "hash@example.com", password = rawPassword))
 
-        val stored = accountRepository.findByLoginId("hash_user")!!
+        val stored = accountJpaRepository.findByLoginId("hash_user")!!
         assertEquals(201, response.statusCode())
         assertFalse(stored.passwordHash.contains(rawPassword))
         assertTrue(BCryptPasswordEncoder().matches(rawPassword, stored.passwordHash))
@@ -83,7 +83,7 @@ class SignupApiTest(
         assertTrue(same.body().contains("\"code\":\"AUTH-009\""), same.body())
         assertEquals(409, variant.statusCode())
         assertTrue(variant.body().contains("\"code\":\"AUTH-009\""), variant.body())
-        assertEquals(1, accountRepository.findAll().count { it.loginId == "dup_login" })
+        assertEquals(1, accountJpaRepository.findAll().count { it.loginId == "dup_login" })
     }
 
     @Test
@@ -97,7 +97,7 @@ class SignupApiTest(
         assertEquals(409, same.statusCode())
         assertTrue(same.body().contains("\"code\":\"AUTH-004\""), same.body())
         assertEquals(409, variant.statusCode())
-        assertEquals(1, accountRepository.findAll().count { it.email == "dup@example.com" })
+        assertEquals(1, accountJpaRepository.findAll().count { it.email == "dup@example.com" })
     }
 
     @Test
@@ -110,14 +110,14 @@ class SignupApiTest(
         assertEquals(201, creator.statusCode(), creator.body())
         assertEquals(
             setOf("MEMBER", "CREATOR"),
-            accountRepository.findAll().filter { it.email == "both@example.com" }.map { it.type }.toSet(),
+            accountJpaRepository.findAll().filter { it.email == "both@example.com" }.map { it.type }.toSet(),
         )
     }
 
     @Test
     @DisplayName("규칙에 맞지 않는 입력은 400과 어긴 규칙의 코드로 거절하고 저장하지 않는다")
     fun rejectsInvalidInput() {
-        val before = accountRepository.count()
+        val before = accountJpaRepository.count()
         val cases = listOf(
             body(loginId = "bad_email", email = "not-an-email") to "AUTH-001",
             body(loginId = "short_pw", email = "short@example.com", password = "12345678901") to "AUTH-002",
@@ -146,7 +146,7 @@ class SignupApiTest(
             assertEquals(400, response.statusCode(), "본문: $body")
             assertTrue(response.body().contains("\"code\":\"$code\""), "본문: $body, 응답: ${response.body()}")
         }
-        assertEquals(before, accountRepository.count())
+        assertEquals(before, accountJpaRepository.count())
     }
 
     @Test
@@ -210,7 +210,7 @@ class SignupApiTest(
 
         assertEquals(1, statuses.count { it == 201 }, "응답: $statuses")
         assertEquals(statuses.size - 1, statuses.count { it == 409 }, "응답: $statuses")
-        assertEquals(1, accountRepository.findAll().count { it.loginId == "race_login" })
+        assertEquals(1, accountJpaRepository.findAll().count { it.loginId == "race_login" })
     }
 
     @Test
@@ -220,7 +220,7 @@ class SignupApiTest(
 
         assertEquals(1, statuses.count { it == 201 }, "응답: $statuses")
         assertEquals(statuses.size - 1, statuses.count { it == 409 }, "응답: $statuses")
-        assertEquals(1, accountRepository.findAll().count { it.email == "race@example.com" })
+        assertEquals(1, accountJpaRepository.findAll().count { it.email == "race@example.com" })
     }
 
     // 요청 여덟 개를 한꺼번에 보내고 상태 코드를 모은다. 본문은 요청 번호로 만든다.

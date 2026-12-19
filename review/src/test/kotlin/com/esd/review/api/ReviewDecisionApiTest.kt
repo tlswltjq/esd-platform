@@ -3,7 +3,7 @@ package com.esd.review.api
 import com.esd.outbox.OutboxRelay
 import com.esd.outbox.OutboxStore
 import com.esd.review.PostgresTestConfiguration
-import com.esd.review.storage.ReviewRepository
+import com.esd.review.storage.ReviewJpaRepository
 import com.nimbusds.jose.JWSAlgorithm
 import com.nimbusds.jose.crypto.MACVerifier
 import com.nimbusds.jwt.SignedJWT
@@ -38,7 +38,7 @@ import tools.jackson.databind.json.JsonMapper
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class ReviewDecisionApiTest(
     @param:LocalServerPort private val port: Int,
-    @param:Autowired private val reviewRepository: ReviewRepository,
+    @param:Autowired private val reviewJpaRepository: ReviewJpaRepository,
     @param:Autowired private val outboxStore: OutboxStore,
     @param:Autowired private val outboxRelay: OutboxRelay,
 ) {
@@ -67,7 +67,7 @@ class ReviewDecisionApiTest(
         assertEquals("APPROVED", body["status"].asString())
         assertTrue(body["rejectionReason"].isNull, sent.body)
         // 저장한 판정 시각과 같은 값을 보낸다.
-        assertEquals(reviewRepository.findById(id).orElseThrow().decidedAt, Instant.parse(body["decidedAt"].asString()))
+        assertEquals(reviewJpaRepository.findById(id).orElseThrow().decidedAt, Instant.parse(body["decidedAt"].asString()))
     }
 
     @Test
@@ -126,7 +126,7 @@ class ReviewDecisionApiTest(
         val response = reject(id, "사유")
 
         assertEquals(200, response.statusCode(), response.body())
-        assertEquals("REJECTED", reviewRepository.findById(id).orElseThrow().status)
+        assertEquals("REJECTED", reviewJpaRepository.findById(id).orElseThrow().status)
         val pending = outbox(id).single()
         assertEquals(1, pending.attempts)
         assertNull(pending.publishedAt)
@@ -163,7 +163,7 @@ class ReviewDecisionApiTest(
             val response = approve(id)
 
             assertEquals(200, response.statusCode(), "studio $status: ${response.body()}")
-            assertEquals("APPROVED", reviewRepository.findById(id).orElseThrow().status)
+            assertEquals("APPROVED", reviewJpaRepository.findById(id).orElseThrow().status)
             val failed = outbox(id).single()
             assertNotNull(failed.failedAt)
             assertEquals(status, failed.failedStatus)
@@ -214,7 +214,7 @@ class ReviewDecisionApiTest(
         assertFalse(body["decidedAt"].isNull, response.body())
         assertTrue(body["rejectionReason"].isNull, response.body())
         assertEquals("게임 제목", body["snapshot"]["title"].asString())
-        val stored = reviewRepository.findById(id).orElseThrow()
+        val stored = reviewJpaRepository.findById(id).orElseThrow()
         assertEquals("APPROVED", stored.status)
         assertEquals(REVIEWER_A, stored.decidedBy)
         assertNull(stored.rejectionReason)
@@ -228,7 +228,7 @@ class ReviewDecisionApiTest(
         val response = post("/reviews/$id/approval", """{"reason":"좋아요"}""")
 
         assertEquals(200, response.statusCode(), response.body())
-        assertNull(reviewRepository.findById(id).orElseThrow().rejectionReason)
+        assertNull(reviewJpaRepository.findById(id).orElseThrow().rejectionReason)
     }
 
     @Test
@@ -243,7 +243,7 @@ class ReviewDecisionApiTest(
         assertEquals("REJECTED", body["status"].asString())
         assertEquals("썸네일이 본문과 맞지 않습니다.", body["rejectionReason"].asString())
         assertEquals(REVIEWER_A, body["decidedBy"].asString())
-        assertEquals("REJECTED", reviewRepository.findById(id).orElseThrow().status)
+        assertEquals("REJECTED", reviewJpaRepository.findById(id).orElseThrow().status)
     }
 
     @Test
@@ -263,7 +263,7 @@ class ReviewDecisionApiTest(
             assertEquals(400, response.statusCode(), case)
             assertTrue(response.body().contains("\"code\":\"REVIEW-007\""), "$case: ${response.body()}")
         }
-        assertEquals("REQUESTED", reviewRepository.findById(id).orElseThrow().status)
+        assertEquals("REQUESTED", reviewJpaRepository.findById(id).orElseThrow().status)
 
         // 2000자는 받는다.
         assertEquals(200, reject(id, "가".repeat(2000)).statusCode())
@@ -280,7 +280,7 @@ class ReviewDecisionApiTest(
             assertEquals(400, response.statusCode(), response.body())
             assertTrue(response.body().contains("\"code\":\"REVIEW-900\""), response.body())
         }
-        assertEquals("REQUESTED", reviewRepository.findById(id).orElseThrow().status)
+        assertEquals("REQUESTED", reviewJpaRepository.findById(id).orElseThrow().status)
     }
 
     @Test
@@ -299,7 +299,7 @@ class ReviewDecisionApiTest(
 
         assertEquals(200, secondRejection.statusCode(), secondRejection.body())
         assertEquals(firstRejection.body(), secondRejection.body())
-        val stored = reviewRepository.findById(rejected).orElseThrow()
+        val stored = reviewJpaRepository.findById(rejected).orElseThrow()
         assertEquals("처음 사유", stored.rejectionReason)
         assertEquals(REVIEWER_A, stored.decidedBy)
     }
@@ -319,9 +319,9 @@ class ReviewDecisionApiTest(
             assertEquals(409, response.statusCode(), response.body())
             assertTrue(response.body().contains("\"code\":\"REVIEW-006\""), response.body())
         }
-        assertEquals("APPROVED", reviewRepository.findById(approved).orElseThrow().status)
-        assertNull(reviewRepository.findById(approved).orElseThrow().rejectionReason)
-        assertEquals("REJECTED", reviewRepository.findById(rejected).orElseThrow().status)
+        assertEquals("APPROVED", reviewJpaRepository.findById(approved).orElseThrow().status)
+        assertNull(reviewJpaRepository.findById(approved).orElseThrow().rejectionReason)
+        assertEquals("REJECTED", reviewJpaRepository.findById(rejected).orElseThrow().status)
     }
 
     @Test
@@ -345,7 +345,7 @@ class ReviewDecisionApiTest(
             threads.forEach { it.join() }
 
             // 남은 판정과 같은 쪽은 모두 200, 다른 쪽은 모두 409다.
-            val stored = reviewRepository.findById(id).orElseThrow()
+            val stored = reviewJpaRepository.findById(id).orElseThrow()
             assertTrue(stored.status in listOf("APPROVED", "REJECTED"), stored.status)
             statuses.forEach { (decision, status) ->
                 assertEquals(if (decision == stored.status) 200 else 409, status, "$decision ${stored.status} $statuses")
@@ -406,7 +406,7 @@ class ReviewDecisionApiTest(
             assertEquals(expected, send("POST", "/reviews/$id/approval", token).statusCode())
             assertEquals(expected, send("POST", "/reviews/$id/rejection", token, """{"reason":"사유"}""").statusCode())
         }
-        assertEquals("REQUESTED", reviewRepository.findById(id).orElseThrow().status)
+        assertEquals("REQUESTED", reviewJpaRepository.findById(id).orElseThrow().status)
     }
 
     // 그 심사의 outbox 행을 넣은 순서대로 읽는다.

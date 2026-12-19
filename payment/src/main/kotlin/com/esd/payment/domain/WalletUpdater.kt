@@ -1,7 +1,7 @@
 package com.esd.payment.domain
 
-import com.esd.payment.storage.WalletEntryStore
-import com.esd.payment.storage.WalletStore
+import com.esd.payment.storage.WalletEntryRepository
+import com.esd.payment.storage.WalletRepository
 import java.time.Instant
 import org.springframework.stereotype.Component
 
@@ -9,24 +9,24 @@ import org.springframework.stereotype.Component
 // 모두 트랜잭션 안에서 호출한다(ChargeWallet, PaymentProcessor).
 @Component
 class WalletUpdater(
-    private val walletStore: WalletStore,
-    private val walletEntryStore: WalletEntryStore,
+    private val walletRepository: WalletRepository,
+    private val walletEntryRepository: WalletEntryRepository,
 ) {
     // 그 계정의 잔액 행을 잠근다. 행이 없으면 잔액 0으로 만든 뒤 잠근다.
     // 트랜잭션이 끝날 때까지 같은 계정의 다른 잔액 변경은 여기서 기다린다. 그래서 한 계정의 변경은 하나씩 순서대로 반영된다.
     fun lock(accountId: AccountId, now: Instant) {
-        walletStore.insertIfAbsent(accountId, now)
-        walletStore.lock(accountId) ?: throw IllegalStateException("방금 만든 잔액 행이 없다")
+        walletRepository.insertIfAbsent(accountId, now)
+        walletRepository.lock(accountId) ?: throw IllegalStateException("방금 만든 잔액 행이 없다")
     }
 
     // 잔액을 늘리고 원장에 충전 한 줄을 더한다. lock을 먼저 호출해야 한다.
     fun charge(accountId: AccountId, request: ChargeRequest, now: Instant): WalletEntry {
-        val wallet = walletStore.lock(accountId) ?: throw IllegalStateException("잠근 잔액 행이 없다")
+        val wallet = walletRepository.lock(accountId) ?: throw IllegalStateException("잠근 잔액 행이 없다")
         val balanceAfter = wallet.balance + request.amount
         if (balanceAfter > MAX_BALANCE) {
             throw BalanceLimitExceededException()
         }
-        walletStore.update(wallet.copy(balance = balanceAfter), now)
+        walletRepository.update(wallet.copy(balance = balanceAfter), now)
         val entry = WalletEntry(
             id = WalletEntryId.generate(),
             accountId = accountId,
@@ -37,7 +37,7 @@ class WalletUpdater(
             paymentId = null,
             createdAt = now,
         )
-        walletEntryStore.append(entry)
+        walletEntryRepository.append(entry)
         return entry
     }
 
@@ -45,13 +45,13 @@ class WalletUpdater(
     // 잔액 행을 먼저 잠근다(없으면 만든다). 잠근 뒤에 잔액을 확인하므로 동시에 온 결제가 같은 잔액을 두 번 쓰지 못한다.
     fun pay(accountId: AccountId, paymentId: PaymentId, amount: Long, now: Instant): Boolean {
         lock(accountId, now)
-        val wallet = walletStore.lock(accountId) ?: throw IllegalStateException("잠근 잔액 행이 없다")
+        val wallet = walletRepository.lock(accountId) ?: throw IllegalStateException("잠근 잔액 행이 없다")
         if (wallet.balance < amount) {
             return false
         }
         val balanceAfter = wallet.balance - amount
-        walletStore.update(wallet.copy(balance = balanceAfter), now)
-        walletEntryStore.append(
+        walletRepository.update(wallet.copy(balance = balanceAfter), now)
+        walletEntryRepository.append(
             WalletEntry(
                 id = WalletEntryId.generate(),
                 accountId = accountId,

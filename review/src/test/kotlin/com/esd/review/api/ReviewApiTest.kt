@@ -1,7 +1,7 @@
 package com.esd.review.api
 
 import com.esd.review.PostgresTestConfiguration
-import com.esd.review.storage.ReviewRepository
+import com.esd.review.storage.ReviewJpaRepository
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -29,7 +29,7 @@ import tools.jackson.databind.json.JsonMapper
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class ReviewApiTest(
     @param:LocalServerPort private val port: Int,
-    @param:Autowired private val reviewRepository: ReviewRepository,
+    @param:Autowired private val reviewJpaRepository: ReviewJpaRepository,
 ) {
     private val client: HttpClient = HttpClient.newHttpClient()
     private val jsonMapper = JsonMapper.builder().build()
@@ -37,7 +37,7 @@ class ReviewApiTest(
     @BeforeEach
     fun clear() {
         // 목록의 순서와 전체 수를 보려면 다른 테스트가 넣은 심사가 없어야 한다.
-        reviewRepository.deleteAll()
+        reviewJpaRepository.deleteAll()
     }
 
     @Test
@@ -194,7 +194,7 @@ class ReviewApiTest(
         assertEquals(403, get("/reviews/$id/anything").statusCode())
         assertEquals(403, send("DELETE", "/reviews/$id", InternalTokens.signAccount()).statusCode())
         assertEquals(403, send("POST", "/reviews", InternalTokens.signAccount()).statusCode())
-        assertTrue(reviewRepository.existsById(id))
+        assertTrue(reviewJpaRepository.existsById(id))
     }
 
     private fun get(path: String, token: String? = InternalTokens.signAccount()): HttpResponse<String> = send("GET", path, token)

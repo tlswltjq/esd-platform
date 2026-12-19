@@ -5,7 +5,7 @@ import com.esd.store.FakeCatalogConfiguration
 import com.esd.store.PostgresTestConfiguration
 import com.esd.store.domain.CatalogUnavailableException
 import com.esd.store.domain.SyncResult
-import com.esd.store.storage.ProductRepository
+import com.esd.store.storage.ProductJpaRepository
 import com.nimbusds.jose.JWSAlgorithm
 import com.nimbusds.jose.crypto.MACVerifier
 import com.nimbusds.jwt.SignedJWT
@@ -30,12 +30,12 @@ import org.springframework.context.annotation.Import
 @SpringBootTest
 class SyncProductsTest(
     @param:Autowired private val syncProducts: SyncProducts,
-    @param:Autowired private val productRepository: ProductRepository,
+    @param:Autowired private val productJpaRepository: ProductJpaRepository,
 ) {
     @BeforeEach
     fun reset() {
         FakeCatalog.reset()
-        productRepository.deleteAll()
+        productJpaRepository.deleteAll()
     }
 
     @Test
@@ -52,7 +52,7 @@ class SyncProductsTest(
         val result = syncProducts.execute()
 
         assertEquals(SyncResult(scanned = 5, applied = 5), result)
-        assertEquals(listOf("game-a", "game-b", "game-c", "game-d", "game-e"), productRepository.findAll().map { it.productCode }.sorted())
+        assertEquals(listOf("game-a", "game-b", "game-c", "game-d", "game-e"), productJpaRepository.findAll().map { it.productCode }.sorted())
         assertEquals(listOf("page=0&size=2", "page=1&size=2", "page=2&size=2"), FakeCatalog.listRequests().map { it.query })
     }
 
@@ -69,7 +69,7 @@ class SyncProductsTest(
 
         syncProducts.execute()
 
-        val copy = productRepository.findById("game-a").orElseThrow()
+        val copy = productJpaRepository.findById("game-a").orElseThrow()
         assertEquals(3, copy.contentVersion)
         assertEquals("내 게임", copy.title)
         assertEquals("짧은 소개", copy.shortDescription)
@@ -100,11 +100,11 @@ class SyncProductsTest(
 
         assertEquals(SyncResult(scanned = 2, applied = 1), syncProducts.execute())
         assertEquals(listOf("/internal/products/game-b"), FakeCatalog.detailRequests())
-        val copy = productRepository.findById("game-b").orElseThrow()
+        val copy = productJpaRepository.findById("game-b").orElseThrow()
         assertEquals(4, copy.contentVersion)
         assertEquals("고친 제목", copy.title)
         assertEquals(9000, copy.price)
-        assertEquals(3, productRepository.findById("game-a").orElseThrow().contentVersion)
+        assertEquals(3, productJpaRepository.findById("game-a").orElseThrow().contentVersion)
     }
 
     @Test
@@ -118,7 +118,7 @@ class SyncProductsTest(
         assertEquals(SyncResult(scanned = 1, applied = 0), syncProducts.execute())
 
         assertTrue(FakeCatalog.detailRequests().isEmpty())
-        val copy = productRepository.findById("game-a").orElseThrow()
+        val copy = productJpaRepository.findById("game-a").orElseThrow()
         assertEquals(5, copy.contentVersion)
         assertEquals("버전 5", copy.title)
     }
@@ -135,7 +135,7 @@ class SyncProductsTest(
 
         assertEquals(SyncResult(scanned = 1, applied = 0), syncProducts.execute())
 
-        assertEquals("버전 5", productRepository.findById("game-a").orElseThrow().title)
+        assertEquals("버전 5", productJpaRepository.findById("game-a").orElseThrow().title)
     }
 
     @Test
@@ -146,7 +146,7 @@ class SyncProductsTest(
 
         assertEquals(SyncResult(scanned = 3, applied = 2), syncProducts.execute())
 
-        assertEquals(listOf("game-a", "game-c"), productRepository.findAll().map { it.productCode }.sorted())
+        assertEquals(listOf("game-a", "game-c"), productJpaRepository.findAll().map { it.productCode }.sorted())
     }
 
     @Test
@@ -172,11 +172,11 @@ class SyncProductsTest(
             FakeCatalog.detailBody = body
             assertThrows(CatalogUnavailableException::class.java, { syncProducts.execute() }, "상세 본문: $body")
         }
-        assertEquals("버전 3", productRepository.findById("game-a").orElseThrow().title)
+        assertEquals("버전 3", productJpaRepository.findById("game-a").orElseThrow().title)
 
         FakeCatalog.detailBody = null
         assertEquals(SyncResult(scanned = 1, applied = 1), syncProducts.execute())
-        assertEquals("버전 4", productRepository.findById("game-a").orElseThrow().title)
+        assertEquals("버전 4", productJpaRepository.findById("game-a").orElseThrow().title)
     }
 
     @Test

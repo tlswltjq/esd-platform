@@ -6,8 +6,8 @@ import com.esd.studio.PostgresTestConfiguration
 import com.esd.studio.api.StudioClient.Companion.assertProblem
 import com.esd.studio.api.StudioClient.Companion.field
 import com.esd.studio.api.StudioClient.Companion.storePageBody
-import com.esd.studio.storage.ReleaseRequestRepository
-import com.esd.studio.storage.ReviewRequestRepository
+import com.esd.studio.storage.ReleaseRequestJpaRepository
+import com.esd.studio.storage.ReviewRequestJpaRepository
 import com.nimbusds.jose.JWSAlgorithm
 import com.nimbusds.jose.crypto.MACVerifier
 import com.nimbusds.jwt.SignedJWT
@@ -35,8 +35,8 @@ import org.springframework.context.annotation.Import
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class ReleaseRequestApiTest(
     @param:LocalServerPort private val port: Int,
-    @param:Autowired private val releaseRequestRepository: ReleaseRequestRepository,
-    @param:Autowired private val reviewRequestRepository: ReviewRequestRepository,
+    @param:Autowired private val releaseRequestJpaRepository: ReleaseRequestJpaRepository,
+    @param:Autowired private val reviewRequestJpaRepository: ReviewRequestJpaRepository,
     @param:Autowired private val outboxStore: OutboxStore,
     @param:Autowired private val outboxRelay: OutboxRelay,
 ) {
@@ -67,7 +67,7 @@ class ReleaseRequestApiTest(
         val completed = studio.get("/projects/$projectId/release-requests/$id")
         assertEquals("COMPLETED", field(completed, "status"))
         assertEquals(FakeCatalog.RELEASED_AT, field(completed, "releasedAt"))
-        val saved = releaseRequestRepository.findById(id).orElseThrow()
+        val saved = releaseRequestJpaRepository.findById(id).orElseThrow()
         assertEquals(projectId, saved.projectId)
         assertEquals(reviewRequestId, saved.reviewRequestId)
         assertEquals(3, saved.contentVersion)
@@ -90,7 +90,7 @@ class ReleaseRequestApiTest(
         assertEquals("POST", sent[0].method)
         assertEquals("/internal/releases", sent[0].path)
         assertEquals("application/json", sent[0].contentType)
-        val snapshot = reviewRequestRepository.findById(reviewRequestId).orElseThrow().snapshot
+        val snapshot = reviewRequestJpaRepository.findById(reviewRequestId).orElseThrow().snapshot
         assertEquals("""{"releaseRequestId":"$id","snapshot":$snapshot}""", sent[0].body)
     }
 
@@ -129,7 +129,7 @@ class ReleaseRequestApiTest(
         val statuses = ConcurrentLinkedQueue<Int>()
         (1..8).map { Thread.ofVirtual().start { statuses.add(release(concurrent, 3).statusCode()) } }.forEach { it.join() }
         assertEquals(listOf(201) + List(7) { 200 }, statuses.sortedDescending())
-        assertEquals(1, releaseRequestRepository.findAll().count { it.projectId == concurrent })
+        assertEquals(1, releaseRequestJpaRepository.findAll().count { it.projectId == concurrent })
         assertEquals(1, FakeCatalog.receivedFor(concurrent).size)
     }
 
@@ -154,7 +154,7 @@ class ReleaseRequestApiTest(
         assertEquals(200, studio.put("/projects/$edited/store-page", storePageBody(contentVersion = 3, title = "고친 제목")).statusCode())
         assertProblem(release(edited, 4), 409, "STUDIO-023")
 
-        assertEquals(0, releaseRequestRepository.findAll().count { it.projectId == projectId || it.projectId == edited })
+        assertEquals(0, releaseRequestJpaRepository.findAll().count { it.projectId == projectId || it.projectId == edited })
         assertEquals(0, FakeCatalog.receivedFor(projectId).size + FakeCatalog.receivedFor(edited).size)
     }
 
@@ -191,7 +191,7 @@ class ReleaseRequestApiTest(
 
         // 심사 요청의 행이 같은 key에 먼저 있다.
         val row = outboxStore.findByKey(projectId).single { it.type == "RELEASE_REQUEST" }
-        val snapshot = reviewRequestRepository.findById(reviewRequestId).orElseThrow().snapshot
+        val snapshot = reviewRequestJpaRepository.findById(reviewRequestId).orElseThrow().snapshot
         assertEquals("""{"releaseRequestId":"$id","snapshot":$snapshot}""", row.payload)
         assertEquals(row.payload, FakeCatalog.receivedFor(id).single().body)
         assertEquals(1, row.attempts)
@@ -210,7 +210,7 @@ class ReleaseRequestApiTest(
         val id = field(response, "id")
         assertEquals("REQUESTED", field(response, "status"))
         assertTrue(response.body().contains("\"releasedAt\":null"), response.body())
-        val saved = releaseRequestRepository.findById(id).orElseThrow()
+        val saved = releaseRequestJpaRepository.findById(id).orElseThrow()
         assertEquals("REQUESTED", saved.status)
         assertNull(saved.releasedAt)
         // 창작자는 출시 요청 조회로 상태를 확인한다.
@@ -252,7 +252,7 @@ class ReleaseRequestApiTest(
         awaitDue(projectId)
         outboxRelay.run()
         assertEquals("COMPLETED", field(studio.get("/projects/$projectId/release-requests/$id"), "status"))
-        assertEquals(1, releaseRequestRepository.findAll().count { it.projectId == projectId })
+        assertEquals(1, releaseRequestJpaRepository.findAll().count { it.projectId == projectId })
     }
 
     @Test
@@ -267,7 +267,7 @@ class ReleaseRequestApiTest(
             assertEquals(201, response.statusCode(), "catalog $status: ${response.body()}")
             val id = field(response, "id")
             assertEquals("REQUESTED", field(response, "status"))
-            val saved = releaseRequestRepository.findById(id).orElseThrow()
+            val saved = releaseRequestJpaRepository.findById(id).orElseThrow()
             assertEquals("FAILED", saved.status)
             assertNull(saved.releasedAt)
             val row = outboxStore.findByKey(projectId).single { it.type == "RELEASE_REQUEST" }
@@ -288,7 +288,7 @@ class ReleaseRequestApiTest(
             assertEquals("REQUESTED", field(again, "status"))
             assertEquals("COMPLETED", field(studio.get("/projects/$projectId/release-requests/$newId"), "status"))
             assertEquals(1, FakeCatalog.receivedFor(newId).size)
-            assertEquals(listOf("COMPLETED", "FAILED"), releaseRequestRepository.findAll().filter { it.projectId == projectId }.map { it.status }.sorted())
+            assertEquals(listOf("COMPLETED", "FAILED"), releaseRequestJpaRepository.findAll().filter { it.projectId == projectId }.map { it.status }.sorted())
             // 그 뒤로는 COMPLETED인 요청을 돌려준다.
             val third = release(projectId, 3)
             assertEquals(200, third.statusCode(), third.body())
@@ -350,7 +350,7 @@ class ReleaseRequestApiTest(
         assertEquals(201, response.statusCode(), response.body())
         val second = field(response, "id")
         assertFalse(first == second)
-        assertEquals(2, releaseRequestRepository.findAll().count { it.projectId == projectId })
+        assertEquals(2, releaseRequestJpaRepository.findAll().count { it.projectId == projectId })
         assertTrue(FakeCatalog.receivedFor(second).single().body.contains("고친 제목"))
         val project = studio.get("/projects/$projectId")
         assertTrue(project.body().contains("\"releaseRequest\":{\"id\":\"$second\""), project.body())

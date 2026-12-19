@@ -1,7 +1,7 @@
 package com.esd.catalog.api
 
 import com.esd.catalog.PostgresTestConfiguration
-import com.esd.catalog.storage.ProductRepository
+import com.esd.catalog.storage.ProductJpaRepository
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -26,7 +26,7 @@ import tools.jackson.databind.json.JsonMapper
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class ProductApiTest(
     @param:LocalServerPort private val port: Int,
-    @param:Autowired private val productRepository: ProductRepository,
+    @param:Autowired private val productJpaRepository: ProductJpaRepository,
 ) {
     private val client: HttpClient = HttpClient.newHttpClient()
     private val jsonMapper = JsonMapper.builder().build()
@@ -34,7 +34,7 @@ class ProductApiTest(
     @BeforeEach
     fun clear() {
         // 목록의 순서와 전체 수를 보려면 다른 테스트가 넣은 상품이 없어야 한다.
-        productRepository.deleteAll()
+        productJpaRepository.deleteAll()
     }
 
     @Test

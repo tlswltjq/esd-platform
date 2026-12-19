@@ -1,41 +1,52 @@
 package com.esd.payment.storage
 
-import jakarta.persistence.LockModeType
+import com.esd.payment.domain.AccountId
+import com.esd.payment.domain.OrderId
+import com.esd.payment.domain.Payment
+import com.esd.payment.domain.PaymentId
+import com.esd.payment.domain.PaymentMethod
+import com.esd.payment.domain.PaymentStatus
 import java.time.Instant
-import org.springframework.data.jpa.repository.JpaRepository
-import org.springframework.data.jpa.repository.Lock
-import org.springframework.data.jpa.repository.Modifying
-import org.springframework.data.jpa.repository.Query
-import org.springframework.data.repository.query.Param
+import org.springframework.stereotype.Repository
 
-interface PaymentRepository : JpaRepository<PaymentEntity, String> {
+// Data Access 레이어. 결제의 저장소다(store = 저장소). table payment를 읽고 쓴다.
+// domain 값(Payment)을 받고 돌려준다. Entity와 JPA repository는 이 패키지 밖에서 쓰지 않는다.
+@Repository
+class PaymentRepository(
+    private val paymentJpaRepository: PaymentJpaRepository,
+) {
     // 그 주문에 취소되지 않은 결제가 없으면 PROCESSING 결제를 만든다. 있으면 아무것도 하지 않는다.
-    // 같은 주문의 요청이 동시에 와도 행은 하나다(uq_payment_order_active).
-    @Modifying
-    @Query(
-        value = """
-            insert into payment (id, order_id, account_id, method, status, created_at)
-            values (:paymentId, :orderId, :accountId, :method, 'PROCESSING', :now)
-            on conflict (order_id) where status <> 'CANCELED' do nothing
-        """,
-        nativeQuery = true,
-    )
-    fun insertIfAbsent(
-        @Param("paymentId") paymentId: String,
-        @Param("orderId") orderId: String,
-        @Param("accountId") accountId: String,
-        @Param("method") method: String,
-        @Param("now") now: Instant,
-    ): Int
+    fun insertIfAbsent(id: PaymentId, orderId: OrderId, accountId: AccountId, method: PaymentMethod, now: Instant) {
+        paymentJpaRepository.insertIfAbsent(id.value, orderId.value, accountId.value, method.name, now)
+    }
 
     // 그 주문의 취소되지 않은 결제. 많아야 하나다.
-    @Query("select p from PaymentEntity p where p.orderId = :orderId and p.status <> 'CANCELED'")
-    fun findActiveByOrderId(@Param("orderId") orderId: String): PaymentEntity?
+    fun findActiveByOrderId(orderId: OrderId): Payment? = paymentJpaRepository.findActiveByOrderId(orderId.value)?.toPayment()
 
-    // 행을 잠그고 읽는다(select ... for update). 트랜잭션이 끝날 때까지 같은 결제의 다른 요청은 여기서 기다린다.
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select p from PaymentEntity p where p.paymentId = :paymentId")
-    fun findForUpdate(@Param("paymentId") paymentId: String): PaymentEntity?
+    fun findByIdAndAccountId(id: PaymentId, accountId: AccountId): Payment? =
+        paymentJpaRepository.findByPaymentIdAndAccountId(id.value, accountId.value)?.toPayment()
 
-    fun findByPaymentIdAndAccountId(paymentId: String, accountId: String): PaymentEntity?
+    // 행을 잠그고 지금 값을 읽는다(select ... for update). 트랜잭션이 끝날 때까지 같은 결제의 다른 요청은 여기서 기다린다.
+    fun lock(id: PaymentId): Payment? = paymentJpaRepository.findForUpdate(id.value)?.toPayment()
+
+    // 바뀔 수 있는 값(금액, 통화, 상태, 결제 시각)을 저장한다. 트랜잭션 안에서, lock으로 잠근 결제에 쓴다.
+    fun update(payment: Payment) {
+        val entity = paymentJpaRepository.findById(payment.id.value).orElseThrow { IllegalStateException("결제가 없다") }
+        entity.amount = payment.amount
+        entity.currency = payment.currency
+        entity.status = payment.status.name
+        entity.paidAt = payment.paidAt
+    }
+
+    private fun PaymentEntity.toPayment(): Payment = Payment(
+        id = PaymentId(paymentId),
+        orderId = OrderId(orderId),
+        accountId = AccountId(accountId),
+        method = PaymentMethod.valueOf(method),
+        amount = amount,
+        currency = currency,
+        status = PaymentStatus.valueOf(status),
+        createdAt = createdAt,
+        paidAt = paidAt,
+    )
 }

@@ -1,8 +1,8 @@
 package com.esd.catalog.api
 
 import com.esd.catalog.PostgresTestConfiguration
-import com.esd.catalog.storage.ProductRepository
-import com.esd.catalog.storage.ReleaseRepository
+import com.esd.catalog.storage.ProductJpaRepository
+import com.esd.catalog.storage.ReleaseJpaRepository
 import com.nimbusds.jose.JWSAlgorithm
 import java.net.URI
 import java.net.http.HttpClient
@@ -28,8 +28,8 @@ import org.springframework.context.annotation.Import
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class ReceiveReleaseApiTest(
     @param:LocalServerPort private val port: Int,
-    @param:Autowired private val releaseRepository: ReleaseRepository,
-    @param:Autowired private val productRepository: ProductRepository,
+    @param:Autowired private val releaseJpaRepository: ReleaseJpaRepository,
+    @param:Autowired private val productJpaRepository: ProductJpaRepository,
 ) {
     private val client: HttpClient = HttpClient.newHttpClient()
 
@@ -47,7 +47,7 @@ class ReceiveReleaseApiTest(
         assertTrue(response.body().contains("\"productCode\":\"$code\""), response.body())
         assertTrue(response.body().contains("\"contentVersion\":3"), response.body())
         assertTrue(response.body().contains("\"releasedAt\":\""), response.body())
-        val product = productRepository.findById(code).orElseThrow()
+        val product = productJpaRepository.findById(code).orElseThrow()
         assertEquals(projectId, product.projectId)
         assertEquals(3, product.contentVersion)
         assertEquals("첫 게임", product.title)
@@ -55,7 +55,7 @@ class ReceiveReleaseApiTest(
         // 스냅샷은 받은 내용 그대로 남는다.
         assertTrue(product.snapshot.contains("\"genres\":[\"ACTION\",\"PUZZLE\"]"), product.snapshot)
         assertTrue(product.snapshot.contains("\"videoUrl\":null"), product.snapshot)
-        assertEquals(code, releaseRepository.findById(id).orElseThrow().productCode)
+        assertEquals(code, releaseJpaRepository.findById(id).orElseThrow().productCode)
     }
 
     @Test
@@ -64,12 +64,12 @@ class ReceiveReleaseApiTest(
         val code = newCode()
         val projectId = newId("prj")
         post(body(newId("rel"), code, projectId, contentVersion = 3, title = "처음 제목"))
-        val first = productRepository.findById(code).orElseThrow()
+        val first = productJpaRepository.findById(code).orElseThrow()
 
         val response = post(body(newId("rel"), code, projectId, contentVersion = 5, title = "바뀐 제목"))
 
         assertEquals(201, response.statusCode(), response.body())
-        val product = productRepository.findById(code).orElseThrow()
+        val product = productJpaRepository.findById(code).orElseThrow()
         assertEquals(5, product.contentVersion)
         assertEquals("바뀐 제목", product.title)
         assertEquals(first.firstReleasedAt, product.firstReleasedAt)
@@ -87,8 +87,8 @@ class ReceiveReleaseApiTest(
         val response = post(body(olderId, code, projectId, contentVersion = 3, title = "옛 제목"))
 
         assertEquals(201, response.statusCode(), response.body())
-        assertTrue(releaseRepository.existsById(olderId))
-        val product = productRepository.findById(code).orElseThrow()
+        assertTrue(releaseJpaRepository.existsById(olderId))
+        val product = productJpaRepository.findById(code).orElseThrow()
         assertEquals(5, product.contentVersion)
         assertEquals("새 제목", product.title)
     }
@@ -106,7 +106,7 @@ class ReceiveReleaseApiTest(
         assertEquals(201, first.statusCode(), first.body())
         assertEquals(200, second.statusCode(), second.body())
         assertEquals(first.body(), second.body())
-        val product = productRepository.findById(code).orElseThrow()
+        val product = productJpaRepository.findById(code).orElseThrow()
         assertEquals(3, product.contentVersion)
         assertEquals("처음 제목", product.title)
     }
@@ -137,8 +137,8 @@ class ReceiveReleaseApiTest(
 
         assertEquals(409, response.statusCode(), response.body())
         assertTrue(response.body().contains("\"code\":\"CATALOG-004\""), response.body())
-        assertFalse(releaseRepository.existsById(id))
-        val product = productRepository.findById(code).orElseThrow()
+        assertFalse(releaseJpaRepository.existsById(id))
+        val product = productJpaRepository.findById(code).orElseThrow()
         assertEquals(ownerProject, product.projectId)
         assertEquals("주인의 게임", product.title)
     }
@@ -165,7 +165,7 @@ class ReceiveReleaseApiTest(
 
             assertEquals(401, response.statusCode(), case)
             assertTrue(response.body().contains("\"code\":\"CATALOG-001\""), "$case: ${response.body()}")
-            assertFalse(releaseRepository.existsById(id), case)
+            assertFalse(releaseJpaRepository.existsById(id), case)
         }
     }
 
@@ -187,7 +187,7 @@ class ReceiveReleaseApiTest(
 
         assertEquals(403, response.statusCode())
         assertTrue(response.body().contains("\"code\":\"CATALOG-002\""), response.body())
-        assertFalse(releaseRepository.existsById(id))
+        assertFalse(releaseJpaRepository.existsById(id))
     }
 
     @Test
@@ -226,7 +226,7 @@ class ReceiveReleaseApiTest(
             assertTrue(response.body().contains("\"code\":\"CATALOG-900\""), response.body())
             assertFalse(response.body().contains(id), response.body())
         }
-        assertFalse(releaseRepository.existsById(id))
+        assertFalse(releaseJpaRepository.existsById(id))
     }
 
     @Test

@@ -1,69 +1,98 @@
 package com.esd.review.storage
 
+import com.esd.review.domain.Decision
+import com.esd.review.domain.PageQuery
+import com.esd.review.domain.Review
+import com.esd.review.domain.ReviewDetail
+import com.esd.review.domain.ReviewId
+import com.esd.review.domain.ReviewPage
+import com.esd.review.domain.ReviewSnapshot
+import com.esd.review.domain.ReviewStatus
 import java.time.Instant
-import org.springframework.data.domain.Page
-import org.springframework.data.domain.Pageable
-import org.springframework.data.jpa.repository.JpaRepository
-import org.springframework.data.jpa.repository.Modifying
-import org.springframework.data.jpa.repository.Query
-import org.springframework.data.repository.query.Param
+import org.springframework.data.domain.PageRequest
+import org.springframework.data.domain.Sort
+import org.springframework.stereotype.Repository
+import tools.jackson.databind.json.JsonMapper
 
-interface ReviewRepository : JpaRepository<ReviewEntity, String> {
-    // 목록용. ReviewSummaryRow에 적힌 컬럼만 읽어 스냅샷(큰 text)을 가져오지 않는다.
-    fun findByStatus(status: String, pageable: Pageable): Page<ReviewSummaryRow>
+// Data Access 레이어. 심사의 저장소다(store = 저장소). table review를 읽고 쓴다.
+// domain 값을 받고 돌려준다. Entity와 JPA repository는 이 패키지 밖에서 쓰지 않는다.
+// 스냅샷은 JSON 문자열로 저장한다. 그 변환도 여기서 한다.
+@Repository
+class ReviewRepository(
+    private val reviewJpaRepository: ReviewJpaRepository,
+    private val jsonMapper: JsonMapper,
+) {
+    // 심사 하나. 스냅샷은 읽어 풀지 않는다. 없으면 null이다.
+    fun find(reviewId: ReviewId): Review? = reviewJpaRepository.findById(reviewId.value).orElse(null)?.toReview()
 
-    // 같은 id가 이미 있으면 아무것도 하지 않는다. 넣은 행의 수(1 또는 0)를 돌려준다.
-    @Modifying
-    @Query(
-        value = """
-            insert into review (id, project_id, product_code, owner_id, content_version, title, snapshot, status, requested_at, received_at)
-            values (:id, :projectId, :productCode, :ownerId, :contentVersion, :title, :snapshot, :status, :requestedAt, :receivedAt)
-            on conflict (id) do nothing
-        """,
-        nativeQuery = true,
-    )
-    fun insertIfAbsent(
-        @Param("id") id: String,
-        @Param("projectId") projectId: String,
-        @Param("productCode") productCode: String,
-        @Param("ownerId") ownerId: String,
-        @Param("contentVersion") contentVersion: Long,
-        @Param("title") title: String,
-        @Param("snapshot") snapshot: String,
-        @Param("status") status: String,
-        @Param("requestedAt") requestedAt: Instant,
-        @Param("receivedAt") receivedAt: Instant,
-    ): Int
+    // 심사 하나를 스냅샷과 함께 읽는다. 없으면 null이다.
+    fun findDetail(reviewId: ReviewId): ReviewDetail? = reviewJpaRepository.findById(reviewId.value).orElse(null)?.let {
+        ReviewDetail(it.toReview(), jsonMapper.readValue(it.snapshot, ReviewSnapshot::class.java))
+    }
 
-    // 아직 판정하지 않은(REQUESTED) 심사에만 판정을 적는다. 바꾼 행의 수(1 또는 0)를 돌려준다.
+    // 그 상태의 심사를 먼저 요청한 것부터 한 쪽 읽는다. 요청 시각이 같으면 id 순이라 쪽 사이에 순서가 흔들리지 않는다.
+    // 스냅샷은 읽지 않는다. 본문이 커서 목록마다 싣기에는 무겁다. 판정도 읽지 않는다.
+    fun findPage(status: ReviewStatus, query: PageQuery): ReviewPage {
+        val sort = Sort.by(Sort.Order.asc("requestedAt"), Sort.Order.asc("reviewId"))
+        val page = reviewJpaRepository.findByStatus(status.name, PageRequest.of(query.page, query.size, sort))
+        return ReviewPage(
+            items = page.content.map { it.toReview() },
+            page = query.page,
+            size = query.size,
+            total = page.totalElements,
+        )
+    }
+
+    // 그 id의 심사가 없을 때만 REQUESTED로 저장한다. 저장했으면 true, 이미 있어서 두었으면 false다.
+    // "있는지 보고 없으면 넣는다"를 DB의 한 문장으로 해서, 같은 요청이 동시에 와도 하나만 들어간다.
+    fun insertIfAbsent(reviewId: ReviewId, snapshot: ReviewSnapshot, requestedAt: Instant, receivedAt: Instant): Boolean =
+        reviewJpaRepository.insertIfAbsent(
+            id = reviewId.value,
+            projectId = snapshot.projectId,
+            productCode = snapshot.productCode,
+            ownerId = snapshot.ownerId,
+            contentVersion = snapshot.contentVersion,
+            title = snapshot.title,
+            snapshot = jsonMapper.writeValueAsString(snapshot),
+            status = ReviewStatus.REQUESTED.name,
+            requestedAt = requestedAt,
+            receivedAt = receivedAt,
+        ) == 1
+
+    // 아직 판정하지 않은(REQUESTED) 심사에만 판정을 적는다. 적었으면 true다.
     // "판정 전인지 보고 적는다"를 DB의 한 문장으로 해서, 두 심사자가 동시에 판정해도 먼저 닿은 하나만 적힌다.
-    // 늦은 쪽은 앞의 트랜잭션이 끝날 때까지 기다렸다가 0을 받는다.
-    @Modifying
-    @Query(
-        value = """
-            update review
-            set status = :status, decided_by = :decidedBy, decided_at = :decidedAt, rejection_reason = :rejectionReason
-            where id = :id and status = 'REQUESTED'
-        """,
-        nativeQuery = true,
-    )
-    fun decideIfRequested(
-        @Param("id") id: String,
-        @Param("status") status: String,
-        @Param("decidedBy") decidedBy: String,
-        @Param("decidedAt") decidedAt: Instant,
-        @Param("rejectionReason") rejectionReason: String?,
-    ): Int
-}
+    fun decideIfRequested(reviewId: ReviewId, status: ReviewStatus, decision: Decision): Boolean = reviewJpaRepository.decideIfRequested(
+        id = reviewId.value,
+        status = status.name,
+        decidedBy = decision.decidedBy,
+        decidedAt = decision.decidedAt,
+        rejectionReason = decision.rejectionReason,
+    ) == 1
 
-// 목록에서 읽는 컬럼. 이름은 ReviewEntity의 필드와 같아야 한다.
-interface ReviewSummaryRow {
-    val reviewId: String
-    val projectId: String
-    val productCode: String
-    val contentVersion: Long
-    val title: String
-    val status: String
-    val requestedAt: Instant
-    val receivedAt: Instant
+    private fun ReviewEntity.toReview(): Review = Review(
+        id = ReviewId(reviewId),
+        projectId = projectId,
+        contentVersion = contentVersion,
+        productCode = productCode,
+        title = title,
+        status = ReviewStatus.valueOf(status),
+        requestedAt = requestedAt,
+        receivedAt = receivedAt,
+        decision = decision(decidedBy, decidedAt, rejectionReason),
+    )
+
+    private fun ReviewSummaryRow.toReview(): Review = Review(
+        id = ReviewId(reviewId),
+        projectId = projectId,
+        contentVersion = contentVersion,
+        productCode = productCode,
+        title = title,
+        status = ReviewStatus.valueOf(status),
+        requestedAt = requestedAt,
+        receivedAt = receivedAt,
+    )
+
+    // 판정 전에는 판정한 사람과 시각이 비어 있다(DB의 ck_review_decision이 함께 있거나 함께 없게 한다).
+    private fun decision(decidedBy: String?, decidedAt: Instant?, rejectionReason: String?): Decision? =
+        if (decidedBy != null && decidedAt != null) Decision(decidedBy, decidedAt, rejectionReason) else null
 }

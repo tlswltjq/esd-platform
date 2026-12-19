@@ -1,6 +1,6 @@
 package com.esd.studio.domain
 
-import com.esd.studio.storage.ProjectStore
+import com.esd.studio.storage.ProjectRepository
 import java.time.Instant
 import org.springframework.stereotype.Component
 
@@ -8,14 +8,14 @@ import org.springframework.stereotype.Component
 // ProjectReader.getOwnedForUpdate로 잠근 프로젝트를 같은 트랜잭션 안에서 넘겨받는다.
 @Component
 class ProjectUpdater(
-    private val projectStore: ProjectStore,
+    private val projectRepository: ProjectRepository,
 ) {
     fun update(project: Project) {
-        val stored = projectStore.find(project.id) ?: throw ProjectNotFoundException()
+        val stored = projectRepository.find(project.id) ?: throw ProjectNotFoundException()
         if (stored.contentVersion == project.contentVersion) {
             // 내용이 바뀌지 않았다.
             return
         }
-        projectStore.update(project, Instant.now())
+        projectRepository.update(project, Instant.now())
     }
 }
