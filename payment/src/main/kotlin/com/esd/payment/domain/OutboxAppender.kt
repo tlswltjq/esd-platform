@@ -1,7 +1,6 @@
 package com.esd.payment.domain
 
 import com.esd.outbox.OutboxStore
-import java.time.Instant
 import org.springframework.stereotype.Component
 
 // Implement 레이어. 전달할 것을 outbox에 넣는다. 종류와 payload를 정하고, 저장은 outbox library(OutboxStore)가 한다.
@@ -9,9 +8,11 @@ import org.springframework.stereotype.Component
 @Component
 class OutboxAppender(
     private val outboxStore: OutboxStore,
+    private val currentTime: CurrentTime,
 ) {
-    // 끝난 결제(PAID, CANCELED)의 결과.
-    fun appendPaymentResult(payment: Payment, now: Instant) {
-        outboxStore.append(OutboxType.PAYMENT_RESULT.name, payment.orderId.value, paymentResultPayload(payment), now)
+    // 결제 시도에서 끝난 결제(PAID, CANCELED)의 결과. order에 전달할 것이 없는 시도면 넣지 않는다.
+    fun appendPaymentResult(attempt: PayAttempt) {
+        val payment = attempt.paymentToDeliver() ?: return
+        outboxStore.append(OutboxType.PAYMENT_RESULT.name, payment.orderId.value, paymentResultPayload(payment), currentTime.now())
     }
 }

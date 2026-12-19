@@ -1,5 +1,6 @@
 package com.esd.payment.api
 
+import com.esd.outbox.OutboxDeliverer
 import com.esd.outbox.OutboxRelay
 import com.esd.outbox.OutboxStore
 import com.esd.payment.PostgresTestConfiguration
@@ -16,6 +17,7 @@ import java.time.Instant
 import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.Callable
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotEquals
@@ -30,6 +32,7 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.test.web.server.LocalServerPort
 import org.springframework.context.annotation.Import
+import org.springframework.transaction.support.TransactionTemplate
 
 // 실제 포트에 서버를 띄운다. order 자리에는 가짜 서버(FakeOrder)를 세운다. 테스트마다 새 구매자와 새 주문을 쓴다.
 @Tag("db")
@@ -41,6 +44,8 @@ class PaymentApiTest(
     @param:Autowired private val walletEntryRepository: WalletEntryRepository,
     @param:Autowired private val outboxStore: OutboxStore,
     @param:Autowired private val outboxRelay: OutboxRelay,
+    @param:Autowired private val outboxDeliverer: OutboxDeliverer,
+    @param:Autowired private val transactionTemplate: TransactionTemplate,
 ) {
     private val payment = PaymentClient(port)
 
@@ -319,6 +324,41 @@ class PaymentApiTest(
         assertEquals("PAID", order.status)
         assertEquals(field(paid, "id"), order.paymentId)
         // CANCELED가 먼저, PAID가 다음이다.
+        assertEquals(listOf("CANCELED", "PAID"), outbox(order.orderId).map { Regex("\"outcome\":\"(\\w+)\"").find(it.payload)!!.groupValues[1] })
+        assertTrue(outbox(order.orderId).all { it.publishedAt != null })
+    }
+
+    @Test
+    @DisplayName("취소 결과를 다른 thread가 전달하는 중에 다시 결제하면 전달이 끝나기를 기다렸다가 결제한다")
+    fun waitsForDeliveryInProgress() {
+        val buyerId = newBuyer()
+        val buyer = memberToken(buyerId)
+        payment.charge(5000, token = buyer)
+        val order = FakeOrder.put(buyerId, 12000)
+        FakeOrder.failResultWith = 500
+        assertProblem(payment.pay(order.orderId, buyer), 409, "PAYMENT-010")
+        FakeOrder.failResultWith = 0
+        payment.charge(10000, token = buyer)
+
+        // 다른 thread가 CANCELED 행을 잠근 채 잠시 뒤에 전달한다. 즉시 전달이나 relay가 전달하는 중인 상황이다.
+        val locked = CountDownLatch(1)
+        val delivering = Thread {
+            transactionTemplate.executeWithoutResult {
+                assertNotNull(outboxStore.lockNextOfKey(order.orderId))
+                locked.countDown()
+                Thread.sleep(300)
+                outboxDeliverer.deliverNextOf(order.orderId, Instant.now())
+            }
+        }
+        delivering.start()
+        locked.await()
+
+        val paid = payment.pay(order.orderId, buyer)
+        delivering.join()
+
+        // 행을 건너뛰면 남은 결과가 있다고 보고 502가 된다.
+        assertEquals(201, paid.statusCode(), paid.body())
+        assertEquals("PAID", order.status)
         assertEquals(listOf("CANCELED", "PAID"), outbox(order.orderId).map { Regex("\"outcome\":\"(\\w+)\"").find(it.payload)!!.groupValues[1] })
         assertTrue(outbox(order.orderId).all { it.publishedAt != null })
     }
