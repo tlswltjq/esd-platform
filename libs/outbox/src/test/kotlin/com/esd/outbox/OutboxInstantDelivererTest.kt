@@ -1,5 +1,6 @@
 package com.esd.outbox
 
+import java.util.concurrent.atomic.AtomicInteger
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
@@ -17,18 +18,22 @@ import org.springframework.transaction.support.TransactionTemplate
 class OutboxInstantDelivererTest {
     private val transactionManager = FakeTransactionManager()
     private val outboxDeliverer = mock(OutboxDeliverer::class.java)
-    private val instantDeliverer = OutboxInstantDeliverer(outboxDeliverer, transactionManager)
     private val transactionTemplate = TransactionTemplate(transactionManager)
+    private val instantDeliverer = OutboxInstantDeliverer(outboxDeliverer, transactionTemplate)
 
-    // commit된 뒤 새 transaction에서 그 key를 남은 것이 없을 때까지 전달한다.
+    // 전달은 다른 thread에서 한다. 닫으면 넘긴 전달이 끝날 때까지 기다리므로, 닫은 뒤에 확인한다.
+    private fun awaitDeliveries() = instantDeliverer.close()
+
+    // commit된 뒤 다른 thread에서 그 key를 남은 것이 없을 때까지 전달한다.
     @Test
-    fun deliversInNewTransactionsAfterCommit() {
+    fun deliversOnAnotherThreadAfterCommit() {
         `when`(outboxDeliverer.deliverNextOf(key("k1"), anyValue())).thenReturn(Delivery.DELIVERED, Delivery.NOTHING)
 
         transactionTemplate.executeWithoutResult {
             instantDeliverer.deliverAfterCommit("k1")
             verify(outboxDeliverer, never()).deliverNextOf(key("k1"), anyValue())
         }
+        awaitDeliveries()
 
         verify(outboxDeliverer, times(2)).deliverNextOf(key("k1"), anyValue())
         // 업무 transaction 하나 + 전달 한 건마다 하나.
@@ -46,6 +51,7 @@ class OutboxInstantDelivererTest {
             instantDeliverer.deliverAfterCommit("k1")
             instantDeliverer.deliverAfterCommit("k2")
         }
+        awaitDeliveries()
 
         verify(outboxDeliverer, times(1)).deliverNextOf(key("k1"), anyValue())
         verify(outboxDeliverer, times(1)).deliverNextOf(key("k2"), anyValue())
@@ -60,6 +66,7 @@ class OutboxInstantDelivererTest {
                 throw IllegalStateException("rollback")
             }
         }
+        awaitDeliveries()
 
         verify(outboxDeliverer, never()).deliverNextOf(anyValue(), anyValue())
     }
@@ -70,6 +77,7 @@ class OutboxInstantDelivererTest {
         `when`(outboxDeliverer.deliverNextOf(key("k1"), anyValue())).thenReturn(Delivery.POSTPONED)
 
         transactionTemplate.executeWithoutResult { instantDeliverer.deliverAfterCommit("k1") }
+        awaitDeliveries()
 
         verify(outboxDeliverer, times(1)).deliverNextOf(key("k1"), anyValue())
     }
@@ -80,6 +88,7 @@ class OutboxInstantDelivererTest {
         `when`(outboxDeliverer.deliverNextOf(key("k1"), anyValue())).thenReturn(Delivery.DELIVERED)
 
         transactionTemplate.executeWithoutResult { instantDeliverer.deliverAfterCommit("k1") }
+        awaitDeliveries()
 
         verify(outboxDeliverer, times(10)).deliverNextOf(key("k1"), anyValue())
     }
@@ -90,6 +99,7 @@ class OutboxInstantDelivererTest {
         `when`(outboxDeliverer.deliverNextOf(key("k1"), anyValue())).thenThrow(IllegalStateException("db"))
 
         transactionTemplate.executeWithoutResult { instantDeliverer.deliverAfterCommit("k1") }
+        awaitDeliveries()
 
         verify(outboxDeliverer, times(1)).deliverNextOf(key("k1"), anyValue())
         assertEquals(1, transactionManager.rolledBack)
@@ -99,6 +109,7 @@ class OutboxInstantDelivererTest {
     @Test
     fun ignoresOutsideTransaction() {
         instantDeliverer.deliverAfterCommit("k1")
+        awaitDeliveries()
 
         verify(outboxDeliverer, never()).deliverNextOf(anyValue(), anyValue())
     }
@@ -111,10 +122,16 @@ class OutboxInstantDelivererTest {
 
     // DB 없이 transaction의 시작, 중단(suspend), commit, rollback만 센다.
     private class FakeTransactionManager : AbstractPlatformTransactionManager() {
-        var begun = 0
-        var committed = 0
-        var rolledBack = 0
-        private var active = false
+        private val begunCount = AtomicInteger()
+        private val committedCount = AtomicInteger()
+        private val rolledBackCount = AtomicInteger()
+        val begun get() = begunCount.get()
+        val committed get() = committedCount.get()
+        val rolledBack get() = rolledBackCount.get()
+        private val activeOnThread = ThreadLocal.withInitial { false }
+        private var active: Boolean
+            get() = activeOnThread.get()
+            set(value) = activeOnThread.set(value)
 
         override fun doGetTransaction(): Any = Any()
 
@@ -122,7 +139,7 @@ class OutboxInstantDelivererTest {
 
         override fun doBegin(transaction: Any, definition: TransactionDefinition) {
             active = true
-            begun++
+            begunCount.incrementAndGet()
         }
 
         override fun doSuspend(transaction: Any): Any {
@@ -135,11 +152,11 @@ class OutboxInstantDelivererTest {
         }
 
         override fun doCommit(status: DefaultTransactionStatus) {
-            committed++
+            committedCount.incrementAndGet()
         }
 
         override fun doRollback(status: DefaultTransactionStatus) {
-            rolledBack++
+            rolledBackCount.incrementAndGet()
         }
 
         override fun doCleanupAfterCompletion(transaction: Any) {

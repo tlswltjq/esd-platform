@@ -556,9 +556,11 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 
 commit 직후의 즉시 전달([#417][issue-417]):
 
-- 서비스는 `@Transactional` 안에서 `OutboxStore.append`만 한다. 그 transaction이 commit되면 library가 그 key에 남은 것을 넣은 순서대로 전달한다. 한 건마다 새 transaction 하나고, 전달하지 못하면 멈춘다. 한 번에 10건까지다.
+- 서비스는 `@Transactional` 안에서 `OutboxStore.append`만 한다. 그 transaction이 commit되면 library가 그 key에 남은 것을 넣은 순서대로 전달한다. 한 건마다 transaction 하나고, 전달하지 못하면 멈춘다. 한 번에 10건까지다.
 - rollback되면 전달하지 않는다. 한 transaction에서 같은 key는 한 번만 전달한다. transaction 밖에서 넣은 것은 relay가 전달한다.
-- 전달은 요청을 처리하던 thread에서 한다. 응답은 받는 쪽의 답이나 타임아웃까지 기다린 뒤 나간다. 그동안 앞 transaction의 DB 연결이 반납되지 않아 연결을 둘 쥔다.
+- 전달은 요청을 처리하던 thread가 아니라 library의 thread(2개, 대기열 100건)에서 한다. commit 직후의 요청 thread는 DB 연결을 아직 반납하지 않아서, 거기서 전달하면 연결을 둘 쥔 채 받는 쪽을 기다리고 동시 요청이 connection pool 크기에 이르면 멈춘다. 대기열이 가득 차면 버리고 relay에 맡긴다.
+- 응답은 받는 쪽을 기다리지 않고 나간다. 응답이 나간 시점에 전달이 끝났다는 보장은 없다. 서비스가 내려갈 때는 하던 전달을 5초까지 기다린다.
+- 테스트에서는 `AwaitOutboxFilter`(테스트 source에만 있다)가 즉시 전달이 끝난 뒤 응답을 내보낸다. 그래서 테스트는 응답 직후 전달 결과를 확인할 수 있다.
 - 실패해도 예외를 내지 않는다. 업무 변경은 이미 commit됐고 남은 것은 relay가 전달한다. 응답은 전달 결과와 상관없다.
 - `esd.outbox.enabled=false`여도 즉시 전달은 한다. 이 설정은 relay의 주기 실행만 끈다.
 

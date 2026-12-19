@@ -7,12 +7,11 @@ import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.scheduling.annotation.EnableScheduling
-import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.support.TransactionTemplate
 
 // 이 library를 classpath에 둔 서비스에 outbox의 bean을 등록한다(Spring Boot 자동 설정).
 // 서비스의 component scan 범위(com.esd.<서비스>) 밖이라 여기서 직접 만든다.
-// 서비스가 줄 것: OutboxSender 구현 bean 하나, 필요하면 OutboxListener 구현 bean, table outbox, JdbcClient, TransactionTemplate, PlatformTransactionManager(Spring Boot가 만든다).
+// 서비스가 줄 것: OutboxSender 구현 bean 하나, 필요하면 OutboxListener 구현 bean, table outbox, JdbcClient와 TransactionTemplate(Spring Boot가 만든다).
 // 설정: esd.outbox.enabled(기본 true, 주기 실행 여부), esd.outbox.interval(기본 1s).
 @AutoConfiguration
 class OutboxAutoConfiguration {
@@ -20,10 +19,10 @@ class OutboxAutoConfiguration {
     fun outboxStore(jdbcClient: JdbcClient, outboxInstantDeliverer: ObjectProvider<OutboxInstantDeliverer>): OutboxStore =
         OutboxStore(jdbcClient) { outboxInstantDeliverer.getIfAvailable() }
 
-    // 주기 실행(esd.outbox.enabled)과 상관없이 항상 등록한다.
+    // 주기 실행(esd.outbox.enabled)과 상관없이 항상 등록한다. 서비스가 내려갈 때 Spring이 close를 호출해 전달 thread를 닫는다.
     @Bean
-    fun outboxInstantDeliverer(outboxDeliverer: OutboxDeliverer, transactionManager: PlatformTransactionManager): OutboxInstantDeliverer =
-        OutboxInstantDeliverer(outboxDeliverer, transactionManager)
+    fun outboxInstantDeliverer(outboxDeliverer: OutboxDeliverer, transactionTemplate: TransactionTemplate): OutboxInstantDeliverer =
+        OutboxInstantDeliverer(outboxDeliverer, transactionTemplate)
 
     @Bean
     fun outboxDeliverer(
