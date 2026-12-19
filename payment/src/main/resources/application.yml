@@ -9,6 +9,13 @@ spring:
       # 상한이 없으면 order가 멈출 때 payment의 스레드가 함께 묶인다.
       connect-timeout: 1s
       read-timeout: 5s
+  kafka:
+    # Kafka broker의 주소. 로컬은 저장소 맨 위의 docker-compose.yml로 띄운다.
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      properties:
+        # broker에 닿지 못할 때 발행이 기다리는 상한. 기본값은 60초다. 넘으면 outbox에 남기고 relay가 다시 발행한다.
+        max.block.ms: 5000
   jpa:
     # 응답을 만드는 동안 DB 세션을 열어 두지 않는다. 필요한 값은 트랜잭션 안에서 읽는다.
     open-in-view: false

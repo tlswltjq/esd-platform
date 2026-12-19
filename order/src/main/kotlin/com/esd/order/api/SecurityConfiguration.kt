@@ -39,7 +39,7 @@ class SecurityConfiguration {
                 // 기동 확인. 토큰 없이 답한다.
                 it.requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
                 // 결제용 내부 API는 payment만 호출한다. 키를 가진 다른 서비스와 계정은 403이다.
-                it.requestMatchers(HttpMethod.POST, "/internal/orders/*/payment-admission", "/internal/orders/*/payment-result")
+                it.requestMatchers(HttpMethod.POST, "/internal/orders/*/payment-admission")
                     .hasRole(ServiceCaller.role("payment"))
                 // 주문의 모든 경로는 구매자(MEMBER)만 쓴다. 누구의 주문인지는 Business가 따로 확인한다.
                 it.requestMatchers("/orders", "/orders/**").hasRole(MEMBER)

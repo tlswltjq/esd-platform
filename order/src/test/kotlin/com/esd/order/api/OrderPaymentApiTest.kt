@@ -1,6 +1,7 @@
 package com.esd.order.api
 
 import com.esd.order.PostgresTestConfiguration
+import com.esd.order.TestKafka
 import com.esd.order.api.OrderClient.Companion.assertProblem
 import com.esd.order.api.OrderClient.Companion.field
 import com.esd.order.api.OrderClient.Companion.memberToken
@@ -20,7 +21,8 @@ import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.test.web.server.LocalServerPort
 import org.springframework.context.annotation.Import
 
-// payment가 호출하는 결제용 내부 API. 테스트가 payment의 키로 서명한 서비스 토큰을 싣는다.
+// payment가 호출하는 결제용 내부 API(admission)와 Kafka로 받는 결제 결과.
+// admission은 테스트가 payment의 키로 서명한 서비스 토큰을 싣는다. 결제 결과는 테스트가 embedded broker에 발행한다.
 @Tag("db")
 @Import(PostgresTestConfiguration::class, FakeCatalogConfiguration::class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -30,6 +32,10 @@ class OrderPaymentApiTest(
 ) {
     private val order = OrderClient(port)
     private val payment = InternalTokens.signPayment()
+
+    private companion object {
+        const val TOPIC = PaymentResultConsumer.TOPIC
+    }
 
     @BeforeEach
     fun resetFakes() = FakeCatalog.reset()
@@ -99,67 +105,81 @@ class OrderPaymentApiTest(
     }
 
     @Test
-    @DisplayName("PAID 결과는 주문을 PAID로 끝낸다. 다시 받으면 같은 응답이고, 다른 결과와 새 admission은 409다")
+    @DisplayName("PAID 결과를 받으면 주문을 PAID로 끝낸다. 다시 받아도 그대로고, 다른 결과는 넘기고, 새 admission은 409다")
     fun appliesPaid() {
         val placed = place("pay-result-1")
         val paymentId = newPaymentId()
         admit(placed, paymentId)
 
-        val first = result(placed, paymentId, "PAID")
-        val again = result(placed, paymentId, "PAID")
+        publishResult(placed, paymentId, "PAID")
+        publishResult(placed, paymentId, "PAID")
 
-        assertEquals(200, first.statusCode(), first.body())
-        assertEquals("PAID", field(first, "status"))
-        assertEquals(first.body(), again.body())
+        assertEquals("PAID", awaitStatus(placed, "PAID"))
+        publishResult(placed, paymentId, "FAILED")
+        publishResult(placed, paymentId, "CANCELED")
+        awaitConsumed()
         assertEquals("PAID", status(placed))
-        assertProblem(result(placed, paymentId, "FAILED"), 409, "ORDER-012")
-        assertProblem(result(placed, paymentId, "CANCELED"), 409, "ORDER-012")
         assertProblem(admit(placed, paymentId), 409, "ORDER-012")
-        assertEquals("PAID", status(placed))
     }
 
     @Test
-    @DisplayName("FAILED 결과는 주문을 FAILED로 끝낸다")
+    @DisplayName("FAILED 결과를 받으면 주문을 FAILED로 끝낸다")
     fun appliesFailed() {
         val placed = place("pay-result-2")
         val paymentId = newPaymentId()
         admit(placed, paymentId)
 
-        val response = result(placed, paymentId, "FAILED")
+        publishResult(placed, paymentId, "FAILED")
+        publishResult(placed, paymentId, "FAILED")
 
-        assertEquals("FAILED", field(response, "status"))
-        assertEquals(response.body(), result(placed, paymentId, "FAILED").body())
+        assertEquals("FAILED", awaitStatus(placed, "FAILED"))
+        awaitConsumed()
+        assertEquals("FAILED", status(placed))
         assertProblem(admit(placed, newPaymentId()), 409, "ORDER-012")
     }
 
     @Test
-    @DisplayName("CANCELED 결과는 주문을 PENDING으로 되돌린다. 그 뒤 다른 결제로 다시 admission을 받을 수 있다")
+    @DisplayName("CANCELED 결과를 받으면 주문을 PENDING으로 되돌린다. 그 뒤 다른 결제로 다시 admission을 받을 수 있다")
     fun reopensCanceled() {
         val placed = place("pay-result-3")
         val paymentId = newPaymentId()
         admit(placed, paymentId)
 
-        val first = result(placed, paymentId, "CANCELED")
-        val again = result(placed, paymentId, "CANCELED")
+        publishResult(placed, paymentId, "CANCELED")
+        publishResult(placed, paymentId, "CANCELED")
 
-        assertEquals("PENDING", field(first, "status"))
-        assertEquals(first.body(), again.body())
+        assertEquals("PENDING", awaitStatus(placed, "PENDING"))
+        awaitConsumed()
         assertEquals(200, admit(placed, newPaymentId()).statusCode())
         assertEquals("PAYMENT_PROCESSING", status(placed))
     }
 
     @Test
-    @DisplayName("admission을 받지 않은 결제나 다른 결제의 결과는 409 ORDER-012이고, 없는 주문은 404다")
-    fun rejectsResultWithoutAdmission() {
+    @DisplayName("받아들일 수 없는 결과는 넘긴다. admission을 받지 않은 결제, 다른 결제, 없는 주문, 규칙에 맞지 않는 입력, 읽을 수 없는 본문이다. 뒤의 결과는 계속 처리한다")
+    fun skipsUnacceptableResults() {
         val pending = place("pay-result-4")
         val processing = place("pay-result-5")
-        admit(processing, newPaymentId())
+        val heldBy = newPaymentId()
+        admit(processing, heldBy)
 
-        assertProblem(result(pending, newPaymentId(), "PAID"), 409, "ORDER-012")
-        assertProblem(result(processing, newPaymentId(), "PAID"), 409, "ORDER-012")
-        assertProblem(result(pending.copy(orderId = "ord_" + "0".repeat(32)), newPaymentId(), "PAID"), 404, "ORDER-010")
+        publishResult(pending, newPaymentId(), "PAID")
+        publishResult(processing, newPaymentId(), "PAID")
+        publishResult(pending.copy(orderId = "ord_" + "0".repeat(32)), newPaymentId(), "PAID")
+        publishResult(pending.copy(orderId = "not-an-id"), newPaymentId(), "PAID")
+        publishResult(processing, heldBy, "paid")
+        publishResult(processing, heldBy, "PENDING")
+        TestKafka.publish(TOPIC, processing.orderId, """{"orderId":"${processing.orderId}","outcome":"PAID"}""")
+        TestKafka.publish(TOPIC, processing.orderId, """{"orderId":"${processing.orderId}","paymentId":"$heldBy"}""")
+        TestKafka.publish(TOPIC, processing.orderId, """{"paymentId":"$heldBy","outcome":"PAID"}""")
+        TestKafka.publish(TOPIC, processing.orderId, "not json")
+        TestKafka.publish(TOPIC, null, """{}""")
+        awaitConsumed()
+
         assertEquals("PENDING", status(pending))
         assertEquals("PAYMENT_PROCESSING", status(processing))
+        // 넘긴 뒤에도 그 주문의 올바른 결과는 적용된다.
+        publishResult(processing, heldBy, "PAID")
+        assertEquals("PAID", awaitStatus(processing, "PAID"))
     }
 
     @Test
@@ -180,17 +200,12 @@ class OrderPaymentApiTest(
         val placed = place("pay-input-1")
         val paymentId = newPaymentId()
         val admission = "/internal/orders/${placed.orderId}/payment-admission"
-        val result = "/internal/orders/${placed.orderId}/payment-result"
 
         val invalid = listOf(
             admission to """{"buyerId":"${placed.buyerId}"}""",
             admission to """{"paymentId":"pay_1","buyerId":"${placed.buyerId}"}""",
             admission to """{"paymentId":"$paymentId"}""",
             admission to """{"paymentId":"$paymentId","buyerId":"someone"}""",
-            result to """{"outcome":"PAID"}""",
-            result to """{"paymentId":"$paymentId"}""",
-            result to """{"paymentId":"$paymentId","outcome":"paid"}""",
-            result to """{"paymentId":"$paymentId","outcome":"PENDING"}""",
         )
 
         invalid.forEach { (path, body) -> assertProblem(order.post(path, body, payment), 400, "ORDER-013") }
@@ -198,12 +213,11 @@ class OrderPaymentApiTest(
     }
 
     @Test
-    @DisplayName("결제용 내부 API는 payment만 호출한다. 토큰이 없으면 401, 계정과 다른 서비스는 403이다")
+    @DisplayName("결제용 내부 API는 payment만 호출한다. 토큰이 없으면 401, 계정과 다른 서비스는 403이다. 결제 결과를 받던 경로는 없어졌다")
     fun allowsOnlyPayment() {
         val placed = place("pay-auth-1")
         val paths = listOf(
             "/internal/orders/${placed.orderId}/payment-admission" to """{"paymentId":"${newPaymentId()}","buyerId":"${placed.buyerId}"}""",
-            "/internal/orders/${placed.orderId}/payment-result" to """{"paymentId":"${newPaymentId()}","outcome":"PAID"}""",
         )
 
         paths.forEach { (path, body) ->
@@ -218,6 +232,12 @@ class OrderPaymentApiTest(
             )
         }
         assertEquals("PENDING", status(placed))
+        // 결제 결과는 Kafka로 받는다. HTTP 경로는 없어서 payment도 쓰지 못한다.
+        assertProblem(
+            order.post("/internal/orders/${placed.orderId}/payment-result", """{"paymentId":"${newPaymentId()}","outcome":"PAID"}""", payment),
+            403,
+            "ORDER-002",
+        )
         // payment는 구매자의 경로를 쓰지 못한다.
         assertProblem(order.get("/orders", payment), 403, "ORDER-002")
     }
@@ -243,11 +263,31 @@ class OrderPaymentApiTest(
         payment,
     )
 
-    private fun result(placed: Placed, paymentId: String, outcome: String): HttpResponse<String> = order.post(
-        "/internal/orders/${placed.orderId}/payment-result",
-        """{"paymentId":"$paymentId","outcome":"$outcome"}""",
-        payment,
+    // payment 대신 결제 결과를 발행한다. key는 주문 id다.
+    private fun publishResult(placed: Placed, paymentId: String, outcome: String) = TestKafka.publish(
+        TOPIC,
+        placed.orderId,
+        """{"orderId":"${placed.orderId}","paymentId":"$paymentId","outcome":"$outcome"}""",
     )
+
+    // 주문이 그 상태가 될 때까지 기다린다(10초까지). 마지막에 읽은 상태를 돌려준다.
+    private fun awaitStatus(placed: Placed, expected: String): String {
+        val deadline = System.nanoTime() + 10_000_000_000
+        while (status(placed) != expected && System.nanoTime() < deadline) {
+            Thread.sleep(20)
+        }
+        return status(placed)
+    }
+
+    // 지금까지 발행한 결과를 order가 모두 읽을 때까지 기다린다.
+    // 테스트 topic은 partition이 하나라 순서대로 읽는다. 맨 뒤에 새 주문의 결과를 하나 더 발행하고 그것이 적용되기를 기다린다.
+    private fun awaitConsumed() {
+        val marker = place("pay-marker-" + UUID.randomUUID())
+        val paymentId = newPaymentId()
+        admit(marker, paymentId)
+        publishResult(marker, paymentId, "PAID")
+        assertEquals("PAID", awaitStatus(marker, "PAID"))
+    }
 
     private fun status(placed: Placed): String = dataSource.connection.use { connection ->
         connection.prepareStatement("select status from orders where id = ?").use { statement ->

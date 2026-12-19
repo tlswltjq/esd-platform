@@ -92,7 +92,7 @@ class PaymentApiTest(
         val saved = paymentJpaRepository.findById(id).orElseThrow()
         assertEquals(buyerId, saved.accountId)
         val sent = outbox(order.orderId).single()
-        assertEquals("""{"paymentId":"$id","outcome":"PAID"}""", sent.payload)
+        assertEquals("""{"orderId":"${order.orderId}","paymentId":"$id","outcome":"PAID"}""", sent.payload)
         assertNotNull(sent.publishedAt)
         val entry = entries(buyerId).single { it.type == "PAYMENT" }
         assertEquals(id, entry.paymentId)
@@ -102,7 +102,7 @@ class PaymentApiTest(
     }
 
     @Test
-    @DisplayName("order를 호출할 때 payment가 서명한 서비스 토큰과 결제 id, 구매자를 싣는다")
+    @DisplayName("admission에는 payment가 서명한 서비스 토큰과 결제 id, 구매자를 싣는다. 결과는 topic에 주문 id, 결제 id, 결과를 발행한다")
     fun callsOrderWithServiceToken() {
         val buyerId = newBuyer()
         val buyer = memberToken(buyerId)
@@ -114,8 +114,10 @@ class PaymentApiTest(
         val admission = FakeOrder.requestsFor(order.orderId, "payment-admission").single()
         val result = FakeOrder.requestsFor(order.orderId, "payment-result").single()
         assertTrue(admission.body.contains("\"paymentId\":\"$id\"") && admission.body.contains("\"buyerId\":\"$buyerId\""), admission.body)
-        assertTrue(result.body.contains("\"paymentId\":\"$id\"") && result.body.contains("\"outcome\":\"PAID\""), result.body)
-        listOf(admission, result).forEach {
+        assertEquals("""{"orderId":"${order.orderId}","paymentId":"$id","outcome":"PAID"}""", result.body)
+        // Kafka로 가는 결과에는 서비스 토큰이 없다.
+        assertNull(result.token)
+        listOf(admission).forEach {
             val jwt = SignedJWT.parse(it.token)
             assertTrue(jwt.verify(MACVerifier(Base64.getDecoder().decode("cGF5bWVudC1rZXktcGF5bWVudC1rZXktcGF5bWVudC0="))))
             assertEquals("payment-key-1", jwt.header.keyID)
@@ -240,7 +242,7 @@ class PaymentApiTest(
     }
 
     @Test
-    @DisplayName("차감한 뒤 결과 전달에 실패해도 201이다. 결과는 outbox에 남고 relay가 전달해 주문이 PAID가 된다")
+    @DisplayName("차감한 뒤 결과 발행에 실패해도 201이다. 결과는 outbox에 남고 relay가 전달해 주문이 PAID가 된다")
     fun relayDeliversPaidResult() {
         val buyerId = newBuyer()
         val buyer = memberToken(buyerId)
@@ -276,7 +278,7 @@ class PaymentApiTest(
     }
 
     @Test
-    @DisplayName("결과 전달에 실패한 결제를 다시 요청하면 relay를 기다리지 않고 바로 전달한 뒤 200이다")
+    @DisplayName("결과 발행에 실패한 결제를 다시 요청하면 relay를 기다리지 않고 바로 전달한 뒤 200이다")
     fun replayDeliversPaidResult() {
         val buyerId = newBuyer()
         val buyer = memberToken(buyerId)
@@ -285,7 +287,7 @@ class PaymentApiTest(
         FakeOrder.failResultWith = 500
         val paid = payment.pay(order.orderId, buyer)
 
-        // order가 여전히 응답하지 못해도 이미 결제한 주문은 200이다.
+        // 여전히 발행하지 못해도 이미 결제한 주문은 200이다.
         assertEquals(200, payment.pay(order.orderId, buyer).statusCode())
         assertEquals("PAYMENT_PROCESSING", order.status)
 
@@ -364,32 +366,6 @@ class PaymentApiTest(
     }
 
     @Test
-    @DisplayName("order가 결과를 4xx로 거절하면 실패로 남기고 다시 보내지 않는다")
-    fun rejectedResultIsNotRetried() {
-        val buyerId = newBuyer()
-        val buyer = memberToken(buyerId)
-        payment.charge(20000, token = buyer)
-        val order = FakeOrder.put(buyerId, 12000)
-        FakeOrder.failResultWith = 409
-
-        assertEquals(201, payment.pay(order.orderId, buyer).statusCode())
-
-        val failed = outbox(order.orderId).single()
-        assertNotNull(failed.failedAt)
-        assertEquals(409, failed.failedStatus)
-        assertNull(failed.publishedAt)
-
-        FakeOrder.failResultWith = 0
-        val sent = FakeOrder.requestsFor(order.orderId, "payment-result").size
-        Thread.sleep(1100)
-        outboxRelay.run()
-        assertEquals(200, payment.pay(order.orderId, buyer).statusCode())
-
-        assertEquals(sent, FakeOrder.requestsFor(order.orderId, "payment-result").size)
-        assertEquals("PAYMENT_PROCESSING", order.status)
-    }
-
-    @Test
     @DisplayName("같은 key의 앞선 것이 전달되지 않으면 뒤의 것을 보내지 않는다. 다른 key는 막지 않는다")
     fun keepsOrderWithinKey() {
         val buyerId = newBuyer()
@@ -402,7 +378,12 @@ class PaymentApiTest(
         payment.pay(other.orderId, buyer)
         // blocked 주문의 key에 뒤따르는 한 건을 더 넣는다.
         // transaction 밖에서 넣는다. transaction 안에서 넣으면 commit 직후 library가 그 key를 바로 전달해 본다.
-        outboxStore.append("PAYMENT_RESULT", blocked.orderId, """{"paymentId":"pay_${"0".repeat(32)}","outcome":"CANCELED"}""", Instant.now())
+        outboxStore.append(
+            "PAYMENT_RESULT",
+            blocked.orderId,
+            """{"orderId":"${blocked.orderId}","paymentId":"pay_${"0".repeat(32)}","outcome":"CANCELED"}""",
+            Instant.now(),
+        )
 
         // 앞선 것은 다음 시도 시각 전이다. 뒤의 것은 시각이 됐어도 집지 않는다.
         outboxRelay.run()
@@ -416,8 +397,9 @@ class PaymentApiTest(
         assertEquals("PAID", other.status)
         val rows = outbox(blocked.orderId)
         assertNotNull(rows[0].publishedAt)
-        // 뒤의 것은 그 주문이 이미 PAID라 order가 409로 거절한다.
-        assertEquals(409, rows[1].failedStatus)
+        // 뒤의 것도 발행된다. Kafka에는 받는 쪽의 거절이 없다. 그 주문은 이미 PAID라 order가 읽고 넘긴다.
+        assertNotNull(rows[1].publishedAt)
+        assertEquals("PAID", blocked.status)
     }
 
     @Test

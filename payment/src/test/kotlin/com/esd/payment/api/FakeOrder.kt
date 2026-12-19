@@ -1,19 +1,25 @@
 package com.esd.payment.api
 
+import com.esd.payment.TestKafka
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
 import java.net.InetSocketAddress
+import java.time.Duration
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
+import org.apache.kafka.clients.consumer.ConsumerConfig
+import org.apache.kafka.clients.consumer.KafkaConsumer
+import org.apache.kafka.common.serialization.StringDeserializer
 import org.springframework.boot.test.context.TestConfiguration
 import org.springframework.context.annotation.Bean
 import org.springframework.test.context.DynamicPropertyRegistrar
 
-// order 서비스 자리에 세우는 가짜 HTTP 서버. JDK의 HttpServer를 쓴다.
-// 결제용 내부 API 둘(payment-admission, payment-result)에 실제 order와 같은 규칙과 모양으로 응답한다.
-// 받은 요청을 모두 기록한다. 테스트 JVM에 하나만 뜬다.
+// order 서비스 자리에 세우는 가짜다. 테스트 JVM에 하나만 뜬다.
+//   admission: JDK의 HttpServer로 받는다. 실제 order와 같은 규칙과 모양으로 응답한다.
+//   결제 결과: Kafka topic payment.payment-result를 읽어 주문에 적용한다. 받아들일 수 없는 결과는 실제 order처럼 넘긴다.
+// 받은 요청과 결과를 모두 기록한다. 결과는 path를 ".../payment-result"로 적는다(토큰은 없다).
 object FakeOrder {
     class Order(
         val orderId: String,
@@ -35,16 +41,65 @@ object FakeOrder {
     @Volatile
     var failAdmissionWith: Int = 0
 
-    // 0이 아니면 result에 이 상태 코드로 응답한다.
+    // 0이 아니면 결제 결과의 발행이 실패한다(TestOutboxSender). broker에 닿지 못하는 상황이다. 값은 0인지만 본다.
     @Volatile
     var failResultWith: Int = 0
 
     val url: String get() = "http://127.0.0.1:${server.address.port}"
 
+    // 읽은 결제 결과의 event-id(outbox 행 id).
+    private val consumed = ConcurrentHashMap.newKeySet<String>()
+
     init {
         server.executor = Executors.newCachedThreadPool()
         server.createContext("/") { exchange -> handle(exchange) }
         server.start()
+        Thread(::consumeResults, "fake-order-consumer").apply { isDaemon = true }.start()
+    }
+
+    // 그 event-id의 결과를 읽을 때까지 기다린다(10초까지).
+    fun awaitConsumed(eventId: String) {
+        val deadline = System.nanoTime() + 10_000_000_000
+        while (eventId !in consumed && System.nanoTime() < deadline) {
+            Thread.sleep(5)
+        }
+    }
+
+    private fun consumeResults() {
+        val props = mapOf<String, Any>(
+            ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG to TestKafka.bootstrapServers,
+            ConsumerConfig.GROUP_ID_CONFIG to "fake-order",
+            ConsumerConfig.AUTO_OFFSET_RESET_CONFIG to "earliest",
+        )
+        KafkaConsumer(props, StringDeserializer(), StringDeserializer()).use { consumer ->
+            consumer.subscribe(listOf("payment.payment-result"))
+            while (true) {
+                consumer.poll(Duration.ofMillis(100)).forEach { record ->
+                    val body = record.value()
+                    val orderId = text(body, "orderId")
+                    received.add(Received("/internal/orders/$orderId/payment-result", null, body))
+                    apply(orders[orderId], text(body, "paymentId"), text(body, "outcome"))
+                    record.headers().lastHeader("event-id")?.let { consumed.add(String(it.value(), Charsets.UTF_8)) }
+                }
+            }
+        }
+    }
+
+    // 결과를 주문에 적용한다. 받아들일 수 없는 결과는 넘긴다.
+    private fun apply(order: Order?, paymentId: String, outcome: String) {
+        if (order == null) {
+            return
+        }
+        synchronized(order) {
+            val held = order.status == "PAYMENT_PROCESSING" && order.paymentId == paymentId
+            when {
+                outcome == "PAID" && held -> order.status = "PAID"
+                outcome == "CANCELED" && held -> {
+                    order.status = "PENDING"
+                    order.paymentId = null
+                }
+            }
+        }
     }
 
     fun reset() {
@@ -65,18 +120,14 @@ object FakeOrder {
         val path = exchange.requestURI.path
         val body = exchange.requestBody.readBytes().toString(Charsets.UTF_8)
         received.add(Received(path, exchange.requestHeaders.getFirst("X-Internal-Token"), body))
-        val match = Regex("^/internal/orders/([^/]+)/(payment-admission|payment-result)$").find(path)
+        val match = Regex("^/internal/orders/([^/]+)/payment-admission$").find(path)
         if (match == null) {
             respond(exchange, 404, problem("ORDER-900"))
             return
         }
         val order = orders[match.groupValues[1]]
         val paymentId = text(body, "paymentId")
-        if (match.groupValues[2] == "payment-admission") {
-            admit(exchange, order, paymentId, text(body, "buyerId"))
-        } else {
-            result(exchange, order, paymentId, text(body, "outcome"))
-        }
+        admit(exchange, order, paymentId, text(body, "buyerId"))
     }
 
     private fun admit(exchange: HttpExchange, order: Order?, paymentId: String, buyerId: String) {
@@ -111,34 +162,6 @@ object FakeOrder {
             """{"orderId":"${order.orderId}","paymentId":"$paymentId","amount":${order.amount},"currency":"${order.currency}",""" +
                 """"expiresAt":"2099-01-01T00:00:00Z"}""",
         )
-    }
-
-    private fun result(exchange: HttpExchange, order: Order?, paymentId: String, outcome: String) {
-        if (failResultWith != 0) {
-            respond(exchange, failResultWith, problem("ORDER-999"))
-            return
-        }
-        if (order == null) {
-            respond(exchange, 404, problem("ORDER-010"))
-            return
-        }
-        synchronized(order) {
-            val held = order.status == "PAYMENT_PROCESSING" && order.paymentId == paymentId
-            when {
-                outcome == "PAID" && held -> order.status = "PAID"
-                outcome == "PAID" && order.status == "PAID" && order.paymentId == paymentId -> Unit
-                outcome == "CANCELED" && held -> {
-                    order.status = "PENDING"
-                    order.paymentId = null
-                }
-                outcome == "CANCELED" && order.status == "PENDING" && order.paymentId == null -> Unit
-                else -> {
-                    respond(exchange, 409, problem("ORDER-012"))
-                    return
-                }
-            }
-        }
-        respond(exchange, 200, """{"orderId":"${order.orderId}","status":"${order.status}"}""")
     }
 
     private fun text(body: String, name: String): String = Regex(""""$name":"([^"]*)"""").find(body)?.groupValues?.get(1) ?: ""
