@@ -12,14 +12,17 @@ class BalanceLimitExceededException : RuntimeException("BALANCE_LIMIT_EXCEEDED")
 // 결제 요청의 입력이 규칙에 맞지 않는다. 입력값은 담지 않는다.
 class InvalidPaymentRequestException : RuntimeException("INVALID_PAYMENT_REQUEST")
 
+// order가 주문을 결제에 내주지 않았다. 이유마다 아래 class가 있다.
+sealed class OrderRefusedException(message: String) : RuntimeException(message)
+
 // 없는 주문이거나 남의 주문이다. 둘을 구분하지 않는다.
-class OrderNotFoundException : RuntimeException("ORDER_NOT_FOUND")
+class OrderNotFoundException : OrderRefusedException("ORDER_NOT_FOUND")
 
 // 결제 가능 시간이 지난 주문이다.
-class OrderExpiredException : RuntimeException("ORDER_EXPIRED")
+class OrderExpiredException : OrderRefusedException("ORDER_EXPIRED")
 
 // 주문의 상태가 결제를 받을 수 없다(이미 끝난 주문 등).
-class OrderNotPayableException : RuntimeException("ORDER_NOT_PAYABLE")
+class OrderNotPayableException : OrderRefusedException("ORDER_NOT_PAYABLE")
 
 // 잔액이 결제 금액보다 적다.
 class InsufficientBalanceException : RuntimeException("INSUFFICIENT_BALANCE")

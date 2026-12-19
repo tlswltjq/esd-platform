@@ -24,13 +24,22 @@ class PaymentUpdater(
         return payment.toPayment()
     }
 
-    // 차감하지 않고 끝낸다. order에 알릴 것이 남았으면 resultSent를 false로 둔다.
-    fun cancel(paymentId: PaymentId, admission: OrderAdmission?, resultSent: Boolean) {
+    // order가 주문을 내주지 않아 끝낸다. 주문이 이 결제의 몫으로 잡히지 않았으니 알릴 것이 없다. 전달한 것으로 적는다.
+    fun cancelRefused(paymentId: PaymentId): Payment {
         val payment = locked(paymentId)
-        payment.amount = admission?.amount
-        payment.currency = admission?.currency
         payment.status = PaymentStatus.CANCELED.name
-        payment.resultSent = resultSent
+        payment.resultSent = true
+        return payment.toPayment()
+    }
+
+    // 잔액이 부족해 끝낸다. 주문은 이 결제의 몫으로 잡혀 있다. 취소를 order에 전달해야 다시 결제할 수 있다.
+    fun cancelInsufficient(paymentId: PaymentId, admission: OrderAdmission): Payment {
+        val payment = locked(paymentId)
+        payment.amount = admission.amount
+        payment.currency = admission.currency
+        payment.status = PaymentStatus.CANCELED.name
+        payment.resultSent = false
+        return payment.toPayment()
     }
 
     // 결과를 order에 전달했다고 적는다. 트랜잭션 밖에서 호출해도 된다(저장 한 번).

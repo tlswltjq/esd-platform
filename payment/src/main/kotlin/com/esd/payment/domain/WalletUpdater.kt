@@ -44,8 +44,9 @@ class WalletUpdater(
     }
 
     // 잔액이 충분하면 줄이고 원장에 결제 한 줄을 더한 뒤 true다. 부족하면 아무것도 바꾸지 않고 false다.
-    // lock을 먼저 호출해야 한다. 잠근 뒤에 잔액을 확인하므로 동시에 온 결제가 같은 잔액을 두 번 쓰지 못한다.
+    // 잔액 행을 먼저 잠근다(없으면 만든다). 잠근 뒤에 잔액을 확인하므로 동시에 온 결제가 같은 잔액을 두 번 쓰지 못한다.
     fun pay(accountId: AccountId, paymentId: PaymentId, amount: Long, now: Instant): Boolean {
+        lock(accountId, now)
         val wallet = walletRepository.findForUpdate(accountId.value) ?: throw IllegalStateException("잠근 잔액 행이 없다")
         if (wallet.balance < amount) {
             return false

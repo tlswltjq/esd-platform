@@ -16,7 +16,14 @@ data class Payment(
     val resultSent: Boolean,
     val createdAt: Instant,
     val paidAt: Instant?,
-)
+) {
+    fun isPaid(): Boolean = status == PaymentStatus.PAID
+
+    fun isCanceled(): Boolean = status == PaymentStatus.CANCELED
+
+    // order에 전달할 결과. 끝난 결제(PAID, CANCELED)에만 쓴다.
+    fun outcome(): PaymentOutcome = if (isPaid()) PaymentOutcome.PAID else PaymentOutcome.CANCELED
+}
 
 enum class PaymentStatus {
     // 만들어졌다. 아직 차감하지 않았다.
@@ -54,6 +61,15 @@ data class OrderAdmission(
     fun isPayableWithWallet(): Boolean = currency == "KRW" && amount > 0
 }
 
+// admission에 대한 order의 답. OrderAdmitter가 돌려준다.
+sealed interface Admission {
+    // 주문을 이 결제의 몫으로 잡았다.
+    class Admitted(val order: OrderAdmission) : Admission
+
+    // 주문을 내주지 않았다. reason이 그 이유다.
+    class Refused(val reason: OrderRefusedException) : Admission
+}
+
 // 결제의 결과. 이미 끝난 결제를 돌려줬으면 created가 false다.
 data class PayResult(
     val payment: Payment,
@@ -65,11 +81,11 @@ sealed interface PayAttempt {
     // 차감했다. 이미 차감한 결제를 다시 만났으면 created가 false다.
     class Paid(val payment: Payment, val created: Boolean) : PayAttempt
 
-    // 잔액이 부족해 취소했다.
+    // 잔액이 부족해 취소했다. payment는 취소된 결제다.
     class Insufficient(val payment: Payment) : PayAttempt
 
     // order가 주문을 내주지 않아 취소했다. reason이 그 이유다.
-    class Refused(val reason: RuntimeException) : PayAttempt
+    class Refused(val reason: OrderRefusedException) : PayAttempt
 
     // 기다리는 사이 다른 요청이 그 결제를 취소했다.
     data object CanceledMeanwhile : PayAttempt
