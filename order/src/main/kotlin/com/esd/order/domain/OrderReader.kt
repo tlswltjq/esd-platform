@@ -8,9 +8,6 @@ import org.springframework.stereotype.Component
 class OrderReader(
     private val orderStore: OrderStore,
 ) {
-    // 그 구매자가 그 멱등 키로 만든 주문. 많아야 하나다.
-    fun findByRequest(buyerId: AccountId, requestId: String): Order? = orderStore.findByRequest(buyerId, requestId)
-
     // 그 구매자의 주문 하나. 없는 주문, 남의 주문, id 형식 오류는 모두 OrderNotFoundException이다.
     fun get(buyerId: AccountId, rawOrderId: String): Order {
         val orderId = OrderId.parse(rawOrderId) ?: throw OrderNotFoundException()

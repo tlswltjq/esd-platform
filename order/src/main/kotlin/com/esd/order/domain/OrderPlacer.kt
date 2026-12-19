@@ -1,5 +1,6 @@
 package com.esd.order.domain
 
+import com.esd.order.storage.OrderStore
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import org.springframework.stereotype.Component
@@ -7,13 +8,12 @@ import org.springframework.stereotype.Component
 // Implement 레이어. 주문을 넣는다(place). 같은 멱등 키의 요청은 주문 하나로 모은다.
 @Component
 class OrderPlacer(
-    private val orderReader: OrderReader,
-    private val orderAppender: OrderAppender,
+    private val orderStore: OrderStore,
 ) {
     // 그 구매자가 같은 멱등 키로 이미 넣은 주문. 없으면 null이다.
     // 같은 키인데 내용이 다르면 RequestIdReusedException이다.
     fun findPlaced(buyerId: AccountId, request: OrderRequest): PlacedOrder? {
-        val existing = orderReader.findByRequest(buyerId, request.requestId) ?: return null
+        val existing = orderStore.findByRequest(buyerId, request.requestId) ?: return null
         if (!existing.matches(request)) {
             throw RequestIdReusedException()
         }
@@ -38,7 +38,7 @@ class OrderPlacer(
             expiresAt = createdAt.plus(Order.PAYMENT_WINDOW),
         )
         try {
-            orderAppender.append(order)
+            orderStore.append(order)
         } catch (e: DuplicateOrderRequestException) {
             // 같은 키의 요청이 동시에 와서 다른 쪽이 먼저 저장했다. 그 주문을 돌려준다.
             return findPlaced(buyerId, request) ?: throw e
