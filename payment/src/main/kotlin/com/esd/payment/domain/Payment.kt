@@ -19,6 +19,14 @@ data class Payment(
 
     fun isCanceled(): Boolean = status == PaymentStatus.CANCELED
 
+    // 차감을 마쳤다. order가 알려 준 금액을 담아 PAID로 바꾼 결제.
+    fun paid(order: OrderAdmission, now: Instant): Payment =
+        copy(amount = order.amount, currency = order.currency, status = PaymentStatus.PAID, paidAt = now)
+
+    // 차감하지 않고 끝낸 결제. order가 금액을 알려 줬으면 함께 담는다.
+    fun canceled(order: OrderAdmission? = null): Payment =
+        copy(amount = order?.amount ?: amount, currency = order?.currency ?: currency, status = PaymentStatus.CANCELED)
+
     // order에 전달할 결과. 끝난 결제(PAID, CANCELED)에만 쓴다.
     fun outcome(): PaymentOutcome = if (isPaid()) PaymentOutcome.PAID else PaymentOutcome.CANCELED
 }

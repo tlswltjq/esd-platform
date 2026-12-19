@@ -504,6 +504,7 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 - 다른 서비스 호출은 port(interface)로 분리한다. port는 사용하는 쪽인 Implement(`domain`)에 두고, HTTP 구현(`Http...`)은 Data Access(`storage`)에 둔다. 호출, `domain` 값으로의 변환, 예외 변환은 구현이 맡는다. Business는 port만 주입받는다.
 - 그래서 규칙 2에 예외가 하나 있다. Data Access는 port와 `domain`의 값, 예외를 참조할 수 있다. Presentation, Business, Implement class(`@Component`)는 참조하지 않는다.
 - DB, 파일 저장소, 메일에는 인터페이스를 따로 만들지 않는다.
+- DB 접근은 `storage`의 `<이름>Store`(store = 저장소)가 맡는다([#419][issue-419]). Store는 JPA repository를 감싼 class고 `domain` 값을 받고 돌려준다. Entity와 `domain` 값의 변환, Spring Data type(`PageRequest`, `Sort`), DB 예외를 `domain` 예외로 바꾸는 일을 Store가 한다. Implement는 Entity, JPA repository, Spring Data, JPA, Hibernate, DB 예외를 참조하지 않는다. 서비스별로 옮기는 중이고, 옮긴 서비스는 `LayerRulesTest`가 검사한다(`payment`부터).
 
 (근거: [#1][issue-1])
 
@@ -657,6 +658,7 @@ commit 직후의 즉시 전달([#417][issue-417]):
 [issue-415]: https://github.com/tlswltjq/esd-platform/issues/415
 [issue-417]: https://github.com/tlswltjq/esd-platform/issues/417
 [issue-418]: https://github.com/tlswltjq/esd-platform/issues/418
+[issue-419]: https://github.com/tlswltjq/esd-platform/issues/419
 [issue-420]: https://github.com/tlswltjq/esd-platform/issues/420
 [issue-323]: https://github.com/tlswltjq/esd-platform/issues/323
 [issue-357]: https://github.com/tlswltjq/esd-platform/issues/357
