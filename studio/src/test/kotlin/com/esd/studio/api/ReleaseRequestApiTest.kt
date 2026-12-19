@@ -242,7 +242,7 @@ class ReleaseRequestApiTest(
     }
 
     @Test
-    @DisplayName("catalog가 4xx로 거절하면 201과 FAILED다. 다시 전달하지 않고, 같은 버전을 다시 요청해도 그 요청을 돌려준다")
+    @DisplayName("catalog가 4xx로 거절하면 201과 FAILED다. 그 요청은 다시 전달하지 않고, 같은 버전을 다시 요청하면 새 출시 요청이 생긴다")
     fun rejectedReleaseFails() {
         listOf(400, 401, 403, 409).forEachIndexed { index, status ->
             val (projectId, _) = approvedProject("release-outbox-4-$index")
@@ -260,12 +260,25 @@ class ReleaseRequestApiTest(
             assertNotNull(row.failedAt)
             assertEquals(status, row.failedStatus)
 
+            // relay는 거절된 것을 다시 전달하지 않는다.
             FakeCatalog.status = 201
             outboxRelay.run()
-            val again = release(projectId, 3)
-            assertEquals(200, again.statusCode(), again.body())
-            assertEquals("FAILED", field(again, "status"))
             assertEquals(1, FakeCatalog.receivedFor(id).size)
+            assertEquals("FAILED", field(studio.get("/projects/$projectId/release-requests/$id"), "status"))
+
+            // 같은 버전을 다시 요청하면 새 id로 출시된다. 거절된 요청은 FAILED로 남는다.
+            val again = release(projectId, 3)
+            assertEquals(201, again.statusCode(), again.body())
+            val newId = field(again, "id")
+            assertFalse(id == newId)
+            assertEquals("COMPLETED", field(again, "status"))
+            assertEquals(1, FakeCatalog.receivedFor(newId).size)
+            assertEquals(listOf("COMPLETED", "FAILED"), releaseRequestRepository.findAll().filter { it.projectId == projectId }.map { it.status }.sorted())
+            // 그 뒤로는 COMPLETED인 요청을 돌려준다.
+            val third = release(projectId, 3)
+            assertEquals(200, third.statusCode(), third.body())
+            assertEquals(newId, field(third, "id"))
+            assertTrue(studio.get("/projects/$projectId").body().contains("\"releaseRequest\":{\"id\":\"$newId\""))
         }
     }
 

@@ -40,10 +40,12 @@ class RequestRelease(
     //    catalog가 4xx로 거절하면 FAILED가 된다. 전달하지 못하면 REQUESTED로 남고 relay가 다시 전달한다.
     // 3. 출시 요청을 다시 읽어 지금 상태로 답한다.
     //
-    // 멱등하다. 이 버전의 출시 요청이 이미 있으면 새로 만들지 않고 그것을 돌려준다. FAILED인 것도 그대로 돌려준다.
+    // 멱등하다. 이 버전에 REQUESTED나 COMPLETED인 출시 요청이 있으면 새로 만들지 않고 그것을 돌려준다.
+    // FAILED만 있으면 새 출시 요청(새 id)을 만든다. catalog가 거절한 버전을 같은 버전으로 다시 출시할 수 있다.
     fun execute(creatorId: AccountId, rawProjectId: String, contentVersion: Long): RequestedRelease {
         val requested = transactionTemplate.execute { request(creatorId, rawProjectId, contentVersion) }
         val releaseRequest = requested.releaseRequest
+        // 이미 COMPLETED인 요청을 돌려주는 경우다. 전달할 것이 없다.
         if (releaseRequest.status != ReleaseStatus.REQUESTED) {
             return requested
         }
@@ -57,7 +59,7 @@ class RequestRelease(
             throw StaleContentVersionException()
         }
 
-        val existing = releaseRequestReader.find(project.id, project.contentVersion)
+        val existing = releaseRequestReader.findActive(project.id, project.contentVersion)
         if (existing != null) {
             return RequestedRelease(existing, created = false)
         }

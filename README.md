@@ -242,7 +242,7 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 | `PUT /projects/{id}/store-page` 스토어 페이지를 통째로 바꾼다. 내가 본 `contentVersion`을 함께 보낸다 | `200`과 프로젝트 | 입력이 규칙에 맞지 않으면 `400`, 버전이 다르면 `409` |
 | `POST /projects/{id}/builds` 빌드 기록 더하기. 버전, 파일 이름, 크기, 체크섬을 받는다 | `201`과 프로젝트 | 입력이 규칙에 맞지 않으면 `400`, 이미 있는 빌드 버전이면 `409` |
 | `POST /projects/{id}/review-requests` 심사 요청. 내가 본 `contentVersion`을 보낸다 | 새로 만들면 `201`, 같은 내용의 요청이 이미 있으면 그것과 `200` | 버전이 다르거나, 준비가 덜 됐거나, 이전 내용의 심사가 진행 중이면 `409` |
-| `POST /projects/{id}/release-requests` 출시 요청. 내가 본 `contentVersion`을 보낸다 | 새로 만들면 `201`, 그 버전의 출시 요청이 이미 있으면 그 요청과 `200`. 둘 다 출시 요청(`id`, `status`, `contentVersion`, `reviewRequestId`, `createdAt`, `releasedAt`)을 답한다. `status`는 `catalog`에 바로 전달됐으면 `COMPLETED`, 아직이면 `REQUESTED`, `catalog`가 거절했으면 `FAILED`다 | 버전이 다르거나(`STUDIO-013`) 그 버전이 승인되지 않았으면(`STUDIO-023`) `409` |
+| `POST /projects/{id}/release-requests` 출시 요청. 내가 본 `contentVersion`을 보낸다 | 새로 만들면 `201`, 그 버전에 `FAILED`가 아닌 출시 요청이 이미 있으면 그 요청과 `200`. 둘 다 출시 요청(`id`, `status`, `contentVersion`, `reviewRequestId`, `createdAt`, `releasedAt`)을 답한다. `status`는 `catalog`에 바로 전달됐으면 `COMPLETED`, 아직이면 `REQUESTED`, `catalog`가 거절했으면 `FAILED`다 | 버전이 다르거나(`STUDIO-013`) 그 버전이 승인되지 않았으면(`STUDIO-023`) `409` |
 | `GET /projects/{id}/release-requests/{releaseRequestId}` 출시 요청 하나. 출시의 상태를 확인한다 | `200`과 출시 요청 | 없는 출시 요청(id 모양이 틀렸거나 다른 프로젝트의 것 포함)이면 `404`(`STUDIO-025`) |
 
 모든 요청에 공통으로, 내부 토큰이 없거나 확인에 실패하면 `401`, `CREATOR` 계정이 아니면 `403`, 없는 프로젝트면 `404`, 남의 프로젝트면 `403`이다. 오류 코드의 목록은 `studio`의 `api/ErrorCode.kt`에 있다.
@@ -272,7 +272,7 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
   - 상태 변경은 outbox 행에 결과를 적는 것과 같은 transaction에서 한다(`ReleaseRequestUpdater`가 library의 `OutboxListener`를 구현한다).
   - outbox의 key는 프로젝트 id고 payload에는 출시 요청 id만 있다. 스냅샷은 보낼 때 그 출시 요청이 가리키는 승인된 심사 요청에서 읽는다. `catalog`의 내부 API는 바꾸지 않았다.
   - 프로젝트 행의 잠금을 쥔 채 `catalog`를 호출하지 않는다. 재전달은 같은 출시 요청 id로 가므로 `catalog`에 이력이 중복되지 않는다.
-- 멱등 키는 (프로젝트, `contentVersion`)이다. 그 버전의 출시 요청이 이미 있으면 새로 만들지 않고 저장된 요청을 답한다. `REQUESTED`면 이때 바로 다시 전달해 본다. `FAILED`면 그대로 답한다. `FAILED`가 된 버전은 다시 출시를 요청할 수 없고, 내용을 고쳐 새 버전으로 심사받아야 한다.
+- 멱등 키는 (프로젝트, `contentVersion`)이다. 그 버전에 `REQUESTED`나 `COMPLETED`인 출시 요청이 있으면 새로 만들지 않고 저장된 요청을 답한다. `REQUESTED`면 이때 바로 다시 전달해 본다. `FAILED`는 이 확인에서 빼므로, `catalog`가 거절한 버전은 같은 버전으로 다시 요청하면 새 출시 요청(새 id)이 생긴다(`201`). 거절된 요청은 `FAILED`로 남는다. 버전마다 `FAILED`가 아닌 요청은 하나다(partial unique index).
 - `gateway`가 출시 요청과 출시 요청 조회를 `studio`로 라우팅한다([#357][issue-357], [#410][issue-410]). `catalog`로 가는 라우팅은 없다.
 - 수정, 빌드 등록, 심사 요청, 출시 요청은 프로젝트 행을 잠그고 한다. 같은 프로젝트에 동시에 들어온 요청은 차례로 처리된다.
 
