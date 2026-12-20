@@ -8,7 +8,7 @@ import com.esd.review.domain.ReviewReader
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 
-// Business 레이어. 심사자가 사유를 적어 심사를 반려한다. 결과는 outbox를 거쳐 studio에 전달된다.
+// Business 레이어. 심사자가 사유를 적어 심사를 반려한다. 결과는 outbox를 거쳐 Kafka에 발행된다(topic review.review-decided).
 @Service
 class RejectReview(
     private val rejectionReasonValidator: RejectionReasonValidator,

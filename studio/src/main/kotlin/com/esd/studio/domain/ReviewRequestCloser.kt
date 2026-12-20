@@ -17,7 +17,7 @@ class ReviewRequestCloser(
 
     // 결과를 기다리는(REQUESTED) 요청에만 결과를 적는다. 적었으면 true다.
     //   없는 요청                -> ReviewRequestNotFoundException
-    //   이미 같은 결과가 있다     -> 그대로 두고 false. review가 답을 못 받아 다시 알린 경우를 받아 준다.
+    //   이미 같은 결과가 있다     -> 그대로 두고 false. 같은 메시지가 두 번 온 경우를 받아 준다(at-least-once).
     //   이미 다른 결과가 있다     -> ReviewAlreadyDecidedException
     fun applyResult(result: ReviewResult): Boolean {
         // DB(timestamptz)는 마이크로초까지 담는다.

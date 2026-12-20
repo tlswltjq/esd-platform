@@ -40,8 +40,6 @@ class SecurityConfiguration {
                 it.requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
                 // 프로젝트의 모든 경로는 창작자만 쓴다. 누구의 프로젝트인지(소유자)는 Business가 따로 확인한다.
                 it.requestMatchers("/projects", "/projects/**").hasRole(CREATOR)
-                // 심사 결과는 review만 알릴 수 있다. 게이트웨이는 /internal/을 밖으로 넘기지 않는다.
-                it.requestMatchers(HttpMethod.POST, "/internal/review-results").hasRole(ServiceCaller.role("review"))
                 // 여기에 적지 않은 경로는 아무도 쓰지 못한다. 경로를 더하고 규칙을 빠뜨리면 열리는 것이 아니라 막힌다.
                 it.anyRequest().denyAll()
             }

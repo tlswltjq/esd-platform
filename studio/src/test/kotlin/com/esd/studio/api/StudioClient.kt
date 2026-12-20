@@ -1,5 +1,6 @@
 package com.esd.studio.api
 
+import com.esd.studio.TestKafka
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -47,6 +48,14 @@ class StudioClient(private val port: Int) {
         const val CREATOR_B = "usr_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 
         fun creatorToken(accountId: String = CREATOR_A): String = InternalTokens.sign(subject = accountId, accountType = "CREATOR")
+
+        // review 대신 심사 결과를 topic review.review-decided에 발행하고, studio가 읽을 때까지 기다린다.
+        // key는 본문의 심사 요청 id다(없으면 null).
+        fun publishReviewResult(body: String) {
+            val key = Regex(""""reviewRequestId":"([^"]*)"""").find(body)?.groupValues?.get(1)
+            TestKafka.publish("review.review-decided", key, body)
+            check(TestKafka.awaitConsumed("review.review-decided")) { "studio가 심사 결과를 읽지 않았다" }
+        }
 
         fun memberToken(accountId: String = CREATOR_A): String = InternalTokens.sign(subject = accountId, accountType = "MEMBER")
 

@@ -36,10 +36,8 @@ enum class ErrorCode(
     // 다른 뜻으로 다시 쓰지 않는다.
     INVALID_PAGE("STUDIO-018", HttpStatus.BAD_REQUEST, "page는 0~10000, size는 1~100이어야 합니다."),
 
-    // review가 알린 심사 결과에 관한 오류. review에게 답한다.
-    REVIEW_REQUEST_NOT_FOUND("STUDIO-020", HttpStatus.NOT_FOUND, "심사 요청을 찾을 수 없습니다."),
-    REVIEW_ALREADY_DECIDED("STUDIO-021", HttpStatus.CONFLICT, "이미 다른 결과가 남은 심사 요청입니다."),
-    INVALID_REVIEW_RESULT("STUDIO-022", HttpStatus.BAD_REQUEST, "심사 결과의 값이 올바르지 않습니다."),
+    // STUDIO-020, STUDIO-021, STUDIO-022는 쓰지 않는다. review가 HTTP로 알린 심사 결과에 답하던 오류였고,
+    // 심사 결과를 Kafka로 받으면서 없어졌다(#448). 받아들일 수 없는 결과는 응답 없이 error 로그를 남기고 넘긴다.
 
     // 출시 요청의 오류.
     NOT_APPROVED("STUDIO-023", HttpStatus.CONFLICT, "지금 내용이 승인되지 않았습니다. 승인된 뒤에 출시할 수 있습니다."),

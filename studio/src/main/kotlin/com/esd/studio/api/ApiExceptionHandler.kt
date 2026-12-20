@@ -9,10 +9,7 @@ import com.esd.studio.domain.NotProjectOwnerException
 import com.esd.studio.domain.NotReadyForReviewException
 import com.esd.studio.domain.ProjectNotFoundException
 import com.esd.studio.domain.ReleaseRequestNotFoundException
-import com.esd.studio.domain.InvalidReviewResultException
-import com.esd.studio.domain.ReviewAlreadyDecidedException
 import com.esd.studio.domain.ReviewInProgressException
-import com.esd.studio.domain.ReviewRequestNotFoundException
 import com.esd.studio.domain.StaleContentVersionException
 import org.slf4j.LoggerFactory
 import org.springframework.http.HttpHeaders
@@ -67,15 +64,6 @@ class ApiExceptionHandler(
 
     @ExceptionHandler(NotReadyForReviewException::class)
     fun notReadyForReview(e: NotReadyForReviewException): ResponseEntity<Any> = respond(ErrorCode.NOT_READY_FOR_REVIEW)
-
-    @ExceptionHandler(ReviewRequestNotFoundException::class)
-    fun reviewRequestNotFound(e: ReviewRequestNotFoundException): ResponseEntity<Any> = respond(ErrorCode.REVIEW_REQUEST_NOT_FOUND)
-
-    @ExceptionHandler(ReviewAlreadyDecidedException::class)
-    fun reviewAlreadyDecided(e: ReviewAlreadyDecidedException): ResponseEntity<Any> = respond(ErrorCode.REVIEW_ALREADY_DECIDED)
-
-    @ExceptionHandler(InvalidReviewResultException::class)
-    fun invalidReviewResult(e: InvalidReviewResultException): ResponseEntity<Any> = respond(ErrorCode.INVALID_REVIEW_RESULT)
 
     @ExceptionHandler(ReviewInProgressException::class)
     fun reviewInProgress(e: ReviewInProgressException): ResponseEntity<Any> = respond(ErrorCode.REVIEW_IN_PROGRESS)

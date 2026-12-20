@@ -55,9 +55,9 @@ dependencies {
     implementation("esd:outbox")
     // 다른 서비스가 서명한 내부 토큰(JWT, HS256)을 확인한다. Spring Boot BOM 밖이라 버전을 직접 적는다.
     // Spring Security 7.1.3(oauth2-jose)이 쓰는 버전과 맞췄다.
-    // studio를 부르는 HTTP 클라이언트(RestClient).
-    implementation("org.springframework.boot:spring-boot-starter-restclient")
     implementation("com.nimbusds:nimbus-jose-jwt:10.9.1")
+    // 판정 결과를 Kafka에 발행한다(libs/outbox의 KafkaOutboxPublisher).
+    implementation("org.springframework.boot:spring-boot-starter-kafka")
 
     // 요청마다 traceId를 만든다. 오류 응답과 로그를 이 값으로 잇는다. 트레이스를 밖으로 내보내는 exporter는 넣지 않는다.
     implementation("org.springframework.boot:spring-boot-micrometer-tracing-brave")
@@ -69,6 +69,8 @@ dependencies {
     testImplementation("org.testcontainers:testcontainers-postgresql")
     // 레이어 참조 규칙 검사. Spring Boot BOM 밖이라 버전을 직접 적는다.
     testImplementation("com.tngtech.archunit:archunit:1.4.1")
+    // 테스트에서 Kafka를 Docker 없이 띄운다(embedded broker).
+    testImplementation("org.springframework.kafka:spring-kafka-test")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 

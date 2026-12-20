@@ -32,7 +32,7 @@ cd auth      # 또는 cd gateway, cd studio, cd review, cd catalog, cd store, cd
 
 맨 위에서 돌릴 때는 서비스 이름을 앞에 붙인다(예: `./gradlew :auth:build`). CI는 서비스 폴더에서 돌린다. library는 `cd libs/outbox && ./gradlew build`로 따로 돌린다. library를 참조하는 서비스를 빌드하면 library도 함께 컴파일된다.
 
-Kafka는 `docker compose up -d`로 띄운다(`docker-compose.yml`, `localhost:9092`). `payment`와 `order`가 Kafka를 쓴다([#447][issue-447]). broker가 없어도 뜨지만 결제 결과가 전달되지 않는다. 테스트는 Docker 없이 도는 embedded broker를 쓴다.
+Kafka는 `docker compose up -d`로 띄운다(`docker-compose.yml`, `localhost:9092`). `payment`, `order`, `review`, `studio`가 Kafka를 쓴다([#447][issue-447], [#448][issue-448]). broker가 없어도 뜨지만 결제 결과와 심사 결과가 전달되지 않는다. 테스트는 Docker 없이 도는 embedded broker를 쓴다.
 
 JDK 21이 없으면 Gradle이 내려받는다. `auth`, `studio`, `review`, `catalog`, `store`, `order`, `payment`의 DB를 쓰는 테스트는 PostgreSQL을 Docker 컨테이너로 띄운다. `gateway`의 테스트는 Docker가 필요 없다. PR마다 CI가 전체 테스트를 돌린다.
 
@@ -51,7 +51,7 @@ JDK 21이 없으면 Gradle이 내려받는다. `auth`, `studio`, `review`, `cata
 | `gateway` | `AUTH_INTERNAL_TOKEN_KID` | `auth`에게 보낼 내부 토큰에 서명하는 키의 식별자 | `k1` |
 | `gateway` | `AUTH_INTERNAL_TOKEN_KEY` | 그 키의 비밀 값 | `<base64>` |
 | `studio` | `SPRING_DATASOURCE_URL`, `..._USERNAME`, `..._PASSWORD` | `auth`와 같은 뜻. 데이터베이스는 따로 둔다 | `jdbc:postgresql://localhost:5432/studio` |
-| `studio` | `INTERNAL_TOKEN_KEYS` | 내부 토큰을 확인하는 키. `발급자:키 식별자:비밀 값`을 쉼표로 잇는다. 발급자를 적지 않은 항목은 `gateway`의 키다. `review`가 결과를 알릴 때 쓰는 키는 `review:`로 적는다 | `k1:<base64>,review:k2:<base64>` |
+| `studio` | `INTERNAL_TOKEN_KEYS` | 내부 토큰을 확인하는 키. `발급자:키 식별자:비밀 값`을 쉼표로 잇는다. 발급자를 적지 않은 항목은 `gateway`의 키다. | `k1:<base64>` |
 | `studio` | `REVIEW_URL` | `review`의 주소. 없으면 뜨지 않는다 | `http://localhost:8093` |
 | `studio` | `REVIEW_INTERNAL_TOKEN_KID`, `REVIEW_INTERNAL_TOKEN_KEY` | `review`를 부를 때 내부 토큰에 서명하는 키. `review`의 `INTERNAL_TOKEN_KEYS`에 `studio:`로 적힌 짝과 같아야 한다. 없으면 뜨지 않는다 | `k1`, `<base64>` |
 | `studio` | `CATALOG_URL` | `catalog`의 주소. 없으면 뜨지 않는다 | `http://localhost:8094` |
@@ -59,8 +59,6 @@ JDK 21이 없으면 Gradle이 내려받는다. `auth`, `studio`, `review`, `cata
 | `studio` | `STUDIO_OUTBOX_INTERVAL`, `STUDIO_OUTBOX_ENABLED` | outbox relay의 간격(기본 `1s`)과 주기 실행 여부(기본 `true`) | `1s`, `true` |
 | `review` | `SPRING_DATASOURCE_URL`, `..._USERNAME`, `..._PASSWORD` | `auth`와 같은 뜻. 데이터베이스는 따로 둔다 | `jdbc:postgresql://localhost:5432/review` |
 | `review` | `INTERNAL_TOKEN_KEYS` | 내부 토큰을 확인하는 키. `발급자:키 식별자:비밀 값`을 쉼표로 잇는다. 발급자를 적지 않은 항목은 `gateway`의 키다. 없으면 뜨지 않는다 | `studio:k1:<base64>,k2:<base64>` |
-| `review` | `STUDIO_URL` | `studio`의 주소. 없으면 뜨지 않는다 | `http://localhost:8092` |
-| `review` | `STUDIO_INTERNAL_TOKEN_KID`, `STUDIO_INTERNAL_TOKEN_KEY` | `studio`에 결과를 알릴 때 내부 토큰에 서명하는 키. `studio`의 `INTERNAL_TOKEN_KEYS`에 `review:`로 적힌 짝과 같아야 한다. 없으면 뜨지 않는다 | `k2`, `<base64>` |
 | `catalog` | `SPRING_DATASOURCE_URL`, `..._USERNAME`, `..._PASSWORD` | `auth`와 같은 뜻. 데이터베이스는 따로 둔다 | `jdbc:postgresql://localhost:5432/catalog` |
 | `catalog` | `INTERNAL_TOKEN_KEYS` | 내부 토큰을 확인하는 키. `발급자:키 식별자:비밀 값`을 쉼표로 잇는다. `gateway`의 요청을 받지 않아서 발급자가 없는 항목은 받지 않는다. 없으면 뜨지 않는다 | `studio:k1:<base64>` |
 | `catalog` | `INTERNAL_TOKEN_KEYS`(추가) | `store`와 `order`가 조회할 때 쓰는 키는 `store:`, `order:`로 적는다 | `studio:k4:<base64>,store:k5:<base64>,order:k6:<base64>` |
@@ -72,7 +70,7 @@ JDK 21이 없으면 Gradle이 내려받는다. `auth`, `studio`, `review`, `cata
 | `order` | `INTERNAL_TOKEN_KEYS` | 내부 토큰을 확인하는 키. 발급자를 적지 않은 항목은 `gateway`의 키다. `payment`가 결제용 내부 API를 호출할 때 쓰는 키는 `payment:`로 적는다. 없으면 뜨지 않는다 | `k7:<base64>,payment:k8:<base64>` |
 | `order` | `CATALOG_URL` | `catalog`의 주소. 없으면 뜨지 않는다 | `http://localhost:8094` |
 | `order` | `CATALOG_INTERNAL_TOKEN_KID`, `CATALOG_INTERNAL_TOKEN_KEY` | `catalog`에서 상품을 읽을 때 내부 토큰에 서명하는 키. `catalog`의 `INTERNAL_TOKEN_KEYS`에 `order:`로 적힌 짝과 같아야 한다. 없으면 뜨지 않는다 | `k6`, `<base64>` |
-| `order`, `payment` | `KAFKA_BOOTSTRAP_SERVERS` | Kafka broker의 주소(기본 `localhost:9092`) | `localhost:9092` |
+| `order`, `payment`, `review`, `studio` | `KAFKA_BOOTSTRAP_SERVERS` | Kafka broker의 주소(기본 `localhost:9092`) | `localhost:9092` |
 | `order` | `ORDER_EXPIRY_INTERVAL`, `ORDER_EXPIRY_ENABLED` | 만료 처리 간격(기본 `1m`)과 주기 만료 처리 여부(기본 `true`) | `1m`, `true` |
 | `payment` | `SPRING_DATASOURCE_URL`, `..._USERNAME`, `..._PASSWORD` | `auth`와 같은 뜻. 데이터베이스는 따로 둔다 | `jdbc:postgresql://localhost:5432/payment` |
 | `payment` | `INTERNAL_TOKEN_KEYS` | 내부 토큰을 확인하는 키. 발급자를 적지 않은 항목은 `gateway`의 키다. 없으면 뜨지 않는다 | `k9:<base64>` |
@@ -97,7 +95,6 @@ AUTH_KEY=$(openssl rand -base64 32)
 STUDIO_KEY=$(openssl rand -base64 32)
 REVIEW_KEY=$(openssl rand -base64 32)          # gateway가 review에 넘길 때 쓰는 키
 STUDIO_REVIEW_KEY=$(openssl rand -base64 32)   # studio가 review를 부를 때 쓰는 키
-REVIEW_STUDIO_KEY=$(openssl rand -base64 32)   # review가 studio를 부를 때 쓰는 키. 방향마다 다르다
 STUDIO_CATALOG_KEY=$(openssl rand -base64 32)  # studio가 catalog를 부를 때 쓰는 키
 STORE_CATALOG_KEY=$(openssl rand -base64 32)   # store가 catalog를 조회할 때 쓰는 키
 ORDER_CATALOG_KEY=$(openssl rand -base64 32)   # order가 catalog에서 상품을 읽을 때 쓰는 키
@@ -108,12 +105,11 @@ PAYMENT_KEY=$(openssl rand -base64 32)         # gateway가 payment에 넘길 �
 # 터미널 1
 cd auth && INTERNAL_TOKEN_KEYS="k1:$AUTH_KEY" ./gradlew bootRun      # auth의 DB 환경 변수도 함께 준다
 # 터미널 2
-cd studio && INTERNAL_TOKEN_KEYS="k1:$STUDIO_KEY,review:k2:$REVIEW_STUDIO_KEY" REVIEW_URL=http://localhost:8093 \
+cd studio && INTERNAL_TOKEN_KEYS="k1:$STUDIO_KEY" REVIEW_URL=http://localhost:8093 \
   REVIEW_INTERNAL_TOKEN_KID=k1 REVIEW_INTERNAL_TOKEN_KEY="$STUDIO_REVIEW_KEY" CATALOG_URL=http://localhost:8094 \
   CATALOG_INTERNAL_TOKEN_KID=k4 CATALOG_INTERNAL_TOKEN_KEY="$STUDIO_CATALOG_KEY" ./gradlew bootRun  # studio의 DB 환경 변수도 함께 준다
 # 터미널 3
-cd review && INTERNAL_TOKEN_KEYS="studio:k1:$STUDIO_REVIEW_KEY,k3:$REVIEW_KEY" STUDIO_URL=http://localhost:8092 \
-  STUDIO_INTERNAL_TOKEN_KID=k2 STUDIO_INTERNAL_TOKEN_KEY="$REVIEW_STUDIO_KEY" ./gradlew bootRun  # review의 DB 환경 변수도 함께 준다
+cd review && INTERNAL_TOKEN_KEYS="studio:k1:$STUDIO_REVIEW_KEY,k3:$REVIEW_KEY" ./gradlew bootRun  # review의 DB 환경 변수도 함께 준다
 # 터미널 4
 cd catalog && INTERNAL_TOKEN_KEYS="studio:k4:$STUDIO_CATALOG_KEY,store:k5:$STORE_CATALOG_KEY,order:k6:$ORDER_CATALOG_KEY" ./gradlew bootRun  # catalog의 DB 환경 변수도 함께 준다
 # 터미널 5
@@ -257,7 +253,7 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 - 빌드는 기록만 받는다. 파일 자체를 올리는 일은 아직 없고, 크기와 체크섬은 창작자가 적은 값이다. 실제 파일과 맞는지는 확인하지 못한다. 썸네일도 주소 문자열만 받는다.
 - 심사를 요청하려면 제목, 짧은 소개, 본문, 썸네일, 빌드, 장르 1개 이상이 있어야 한다. 요청 시점의 내용은 스냅샷(JSON)으로 저장되어, 그 뒤에 프로젝트를 고쳐도 심사 대상은 바뀌지 않는다.
 - 프로젝트 하나에 진행 중인(`REQUESTED`) 심사 요청은 하나뿐이다. 진행 중에 내용을 고치면 새로 요청하지 못한다. 철회는 아직 없다.
-- 심사 결과는 `review`가 `POST /internal/review-results`로 알린다([#321][issue-321]). 본문은 심사 요청 id, `status`(`APPROVED` 또는 `REJECTED`), `decidedAt`, `rejectionReason`(반려에만)이다. 결과가 적히면 그 요청은 진행 중이 아니라서, 내용을 고쳐 다시 요청할 수 있다. 창작자는 프로젝트를 읽을 때 `reviewRequest`의 `status`, `decidedAt`, `rejectionReason`으로 결과를 본다.
+- 심사 결과는 Kafka로 받는다([#321][issue-321], [#448][issue-448]). topic `review.review-decided`를 group `studio`로 읽어(`ReviewResultConsumer`, consume = 받아서 처리하다) 심사 요청에 적는다. `POST /internal/review-results`는 없어졌다. 같은 결과가 다시 와도 처음 것이 그대로다. 받아들일 수 없는 결과(없는 요청, 틀린 값, 이미 다른 결과가 남은 요청)는 error 로그를 남기고 넘기며, 이때 답하던 `STUDIO-020`~`STUDIO-022`는 쓰지 않는다. 본문은 심사 요청 id, `status`(`APPROVED` 또는 `REJECTED`), `decidedAt`, `rejectionReason`(반려에만)이다. 결과가 적히면 그 요청은 진행 중이 아니라서, 내용을 고쳐 다시 요청할 수 있다. 창작자는 프로젝트를 읽을 때 `reviewRequest`의 `status`, `decidedAt`, `rejectionReason`으로 결과를 본다.
 - 결과는 한 번만 적힌다. 같은 결과를 다시 받으면 처음 것을 그대로 둔 채 `200`, 다른 결과면 `409`, 없는 요청이면 `404`, 값이 틀리면 `400`이다. `review`가 아닌 서비스나 계정이 부르면 `403`이다. 게이트웨이는 `/internal/`을 밖으로 넘기지 않는다.
 - 새 심사 요청의 전달은 outbox다([#409][issue-409]). 요청과 같은 transaction에 table `outbox`의 한 행을 넣고, 커밋한 직후 `review`의 `POST /internal/review-requests`를 한 번 호출한다. 실패하면 relay(scheduler)가 `STUDIO_OUTBOX_INTERVAL`(기본 1초)마다 다시 전달한다. 그래서 `review`가 꺼져 있어도 요청은 저장되고 응답은 `201`이다. 이전의 `502`(`STUDIO-019`)는 없어졌다.
   - 프로젝트 행의 잠금을 쥔 채 `review`를 호출하지 않는다. `review`만 심사를 갖고 `studio`에는 요청이 없는 경우도 생기지 않는다.
@@ -302,7 +298,7 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 - 심사자는 누구나 모든 심사를 본다. 담당자를 나누지 않는다. 목록은 `REQUESTED`인 것만 싣고, 스냅샷은 싣지 않는다(DB에서도 읽지 않는다)([#332][issue-332]).
 - 판정은 한 번이다. `REQUESTED`에서 `APPROVED`나 `REJECTED`로 바뀌고, 누가 언제 했는지와 반려 사유가 남는다. 확정된 판정은 바꿀 수 없다. 같은 판정을 다시 보내면 처음 것(사람, 시각, 사유)을 그대로 둔 채 `200`으로 답한다([#333][issue-333]).
 - 두 심사자가 동시에 판정해도 하나만 남는다. "판정 전일 때만 적는다"를 DB의 한 문장(`update ... where status = 'REQUESTED'`)으로 한다.
-- 판정 결과의 전달은 outbox다([#408][issue-408]). 판정과 같은 transaction에 table `outbox`의 한 행을 넣고, 커밋한 직후 `studio`의 `POST /internal/review-results`를 한 번 호출한다. 실패하면 relay(scheduler)가 `REVIEW_OUTBOX_INTERVAL`(기본 1초)마다 다시 전달한다. 그래서 `studio`가 꺼져 있어도 판정은 저장되고 응답은 `200`이다. 이전의 `502`(`REVIEW-008`)는 없어졌다.
+- 판정 결과의 전달은 outbox와 Kafka다([#408][issue-408], [#448][issue-448]). 판정과 같은 transaction에 table `outbox`의 한 행을 넣고, 커밋한 직후 topic `review.review-decided`에 한 번 발행한다(key는 심사 요청 id). 실패하면 relay(scheduler)가 `REVIEW_OUTBOX_INTERVAL`(기본 1초)마다 다시 발행한다. `studio`가 그 topic을 읽는다. 그래서 broker나 `studio`가 꺼져 있어도 판정은 저장되고 응답은 `200`이다. `review`는 이제 `studio`를 HTTP로 호출하지 않아 `STUDIO_URL`, `STUDIO_INTERNAL_TOKEN_*`가 없다. 이전의 `502`(`REVIEW-008`)는 없어졌다.
   - 심사 행의 잠금을 쥔 채 `studio`를 호출하지 않는다. `studio`만 결과를 갖고 `review`에는 판정이 없는 경우도 생기지 않는다.
   - outbox의 key는 심사 요청 id다. 판정은 심사마다 한 번이라 key마다 행이 하나다. 이미 같은 판정이 있어 그대로 답하는 `200`에서는 행을 넣지 않는다.
   - 연결 실패, timeout, `5xx`는 1초부터 두 배씩(최대 5분) 간격을 늘려 다시 시도한다. `4xx`는 다시 시도하지 않고 `failed_at`, `failed_status`를 남긴다. 이때 `review`의 판정은 그대로고 `studio`의 심사 요청은 진행 중으로 남는다. 다시 발행하는 수단은 아직 없다.
@@ -585,11 +581,11 @@ commit 직후의 즉시 전달([#417][issue-417]):
 
 Kafka 발행([#422][issue-422], [#445][issue-445]):
 
-- 알림을 HTTP에서 Kafka로 옮기는 중이다. 옮긴 것은 결제 결과(`payment` → `order`, [#447][issue-447])다.
+- 알림을 HTTP에서 Kafka로 옮기는 중이다. 옮긴 것은 결제 결과(`payment` → `order`, [#447][issue-447])와 심사의 판정 결과(`review` → `studio`, [#448][issue-448])다.
 - 읽는 쪽(consumer)은 Presentation(`api`)에 `...Consumer`로 둔다. 컨트롤러처럼 입력을 읽어 Business를 호출하기만 한다. 받아들일 수 없는 메시지는 error 로그를 남기고 넘기고, 그 밖의 예외는 던져서 다시 읽는다. 처리는 자연 키에 멱등해야 한다.
 - 테스트는 테스트 JVM에 띄운 embedded broker를 쓴다(`TestKafka`).
 - 서비스는 `build.gradle.kts`에 `spring-kafka`를 더하고, `OutboxSender` 구현에서 종류(type)에 맞는 topic을 골라 `KafkaOutboxPublisher.publish(topic, message)`를 호출한다. broker 주소는 `spring.kafka.bootstrap-servers`다.
-- topic 이름은 `<발행 서비스>.<이벤트>`다(예: `payment.payment-result`). topic 이름은 업무라서 library에 두지 않는다.
+- topic 이름은 `<발행 서비스>.<이벤트>`다(예: `payment.payment-result`, `review.review-decided`). topic 이름은 업무라서 library에 두지 않는다.
 - key는 outbox의 key다. 같은 key는 같은 partition에 들어가 넣은 순서대로 읽힌다. 값은 payload 그대로다.
 - header는 `event-id`(outbox 행 id), `event-type`(종류), `occurred-at`(넣은 시각)이다. 받는 쪽은 `event-id`로 중복을 알 수 있다.
 - broker가 받았다고 답할 때까지(5초) 기다린다. 받지 못하면 `OutboxUnavailableException`이라 relay가 간격을 두고 다시 발행한다. 그래서 같은 이벤트가 두 번 들어갈 수 있다(at-least-once).
@@ -694,4 +690,5 @@ Kafka 발행([#422][issue-422], [#445][issue-445]):
 [issue-422]: https://github.com/tlswltjq/esd-platform/issues/422
 [issue-445]: https://github.com/tlswltjq/esd-platform/issues/445
 [issue-447]: https://github.com/tlswltjq/esd-platform/issues/447
+[issue-448]: https://github.com/tlswltjq/esd-platform/issues/448
 [issues]: https://github.com/tlswltjq/esd/issues?q=is%3Aissue
