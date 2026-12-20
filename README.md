@@ -386,7 +386,7 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 - 결제 결과는 Kafka로 받는다([#447][issue-447]). topic `payment.payment-result`를 group `order`로 읽어(`PaymentResultConsumer`, consume = 받아서 처리하다) 주문에 적용한다. `PAID`, `FAILED`는 주문을 끝내고 `CANCELED`는 `PENDING`으로 되돌린다. `POST /internal/orders/{orderId}/payment-result`는 없어졌다.
   - 본문은 `orderId`, `paymentId`, `outcome`이다. 같은 주문의 결과는 key(주문 id)가 같아 발행된 순서대로 온다.
   - 받아들일 수 없는 결과(읽을 수 없는 본문, 규칙에 맞지 않는 입력, 없는 주문, 그 결제로 진행 중이 아닌 주문)는 error 로그를 남기고 넘긴다. `payment`에 되돌려 보내지 않는다.
-  - 그 밖의 예외(DB에 닿지 못함 등)는 같은 메시지를 다시 읽는다. 간격은 1초에서 시작해 두 배씩 늘고 30초를 넘지 않는다. 횟수 제한은 없다. 그동안 그 partition의 뒤 메시지는 기다린다(`KafkaConfiguration`).
+  - 그 밖의 예외(DB에 닿지 못함 등)는 같은 메시지를 다시 읽는다. 간격은 1초에서 시작해 두 배씩 늘고 30초를 넘지 않는다. 횟수 제한은 없다. 그동안 그 partition의 뒤 메시지는 기다린다(`api/ConsumerConfiguration`).
 - admission과 결제 결과는 둘 다 `paymentId`에 멱등하다. 같은 것을 다시 받으면 그대로다. 전환은 조건부 update라 동시에 온 것은 하나만 통과한다.
 - 응답에 구매자 id는 없다. table 이름은 `orders`다(`order`가 SQL 예약어다).
 - 오류 코드의 목록은 `order`의 `api/ErrorCode.kt`에 있다.
@@ -578,7 +578,11 @@ commit 직후의 즉시 전달([#417][issue-417]):
 Kafka 발행([#422][issue-422], [#445][issue-445]):
 
 - 알림을 HTTP에서 Kafka로 옮기는 중이다. 옮긴 것은 결제 결과(`payment` → `order`, [#447][issue-447])와 심사의 판정 결과(`review` → `studio`, [#448][issue-448]), 심사 요청(`studio` → `review`, [#449][issue-449])이다. HTTP의 `4xx` 응답 자리는 받는 쪽이 발행하는 거절 이벤트가 맡는다(`review.review-request-rejected`).
-- 읽는 쪽(consumer)은 Presentation(`api`)에 `...Consumer`로 둔다. 컨트롤러처럼 입력을 읽어 Business를 호출하기만 한다. 받아들일 수 없는 메시지는 error 로그를 남기고 넘기고, 그 밖의 예외는 던져서 다시 읽는다. 처리는 자연 키에 멱등해야 한다.
+- 읽는 쪽(consumer)은 Presentation(`api`)에 `...Consumer`로 둔다([#454][issue-454]). `consume()`은 컨트롤러처럼 Business를 한 번 호출하기만 한다. 처리의 흐름은 Business가 보여 준다.
+  - 본문은 `...Message` class로 받는다. JSON 변환은 Kafka의 message converter가 한다(`api/ConsumerConfiguration`). 컨트롤러의 `@RequestBody` 자리다.
+  - 넘길지 다시 읽을지는 `api/ConsumerConfiguration`의 error handler 한 곳에서 정한다. 컨트롤러의 `ApiExceptionHandler` 자리다. 변환 실패와 거기에 등록한 업무 예외(받아들일 수 없는 입력)는 error 로그를 남기고 넘기고, 그 밖의 예외는 간격을 두고 다시 읽는다.
+  - 받을 수 없는 메시지에 답해야 하면(HTTP의 `4xx` 자리) 그것은 업무 흐름이라 Business에 둔다. 메시지의 필드를 null 가능으로 받아 Business까지 보내고, Business가 거절을 발행한다(`review`의 `ReceiveReviewRequest`).
+  - 처리는 자연 키에 멱등해야 한다.
 - 테스트는 테스트 JVM에 띄운 embedded broker를 쓴다(`TestKafka`).
 - 서비스는 `build.gradle.kts`에 `spring-kafka`를 더하고, `OutboxSender` 구현에서 종류(type)에 맞는 topic을 골라 `KafkaOutboxPublisher.publish(topic, message)`를 호출한다. broker 주소는 `spring.kafka.bootstrap-servers`다.
 - topic 이름은 `<발행 서비스>.<이벤트>`다(예: `payment.payment-result`, `review.review-decided`). topic 이름은 업무라서 library에 두지 않는다.
@@ -689,4 +693,5 @@ Kafka 발행([#422][issue-422], [#445][issue-445]):
 [issue-448]: https://github.com/tlswltjq/esd-platform/issues/448
 [issue-449]: https://github.com/tlswltjq/esd-platform/issues/449
 [issue-450]: https://github.com/tlswltjq/esd-platform/issues/450
+[issue-454]: https://github.com/tlswltjq/esd-platform/issues/454
 [issues]: https://github.com/tlswltjq/esd/issues?q=is%3Aissue
