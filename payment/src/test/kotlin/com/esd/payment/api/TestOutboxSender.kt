@@ -16,12 +16,11 @@ import org.springframework.stereotype.Component
 class TestOutboxSender(
     private val kafkaOutboxSender: KafkaOutboxSender,
 ) : OutboxSender {
-    override fun send(message: OutboxMessage): String? {
+    override fun send(message: OutboxMessage) {
         if (FakeOrder.failResultWith != 0) {
             throw OutboxUnavailableException(null)
         }
-        val reply = kafkaOutboxSender.send(message)
+        kafkaOutboxSender.send(message)
         FakeOrder.awaitConsumed(message.id)
-        return reply
     }
 }

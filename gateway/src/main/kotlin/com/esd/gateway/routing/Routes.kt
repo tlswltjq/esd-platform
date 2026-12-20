@@ -21,7 +21,7 @@ import org.springframework.web.servlet.function.ServerResponse
 // 일부러 넣지 않은 것: auth의 POST /tokens/introspect(게이트웨이만 부른다), 뒤 서비스의 /actuator,
 // 서비스끼리 부르는 /internal/ 아래의 경로:
 // order의 /internal/orders/.../payment-admission(payment만 호출한다),
-// catalog의 모든 경로(/internal/releases, /internal/products). catalog는 라우팅 대상이 아니다.
+// catalog의 모든 경로(/internal/products). catalog는 라우팅 대상이 아니다.
 // 상품 조회는 store의 /products로만 나간다.
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties(AuthServiceProperties::class, StudioServiceProperties::class, ReviewServiceProperties::class, StoreServiceProperties::class, OrderServiceProperties::class, PaymentServiceProperties::class)

@@ -17,14 +17,12 @@ class KafkaOutboxSender(
 ) : OutboxSender {
     private val log = LoggerFactory.getLogger(javaClass)
 
-    override fun send(message: OutboxMessage): String? {
+    override fun send(message: OutboxMessage) {
         val topic = when (OutboxType.valueOf(message.type)) {
             OutboxType.PAYMENT_RESULT -> PAYMENT_RESULT_TOPIC
         }
         kafkaOutboxPublisher.publish(topic, message)
         log.info("outbox를 발행했다. type={} id={} topic={}", message.type, message.id, topic)
-        // 받는 쪽의 응답이 없다.
-        return null
     }
 
     companion object {

@@ -5,3 +5,6 @@ plugins {
 }
 
 rootProject.name = "catalog"
+
+// outbox library의 빌드를 불러온다(composite build). build.gradle.kts의 "esd:outbox"가 이 빌드로 바뀐다.
+includeBuild("../libs/outbox")

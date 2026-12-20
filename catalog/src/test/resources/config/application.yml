@@ -3,3 +3,9 @@ internal-token:
   # 테스트용 키. 비밀 값은 base64로 적은 32바이트다. 운영 키가 아니다.
   # studio의 키 둘(키 교체 중), 다른 서비스의 키 하나.
   keys: "studio:studio-key-1:dGVzdC1rZXktMS10ZXN0LWtleS0xLXRlc3Qta2V5LTE=,studio:studio-key-2:dGVzdC1rZXktMi10ZXN0LWtleS0yLXRlc3Qta2V5LTI=,review:review-key-1:Y2F0YWxvZy1rZXktY2F0YWxvZy1rZXktY2F0YWxvZy0="
+
+# outbox library(libs/outbox)의 설정.
+esd:
+  outbox:
+    # 테스트는 relay를 직접 호출한다. 주기 실행이 다른 테스트의 발행을 가로채지 않게 끈다.
+    enabled: false

@@ -4,14 +4,6 @@ internal-token:
   # 발급자를 적지 않은 gateway의 키 둘, review의 키 하나, 다른 서비스의 키 하나.
   keys: "test-key-1:dGVzdC1rZXktMS10ZXN0LWtleS0xLXRlc3Qta2V5LTE=,test-key-2:dGVzdC1rZXktMi10ZXN0LWtleS0yLXRlc3Qta2V5LTI=,review:review-key-1:cmV2aWV3LWtleS1yZXZpZXcta2V5LXJldmlldy1rZXk=,catalog:catalog-key-1:Y2F0YWxvZy1rZXktY2F0YWxvZy1rZXktY2F0YWxvZy0="
 
-catalog:
-  # 기본값은 아무도 듣지 않는 주소다. catalog를 부르는 테스트만 가짜 서버의 주소로 바꾼다(FakeCatalog).
-  url: http://127.0.0.1:1
-  internal-token:
-    # 테스트용 키. 운영 키가 아니다.
-    kid: studio-catalog-test-key
-    key: c3R1ZGlvLXRvLWNhdGFsb2ctdGVzdC1rZXktMzJieXRl
-
 # outbox library(libs/outbox)의 설정.
 esd:
   outbox:

@@ -14,10 +14,9 @@ enum class ErrorCode(
 
     // 호출 서비스는 확인됐지만 이 경로의 권한이 없다.
     FORBIDDEN("CATALOG-002", HttpStatus.FORBIDDEN, "이 경로를 쓸 권한이 없습니다."),
-    INVALID_RELEASE("CATALOG-003", HttpStatus.BAD_REQUEST, "출시 요청의 id 모양이나 값이 올바르지 않습니다."),
 
-    // 같은 상품 코드를 다른 프로젝트가 이미 출시했다.
-    PRODUCT_CODE_TAKEN("CATALOG-004", HttpStatus.CONFLICT, "다른 프로젝트가 이미 쓰는 상품 코드입니다."),
+    // CATALOG-003(출시 요청의 값이 틀림), CATALOG-004(다른 프로젝트의 상품 코드)는 쓰지 않는다. 출시를 Kafka로 받으면서
+    // 응답할 곳이 없어졌다. 같은 경우는 거절 이벤트(catalog.release-rejected)의 reason으로 알린다. 번호는 다시 쓰지 않는다.
 
     PRODUCT_NOT_FOUND("CATALOG-005", HttpStatus.NOT_FOUND, "상품을 찾을 수 없습니다."),
     INVALID_PAGE("CATALOG-006", HttpStatus.BAD_REQUEST, "page는 0~10000, size는 1~100이어야 합니다."),
