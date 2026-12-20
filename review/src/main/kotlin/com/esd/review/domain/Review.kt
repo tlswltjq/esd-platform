@@ -36,14 +36,12 @@ enum class ReviewStatus {
     REJECTED,
 }
 
-// 심사 요청을 받은 결과. 이미 받은 요청이라 그대로 두었으면 created가 false다.
-data class ReceivedReview(
-    val review: Review,
-    val created: Boolean,
+// studio가 발행한 심사 요청. 검증을 거친 값이다(ReviewRequestValidator).
+data class ReviewRequest(
+    val reviewId: ReviewId,
+    val requestedAt: Instant,
+    val snapshot: ReviewSnapshot,
 )
-
-// 심사 요청의 id 모양이나 값이 맞지 않는다. 입력값은 담지 않는다.
-class InvalidReviewRequestException : RuntimeException("INVALID_REVIEW_REQUEST")
 
 // 스냅샷까지 읽은 심사 하나. 심사자가 판정할 때 보는 내용이다.
 data class ReviewDetail(

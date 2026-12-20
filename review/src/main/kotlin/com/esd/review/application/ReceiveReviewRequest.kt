@@ -1,29 +1,32 @@
 package com.esd.review.application
 
-import com.esd.review.domain.ReceivedReview
 import com.esd.review.domain.ReviewAppender
-import com.esd.review.domain.ReviewReader
+import com.esd.review.domain.ReviewRequestRejector
 import com.esd.review.domain.ReviewRequestValidator
 import com.esd.review.domain.ReviewSnapshot
-import java.time.Instant
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 
-// Business 레이어. studio가 발행한 심사 요청을 받아 심사로 저장한다. ReviewRequestConsumer가 호출한다.
+// Business 레이어. studio가 발행한 심사 요청을 받는다. ReviewRequestConsumer가 호출한다.
+// 받을 수 있는 요청이면 심사로 저장하고, 받을 수 없는 요청이면 거절을 발행한다(outbox를 거쳐 topic review.review-request-rejected).
+// HTTP일 때는 받을 수 없는 요청에 4xx로 답했다. Kafka에는 응답이 없어서 거절이 이벤트로 되돌아간다.
 @Service
 class ReceiveReviewRequest(
     private val reviewRequestValidator: ReviewRequestValidator,
+    private val reviewRequestRejector: ReviewRequestRejector,
     private val reviewAppender: ReviewAppender,
-    private val reviewReader: ReviewReader,
 ) {
     // 같은 요청을 다시 받아도 심사는 하나다. 같은 메시지가 두 번 온 경우를 받아 준다(at-least-once).
     // 다시 받은 요청의 내용이 처음과 달라도 처음 저장한 것을 그대로 둔다.
+    // 빠진 값은 null로 들어온다. 저장과 거절 가운데 하나만 일어나고, 거절은 outbox에 넣는 것이라 한 트랜잭션이다.
     @Transactional
-    fun execute(rawReviewRequestId: String, requestedAt: Instant, snapshot: ReviewSnapshot): ReceivedReview {
-        val reviewId = reviewRequestValidator.validate(rawReviewRequestId, snapshot)
+    fun execute(rawReviewRequestId: String?, rawRequestedAt: String?, snapshot: ReviewSnapshot?) {
+        val request = reviewRequestValidator.validate(rawReviewRequestId, rawRequestedAt, snapshot)
+        if (request == null) {
+            reviewRequestRejector.reject(rawReviewRequestId)
+            return
+        }
 
-        val created = reviewAppender.appendIfAbsent(reviewId, requestedAt, snapshot)
-
-        return ReceivedReview(reviewReader.get(reviewId), created)
+        reviewAppender.appendIfAbsent(request)
     }
 }
