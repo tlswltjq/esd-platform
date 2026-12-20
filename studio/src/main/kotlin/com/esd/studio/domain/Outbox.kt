@@ -8,6 +8,6 @@ enum class OutboxType {
     // 새 심사 요청과 그 스냅샷. topic studio.review-requested에 발행한다. key는 프로젝트 id다.
     REVIEW_REQUEST,
 
-    // 출시 요청과 승인된 스냅샷. catalog가 받는다. key는 프로젝트 id다.
+    // 출시 요청과 승인된 스냅샷. topic studio.release-requested에 발행한다. key는 프로젝트 id다.
     RELEASE_REQUEST,
 }

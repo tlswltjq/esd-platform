@@ -12,19 +12,19 @@ data class ReleaseRequest(
     val contentVersion: Long,
     val status: ReleaseStatus,
     val createdAt: Instant,
-    // catalog가 출시를 저장한 시각. catalog의 응답 값이다. COMPLETED가 되기 전에는 null이다.
+    // catalog가 출시를 저장한 시각. catalog가 완료 이벤트에 실어 보낸 값이다. COMPLETED가 되기 전에는 null이다.
     val releasedAt: Instant?,
 )
 
 // REQUESTED에서 COMPLETED나 FAILED로 한 번만 바뀐다.
 enum class ReleaseStatus {
-    // 저장했고 catalog에 전달하는 중이다(outbox).
+    // 저장했고 catalog의 결과를 기다린다. 요청은 outbox를 거쳐 Kafka에 발행된다.
     REQUESTED,
 
-    // catalog가 출시를 저장했다.
+    // catalog가 출시를 상품에 반영했다.
     COMPLETED,
 
-    // catalog가 4xx로 거절했다. 다시 전달하지 않는다.
+    // catalog가 거절했다(받을 수 없는 값, 다른 프로젝트가 쓰는 상품 코드).
     FAILED,
 }
 

@@ -20,7 +20,7 @@ class OutboxAppender(
         outboxStore.append(OutboxType.REVIEW_REQUEST.name, reviewRequest.projectId.value, payload, reviewRequest.createdAt)
     }
 
-    // 방금 저장한 출시 요청. payload는 catalog의 POST /internal/releases가 받는 본문이다.
+    // 방금 저장한 출시 요청. payload는 topic studio.release-requested에 발행되는 본문이다.
     // 스냅샷은 승인된 심사 요청의 것이다.
     fun appendReleaseRequest(releaseRequest: ReleaseRequest, snapshotJson: String) {
         val payload = """{"releaseRequestId":"${releaseRequest.id.value}","snapshot":$snapshotJson}"""

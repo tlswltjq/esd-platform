@@ -10,15 +10,13 @@ class ReleaseApplier(
     private val productRepository: ProductRepository,
 ) {
     // 상품 코드가 처음이면 상품을 만들고, 같은 프로젝트의 더 높은 버전이면 내용을 교체한다.
-    // 같거나 낮은 버전이면 상품을 그대로 둔다(늦게 도착한 이전 출시).
-    // 다른 프로젝트의 상품 코드면 ProductCodeTakenException이다.
-    fun apply(snapshot: ReleaseSnapshot, releasedAt: Instant) {
+    // 같거나 낮은 버전이면 상품을 그대로 둔다(늦게 도착한 이전 출시, 다시 온 같은 출시).
+    // 반영했거나 그대로 둬도 되면 true다. 다른 프로젝트가 쓰는 상품 코드면 false이고 상품을 건드리지 않는다.
+    fun apply(snapshot: ReleaseSnapshot, releasedAt: Instant): Boolean {
         if (productRepository.upsertIfNewer(snapshot, releasedAt)) {
-            return
+            return true
         }
         val existing = productRepository.find(snapshot.productCode) ?: throw IllegalStateException("상품이 없다")
-        if (existing.projectId != snapshot.projectId) {
-            throw ProductCodeTakenException()
-        }
+        return existing.projectId == snapshot.projectId
     }
 }

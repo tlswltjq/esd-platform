@@ -20,7 +20,7 @@ import org.springframework.boot.test.web.server.LocalServerPort
 import org.springframework.context.annotation.Import
 import tools.jackson.databind.json.JsonMapper
 
-// 실제 포트에 서버를 띄우고 내부 토큰으로 상품을 조회한다. 상품은 출시 수신 API로 넣는다.
+// 실제 포트에 서버를 띄우고 내부 토큰으로 상품을 조회한다. 상품은 studio 대신 출시 요청을 Kafka에 발행해 넣는다.
 @Tag("db")
 @Import(PostgresTestConfiguration::class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -170,44 +170,15 @@ class ProductApiTest(
 
     private fun newId(prefix: String): String = prefix + "_" + UUID.randomUUID().toString().replace("-", "")
 
-    // 출시 수신 API로 상품을 넣고 상품 코드를 돌려준다.
+    // 출시 요청을 발행해 상품을 넣고 상품 코드를 돌려준다.
     private fun release(
         productCode: String,
         projectId: String = newId("prj"),
         contentVersion: Long = 3,
         title: String = "게임 제목",
     ): String {
-        val body = """
-            {
-              "releaseRequestId": "${newId("rel")}",
-              "snapshot": {
-                "projectId": "$projectId",
-                "productCode": "$productCode",
-                "ownerId": "usr_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-                "contentVersion": $contentVersion,
-                "title": "$title",
-                "shortDescription": "짧은 소개",
-                "thumbnailUrl": "https://example.com/thumb.png",
-                "videoUrl": null,
-                "content": "본문",
-                "price": 12000,
-                "currency": "KRW",
-                "genres": ["ACTION", "PUZZLE"],
-                "buildId": "${newId("bld")}",
-                "buildVersion": "1.0.0",
-                "buildFileName": "game.zip",
-                "buildFileSize": 1024,
-                "buildChecksum": "${"a".repeat(64)}"
-              }
-            }
-        """.trimIndent()
-        val request = HttpRequest.newBuilder(URI("http://localhost:$port/internal/releases"))
-            .header("Content-Type", "application/json")
-            .header("X-Internal-Token", InternalTokens.sign())
-            .POST(HttpRequest.BodyPublishers.ofString(body))
-            .build()
-        val response = client.send(request, HttpResponse.BodyHandlers.ofString())
-        assertEquals(201, response.statusCode(), response.body())
+        Releases.publish(Releases.body(newId("rel"), productCode, projectId, contentVersion = contentVersion, title = title))
+        assertTrue(productJpaRepository.existsById(productCode), productCode)
         return productCode
     }
 }

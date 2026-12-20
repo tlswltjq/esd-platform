@@ -26,10 +26,11 @@ class ConsumerConfiguration {
     fun kafkaMessageConverter(jsonMapper: JsonMapper): RecordMessageConverter = JacksonJsonMessageConverter(jsonMapper)
 
     // Consumer에서 예외가 났을 때의 규칙이다. 둘로 나눈다.
-    //   다시 읽어도 결과가 같은 것 -> error 로그를 남기고 넘어간다. review에 되돌려 보내지 않는다.
+    //   다시 읽어도 결과가 같은 것 -> error 로그를 남기고 넘어간다. 발행한 서비스에 되돌려 보내지 않는다.
     //     변환 실패(spring-kafka가 기본으로 넘기는 예외다), 규칙에 맞지 않는 심사 결과, 없는 심사 요청, 이미 다른 결과가 남은 심사 요청.
+    //     출시 결과와 거절은 예외를 내지 않는다. 없는 출시 요청이나 이미 끝난 요청이면 그대로 둔다.
     //   그 밖의 예외(DB에 닿지 못함 등) -> 같은 메시지를 다시 읽는다. 간격은 1초에서 시작해 두 배씩 늘리고 30초를 넘지 않는다.
-    //     횟수 제한은 없다. 넘기면 그 결과가 사라져 심사 요청이 REQUESTED로 남기 때문이다.
+    //     횟수 제한은 없다. 넘기면 그 결과가 사라져 심사 요청이나 출시 요청이 REQUESTED로 남기 때문이다.
     //     그동안 그 partition의 뒤 메시지는 기다린다. 순서를 지키려는 것이다.
     @Bean
     fun kafkaErrorHandler(): CommonErrorHandler =

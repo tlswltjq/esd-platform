@@ -1,8 +1,6 @@
 package com.esd.catalog.api
 
 import com.esd.catalog.domain.InvalidPageException
-import com.esd.catalog.domain.InvalidReleaseException
-import com.esd.catalog.domain.ProductCodeTakenException
 import com.esd.catalog.domain.ProductNotFoundException
 import org.slf4j.LoggerFactory
 import org.springframework.http.HttpHeaders
@@ -23,12 +21,6 @@ class ApiExceptionHandler(
     private val problems: Problems,
 ) : ResponseEntityExceptionHandler() {
     private val log = LoggerFactory.getLogger(javaClass)
-
-    @ExceptionHandler(InvalidReleaseException::class)
-    fun invalidRelease(e: InvalidReleaseException): ResponseEntity<Any> = respond(ErrorCode.INVALID_RELEASE)
-
-    @ExceptionHandler(ProductCodeTakenException::class)
-    fun productCodeTaken(e: ProductCodeTakenException): ResponseEntity<Any> = respond(ErrorCode.PRODUCT_CODE_TAKEN)
 
     @ExceptionHandler(ProductNotFoundException::class)
     fun productNotFound(e: ProductNotFoundException): ResponseEntity<Any> = respond(ErrorCode.PRODUCT_NOT_FOUND)

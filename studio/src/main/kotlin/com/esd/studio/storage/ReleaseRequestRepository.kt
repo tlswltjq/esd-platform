@@ -29,6 +29,10 @@ class ReleaseRequestRepository(
     fun find(releaseRequestId: ReleaseRequestId): ReleaseRequest? =
         releaseRequestJpaRepository.findById(releaseRequestId.value).orElse(null)?.toReleaseRequest()
 
+    // 그 행을 잠그고 읽는다. 트랜잭션 안에서 쓴다. 결과(완료, 거절)를 적기 전에 쓴다.
+    fun findForUpdate(releaseRequestId: ReleaseRequestId): ReleaseRequest? =
+        releaseRequestJpaRepository.findWithLockByReleaseRequestId(releaseRequestId.value)?.toReleaseRequest()
+
     // 그 프로젝트의 출시 요청일 때만 돌려준다.
     fun find(releaseRequestId: ReleaseRequestId, projectId: ProjectId): ReleaseRequest? =
         releaseRequestJpaRepository.findByReleaseRequestIdAndProjectId(releaseRequestId.value, projectId.value)?.toReleaseRequest()

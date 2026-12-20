@@ -1,6 +1,5 @@
 package com.esd.catalog.storage
 
-import com.esd.catalog.domain.Release
 import com.esd.catalog.domain.ReleaseId
 import com.esd.catalog.domain.ReleaseSnapshot
 import java.time.Instant
@@ -21,13 +20,5 @@ class ReleaseRepository(
         releasedAt = releasedAt,
     ) == 1
 
-    fun find(releaseId: ReleaseId): Release? = releaseJpaRepository.findById(releaseId.value).orElse(null)?.let {
-        Release(
-            id = ReleaseId(it.releaseId),
-            projectId = it.projectId,
-            productCode = it.productCode,
-            contentVersion = it.contentVersion,
-            releasedAt = it.releasedAt,
-        )
-    }
+    fun exists(releaseId: ReleaseId): Boolean = releaseJpaRepository.existsById(releaseId.value)
 }

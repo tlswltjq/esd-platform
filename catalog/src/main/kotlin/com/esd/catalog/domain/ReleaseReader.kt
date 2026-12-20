@@ -8,6 +8,6 @@ import org.springframework.stereotype.Component
 class ReleaseReader(
     private val releaseRepository: ReleaseRepository,
 ) {
-    // 방금 저장했거나 이미 있다고 확인한 출시를 읽는다. 없으면 흐름이 잘못된 것이라 예외다.
-    fun get(releaseId: ReleaseId): Release = releaseRepository.find(releaseId) ?: throw IllegalStateException("출시가 없다")
+    // 그 출시 요청을 이미 받아 출시 이력으로 저장했는가.
+    fun exists(releaseId: ReleaseId): Boolean = releaseRepository.exists(releaseId)
 }
