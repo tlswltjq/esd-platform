@@ -5,13 +5,17 @@ spring:
   # SPRING_DATASOURCE_PASSWORD로 받는다.
   http:
     clients:
-      # review, catalog를 호출할 때의 상한. 넘으면 그 전달은 실패로 보고 relay가 다시 시도한다.
+      # catalog를 호출할 때의 상한. 넘으면 그 전달은 실패로 보고 relay가 다시 시도한다.
       # 상한이 없으면 상대가 멈출 때 studio의 스레드와 DB 연결이 함께 묶인다.
       connect-timeout: 1s
       read-timeout: 5s
   kafka:
     # Kafka broker의 주소. 로컬은 저장소 맨 위의 docker-compose.yml로 띄운다.
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      properties:
+        # broker에 닿지 못할 때 발행이 기다리는 상한. 기본값은 60초다. 넘으면 outbox에 남기고 relay가 다시 발행한다.
+        max.block.ms: 5000
     consumer:
       # 같은 group의 인스턴스끼리 partition을 나눠 읽는다. studio의 인스턴스는 모두 이 group이다.
       group-id: studio
@@ -28,15 +32,6 @@ spring:
 # 값이 없으면 뜨지 않는다. 게이트웨이의 STUDIO_INTERNAL_TOKEN_KID, STUDIO_INTERNAL_TOKEN_KEY와 짝이 맞아야 한다.
 internal-token:
   keys: ${INTERNAL_TOKEN_KEYS:}
-
-# 심사 요청을 넘길 review 서비스의 주소와, review에게 보낼 내부 토큰의 서명 키. 값이 없으면 뜨지 않는다.
-review:
-  # 예: http://localhost:8093
-  url: ${REVIEW_URL}
-  internal-token:
-    # 서명 키의 식별자와 비밀 값(base64, 32바이트 이상). review의 INTERNAL_TOKEN_KEYS에 "studio:식별자:비밀 값"으로 같은 짝이 있어야 한다.
-    kid: ${REVIEW_INTERNAL_TOKEN_KID}
-    key: ${REVIEW_INTERNAL_TOKEN_KEY}
 
 # 출시 요청을 넘길 catalog 서비스의 주소와, catalog에게 보낼 내부 토큰의 서명 키. 값이 없으면 뜨지 않는다.
 catalog:

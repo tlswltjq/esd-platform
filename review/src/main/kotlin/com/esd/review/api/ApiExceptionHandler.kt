@@ -2,7 +2,6 @@ package com.esd.review.api
 
 import com.esd.review.domain.InvalidPageException
 import com.esd.review.domain.InvalidRejectionReasonException
-import com.esd.review.domain.InvalidReviewRequestException
 import com.esd.review.domain.ReviewAlreadyDecidedException
 import com.esd.review.domain.ReviewNotFoundException
 import org.slf4j.LoggerFactory
@@ -24,9 +23,6 @@ class ApiExceptionHandler(
     private val problems: Problems,
 ) : ResponseEntityExceptionHandler() {
     private val log = LoggerFactory.getLogger(javaClass)
-
-    @ExceptionHandler(InvalidReviewRequestException::class)
-    fun invalidReviewRequest(e: InvalidReviewRequestException): ResponseEntity<Any> = respond(ErrorCode.INVALID_REVIEW_REQUEST)
 
     @ExceptionHandler(ReviewNotFoundException::class)
     fun reviewNotFound(e: ReviewNotFoundException): ResponseEntity<Any> = respond(ErrorCode.REVIEW_NOT_FOUND)

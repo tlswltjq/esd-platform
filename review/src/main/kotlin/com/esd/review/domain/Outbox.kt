@@ -7,4 +7,7 @@ package com.esd.review.domain
 enum class OutboxType {
     // 심사의 판정 결과(APPROVED, REJECTED). topic review.review-decided에 발행한다. key는 심사 요청 id다.
     REVIEW_RESULT,
+
+    // 받을 수 없는 심사 요청의 거절. topic review.review-request-rejected에 발행한다. key는 심사 요청 id다.
+    REVIEW_REQUEST_REJECTED,
 }

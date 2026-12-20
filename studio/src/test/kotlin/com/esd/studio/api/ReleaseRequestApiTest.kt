@@ -28,10 +28,10 @@ import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.test.web.server.LocalServerPort
 import org.springframework.context.annotation.Import
 
-// 실제 포트에 서버를 띄운다. review와 catalog 자리에는 가짜 서버(FakeReview, FakeCatalog)를 세운다.
+// 실제 포트에 서버를 띄운다. catalog 자리에는 가짜 서버(FakeCatalog)를, review 자리에는 가짜 consumer(FakeReview)를 세운다.
 // 심사 결과는 review 대신 테스트가 서명한 서비스 토큰으로 보낸다.
 @Tag("db")
-@Import(PostgresTestConfiguration::class, FakeReviewConfiguration::class, FakeCatalogConfiguration::class)
+@Import(PostgresTestConfiguration::class, FakeCatalogConfiguration::class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class ReleaseRequestApiTest(
     @param:LocalServerPort private val port: Int,

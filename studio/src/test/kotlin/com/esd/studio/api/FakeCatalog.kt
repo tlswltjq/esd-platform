@@ -9,7 +9,7 @@ import org.springframework.boot.test.context.TestConfiguration
 import org.springframework.context.annotation.Bean
 import org.springframework.test.context.DynamicPropertyRegistrar
 
-// catalog 서비스 자리에 세우는 가짜 HTTP 서버. FakeReview와 같은 구조다.
+// catalog 서비스 자리에 세우는 가짜 HTTP 서버. JDK에 든 HttpServer를 쓴다. 받은 요청을 모두 기록하고, 정해 둔 상태 코드로 답한다.
 // 받은 요청을 모두 기록하고, 정해 둔 상태 코드와 본문으로 응답한다. 테스트 JVM에 하나만 뜬다.
 object FakeCatalog {
     class Received(val method: String, val path: String, val token: String?, val contentType: String?, val body: String)

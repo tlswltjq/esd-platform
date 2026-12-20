@@ -1,6 +1,7 @@
 package com.esd.review.domain
 
 import com.esd.outbox.OutboxStore
+import java.time.Instant
 import org.springframework.stereotype.Component
 import tools.jackson.databind.json.JsonMapper
 
@@ -24,5 +25,12 @@ class OutboxAppender(
             ),
         )
         outboxStore.append(OutboxType.REVIEW_RESULT.name, review.id.value, payload, decision.decidedAt)
+    }
+
+    // 받을 수 없는 심사 요청의 거절. key는 심사 요청 id다. payload는 topic review.review-request-rejected에 발행되는 본문이다.
+    // id는 접두어 + 16진수라 따옴표나 역슬래시가 들어가지 않는다.
+    fun appendReviewRequestRejected(reviewRequestId: ReviewId, rejectedAt: Instant) {
+        val payload = """{"reviewRequestId":"${reviewRequestId.value}","rejectedAt":"$rejectedAt"}"""
+        outboxStore.append(OutboxType.REVIEW_REQUEST_REJECTED.name, reviewRequestId.value, payload, rejectedAt)
     }
 }

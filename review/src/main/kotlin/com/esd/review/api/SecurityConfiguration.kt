@@ -38,8 +38,6 @@ class SecurityConfiguration {
                 it.dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                 // 기동 확인. 토큰 없이 답한다.
                 it.requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
-                // 심사 요청은 studio만 넘길 수 있다. 키를 가진 다른 서비스가 생겨도 이 경로는 쓰지 못한다.
-                it.requestMatchers(HttpMethod.POST, "/internal/review-requests").hasRole(ServiceCaller.role("studio"))
                 // 심사는 심사자 계정만 본다. 창작자나 일반 회원, 다른 서비스는 403이다.
                 it.requestMatchers(HttpMethod.GET, "/reviews", "/reviews/*").hasRole(REVIEWER)
                 // 판정도 심사자만 한다.

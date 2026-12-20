@@ -393,7 +393,7 @@ class ReviewDecisionApiTest(
         return client.send(builder.build(), HttpResponse.BodyHandlers.ofString())
     }
 
-    // studio가 넘기는 경로로 심사를 하나 넣고 그 id를 돌려준다.
+    // studio 대신 심사 요청을 발행해 심사를 하나 넣고 그 id를 돌려준다.
     private fun receive(): String {
         val id = newId("rvw")
         val body = """
@@ -421,8 +421,7 @@ class ReviewDecisionApiTest(
               }
             }
         """.trimIndent()
-        val response = send("POST", "/internal/review-requests", InternalTokens.sign(), body)
-        assertEquals(201, response.statusCode(), response.body())
+        ReviewRequests.publish(body)
         return id
     }
 
