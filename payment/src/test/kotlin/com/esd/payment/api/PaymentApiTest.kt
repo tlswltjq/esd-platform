@@ -1,9 +1,11 @@
 package com.esd.payment.api
 
 import com.esd.outbox.OutboxDeliverer
+import com.esd.outbox.OutboxInstantDeliverer
 import com.esd.outbox.OutboxRelay
 import com.esd.outbox.OutboxStore
 import com.esd.payment.PostgresTestConfiguration
+import com.esd.payment.application.CancelStalePayments
 import com.esd.payment.api.PaymentClient.Companion.assertProblem
 import com.esd.payment.api.PaymentClient.Companion.field
 import com.esd.payment.api.PaymentClient.Companion.memberToken
@@ -13,6 +15,7 @@ import com.esd.payment.storage.PaymentJpaRepository
 import com.esd.payment.storage.WalletEntryJpaRepository
 import com.nimbusds.jose.crypto.MACVerifier
 import com.nimbusds.jwt.SignedJWT
+import java.time.Duration
 import java.time.Instant
 import java.util.Base64
 import java.util.UUID
@@ -32,6 +35,7 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.test.web.server.LocalServerPort
 import org.springframework.context.annotation.Import
+import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.transaction.support.TransactionTemplate
 
 // 실제 포트에 서버를 띄운다. order 자리에는 가짜 서버(FakeOrder)를 세운다. 테스트마다 새 구매자와 새 주문을 쓴다.
@@ -46,6 +50,9 @@ class PaymentApiTest(
     @param:Autowired private val outboxRelay: OutboxRelay,
     @param:Autowired private val outboxDeliverer: OutboxDeliverer,
     @param:Autowired private val transactionTemplate: TransactionTemplate,
+    @param:Autowired private val cancelStalePayments: CancelStalePayments,
+    @param:Autowired private val outboxInstantDeliverer: OutboxInstantDeliverer,
+    @param:Autowired private val jdbcClient: JdbcClient,
 ) {
     private val payment = PaymentClient(port)
 
@@ -188,17 +195,122 @@ class PaymentApiTest(
     }
 
     @Test
-    @DisplayName("남이 이미 결제한 주문은 order를 호출하지 않고 404다")
+    @DisplayName("남이 이미 결제한 주문은 404이고 차감하지 않는다. 주인의 결제는 그대로다")
     fun othersPaidOrder() {
         val ownerId = newBuyer()
         val owner = memberToken(ownerId)
         payment.charge(20000, token = owner)
         val order = FakeOrder.put(ownerId, 12000)
-        payment.pay(order.orderId, owner)
-        val calls = FakeOrder.received.size
+        val paid = field(payment.pay(order.orderId, owner), "id")
+        val otherId = newBuyer()
+        val other = memberToken(otherId)
+        payment.charge(20000, token = other)
 
-        assertProblem(payment.pay(order.orderId, memberToken(newBuyer())), 404, "PAYMENT-007")
-        assertEquals(calls, FakeOrder.received.size)
+        assertProblem(payment.pay(order.orderId, other), 404, "PAYMENT-007")
+
+        assertEquals(20000, balance(other))
+        assertEquals("PAID", order.status)
+        assertEquals(paid, order.paymentId)
+        assertEquals(200, payment.pay(order.orderId, owner).statusCode())
+    }
+
+    @Test
+    @DisplayName("남이 내 주문 id로 만든 결제가 PROCESSING으로 남아 있어도 내 결제는 201이다")
+    fun othersLeftoverDoesNotBlockOwner() {
+        val ownerId = newBuyer()
+        val owner = memberToken(ownerId)
+        payment.charge(20000, token = owner)
+        val order = FakeOrder.put(ownerId, 12000)
+        val otherId = newBuyer()
+        // order가 응답하지 못해 남의 결제가 구매자 확인 전에 끊긴다.
+        FakeOrder.failAdmissionWith = 500
+        assertProblem(payment.pay(order.orderId, memberToken(otherId)), 502, "PAYMENT-012")
+        val leftover = paymentJpaRepository.findAll().single { it.orderId == order.orderId }
+        assertEquals("PROCESSING", leftover.status)
+        assertEquals(otherId, leftover.accountId)
+        FakeOrder.failAdmissionWith = 0
+
+        val response = payment.pay(order.orderId, owner)
+
+        assertEquals(201, response.statusCode(), response.body())
+        assertEquals(8000, balance(owner))
+        assertEquals("PAID", order.status)
+        assertEquals(field(response, "id"), order.paymentId)
+    }
+
+    @Test
+    @DisplayName("admission 뒤에 끊겨 오래 PROCESSING으로 남은 결제를 취소하면 주문이 PENDING으로 돌아가고 다시 결제할 수 있다")
+    fun cancelsStalePaymentAfterAdmission() {
+        val buyerId = newBuyer()
+        val buyer = memberToken(buyerId)
+        payment.charge(20000, token = buyer)
+        val order = FakeOrder.put(buyerId, 12000)
+        // admission은 받았는데 payment가 차감 전에 끊긴 상태를 만든다.
+        val stale = "pay_" + UUID.randomUUID().toString().replace("-", "")
+        insertProcessing(stale, order.orderId, buyerId, Instant.now().minusSeconds(600))
+        order.status = "PAYMENT_PROCESSING"
+        order.paymentId = stale
+
+        val canceled = cancelStalePayments.execute()
+
+        assertTrue(canceled >= 1, canceled.toString())
+        assertEquals("CANCELED", paymentJpaRepository.findById(stale).orElseThrow().status)
+        val sent = outbox(order.orderId).single()
+        assertEquals("""{"orderId":"${order.orderId}","paymentId":"$stale","outcome":"CANCELED"}""", sent.payload)
+        outboxInstantDeliverer.awaitIdle(Duration.ofSeconds(10))
+        FakeOrder.awaitConsumed(sent.id)
+        assertEquals("PENDING", order.status)
+        assertEquals(20000, balance(buyer))
+
+        val response = payment.pay(order.orderId, buyer)
+        assertEquals(201, response.statusCode(), response.body())
+        assertNotEquals(stale, field(response, "id"))
+        assertEquals(8000, balance(buyer))
+    }
+
+    @Test
+    @DisplayName("오래되지 않은 PROCESSING 결제, 끝난 결제, 다른 트랜잭션이 잠근 결제는 취소하지 않는다")
+    fun keepsPaymentsThatAreNotStale() {
+        val buyerId = newBuyer()
+        val buyer = memberToken(buyerId)
+        payment.charge(50000, token = buyer)
+        val paidOrder = FakeOrder.put(buyerId, 12000)
+        val paid = field(payment.pay(paidOrder.orderId, buyer), "id")
+        jdbcClient.sql("update payment set created_at = created_at - interval '10 minutes' where id = :id").param("id", paid).update()
+        val fresh = "pay_" + UUID.randomUUID().toString().replace("-", "")
+        insertProcessing(fresh, FakeOrder.put(buyerId, 1000).orderId, buyerId, Instant.now().minusSeconds(60))
+        val locked = "pay_" + UUID.randomUUID().toString().replace("-", "")
+        insertProcessing(locked, FakeOrder.put(buyerId, 1000).orderId, buyerId, Instant.now().minusSeconds(600))
+
+        // 처리 중인 결제처럼 행을 잠근 채로 취소를 실행한다.
+        transactionTemplate.execute {
+            paymentJpaRepository.findForUpdate(locked)
+            Executors.newSingleThreadExecutor().let { other ->
+                try {
+                    other.submit(Callable { cancelStalePayments.execute() }).get()
+                } finally {
+                    other.shutdown()
+                }
+            }
+        }
+
+        assertEquals("PAID", paymentJpaRepository.findById(paid).orElseThrow().status)
+        assertEquals("PROCESSING", paymentJpaRepository.findById(fresh).orElseThrow().status)
+        assertEquals("PROCESSING", paymentJpaRepository.findById(locked).orElseThrow().status)
+
+        // 잠금이 풀리면 다음 회차가 취소한다. 뒤 테스트에 남지 않게 여기서 정리한다.
+        cancelStalePayments.execute()
+        assertEquals("CANCELED", paymentJpaRepository.findById(locked).orElseThrow().status)
+    }
+
+    private fun insertProcessing(paymentId: String, orderId: String, accountId: String, createdAt: Instant) {
+        jdbcClient.sql(
+            """
+            insert into payment (id, order_id, account_id, method, status, created_at)
+            values (:id, :orderId, :accountId, 'WALLET', 'PROCESSING', :createdAt)
+            """,
+        ).param("id", paymentId).param("orderId", orderId).param("accountId", accountId)
+            .param("createdAt", java.sql.Timestamp.from(createdAt)).update()
     }
 
     @Test

@@ -155,6 +155,25 @@ class OrderPaymentApiTest(
     }
 
     @Test
+    @DisplayName("그 주문을 잡고 있지 않은 결제의 CANCELED는 주문을 바꾸지 않는다. 결제 대기 중인 주문과 다른 결제가 진행 중인 주문이다")
+    fun ignoresCanceledOfOtherPayment() {
+        val pending = place("pay-result-9")
+        val processing = place("pay-result-10")
+        val heldBy = newPaymentId()
+        admit(processing, heldBy)
+
+        publishResult(pending, newPaymentId(), "CANCELED")
+        publishResult(processing, newPaymentId(), "CANCELED")
+        publishResult(pending.copy(orderId = "ord_" + "0".repeat(32)), newPaymentId(), "CANCELED")
+        awaitConsumed()
+
+        assertEquals("PENDING", status(pending))
+        assertEquals("PAYMENT_PROCESSING", status(processing))
+        publishResult(processing, heldBy, "PAID")
+        assertEquals("PAID", awaitStatus(processing, "PAID"))
+    }
+
+    @Test
     @DisplayName("받아들일 수 없는 결과는 넘긴다. admission을 받지 않은 결제, 다른 결제, 없는 주문, 규칙에 맞지 않는 입력, 읽을 수 없는 본문이다. 뒤의 결과는 계속 처리한다")
     fun skipsUnacceptableResults() {
         val pending = place("pay-result-4")

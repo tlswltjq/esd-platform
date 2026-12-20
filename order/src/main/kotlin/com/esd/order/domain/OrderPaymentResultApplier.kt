@@ -10,9 +10,15 @@ class OrderPaymentResultApplier(
     private val orderRepository: OrderRepository,
 ) {
     // 그 결제로 PAYMENT_PROCESSING인 주문에 결과를 적용한다.
-    //   없는 주문                        -> OrderNotFoundException
-    //   이미 같은 결과가 적용돼 있다       -> 그대로 둔다.
-    //   그 밖(다른 결제, 다른 결과)        -> OrderNotPayableException
+    //   PAID, FAILED
+    //     없는 주문                      -> OrderNotFoundException
+    //     이미 같은 결과가 적용돼 있다     -> 그대로 둔다.
+    //     그 밖(다른 결제, 다른 결과)      -> OrderNotPayableException
+    //   CANCELED
+    //     그 결제로 끝난 주문(PAID, FAILED) -> OrderNotPayableException. 끝낸 결제가 취소됐다는 것은 두 서비스가 어긋난 것이다.
+    //     그 밖                           -> 그대로 둔다. 되돌릴 것이 없다.
+    //       이미 되돌린 주문, 그 결제를 받아들인 적이 없는 주문, 없는 주문이 여기에 든다.
+    //       payment는 admission을 받기 전에 끊긴 결제도 취소하고 알린다(#463). 남의 주문 id나 없는 주문 id로 만든 결제도 그렇다.
     fun apply(request: PaymentResultRequest) {
         val orderId = request.orderId
         val paymentId = request.paymentId
@@ -24,16 +30,20 @@ class OrderPaymentResultApplier(
         if (applied) {
             return
         }
-        val existing = orderRepository.findPaymentState(orderId) ?: throw OrderNotFoundException()
-        val status = existing.status
-        val alreadyApplied = when (request.outcome) {
-            PaymentOutcome.PAID -> status == OrderStatus.PAID && existing.paymentId == paymentId
-            PaymentOutcome.FAILED -> status == OrderStatus.FAILED && existing.paymentId == paymentId
-            // 취소된 주문은 결제 id를 비운다. 그 뒤 만료됐을 수도 있다.
-            PaymentOutcome.CANCELED -> (status == OrderStatus.PENDING || status == OrderStatus.EXPIRED) && existing.paymentId == null
+        val existing = orderRepository.findPaymentState(orderId)
+        val acceptable = when (request.outcome) {
+            PaymentOutcome.PAID -> closedBy(existing, paymentId, OrderStatus.PAID)
+            PaymentOutcome.FAILED -> closedBy(existing, paymentId, OrderStatus.FAILED)
+            PaymentOutcome.CANCELED -> existing == null || existing.paymentId != paymentId
         }
-        if (!alreadyApplied) {
+        if (!acceptable) {
             throw OrderNotPayableException()
         }
+    }
+
+    // 그 결제로 그 상태가 된 주문인가. 없는 주문이면 OrderNotFoundException이다.
+    private fun closedBy(existing: OrderPaymentState?, paymentId: PaymentId, status: OrderStatus): Boolean {
+        val state = existing ?: throw OrderNotFoundException()
+        return state.status == status && state.paymentId == paymentId
     }
 }

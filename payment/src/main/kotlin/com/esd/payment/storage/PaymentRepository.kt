@@ -15,19 +15,23 @@ import org.springframework.stereotype.Repository
 class PaymentRepository(
     private val paymentJpaRepository: PaymentJpaRepository,
 ) {
-    // 그 주문에 취소되지 않은 결제가 없으면 PROCESSING 결제를 만든다. 있으면 아무것도 하지 않는다.
+    // 그 계정이 그 주문에 만든 취소되지 않은 결제가 없으면 PROCESSING 결제를 만든다. 있으면 아무것도 하지 않는다.
     fun insertIfAbsent(id: PaymentId, orderId: OrderId, accountId: AccountId, method: PaymentMethod, now: Instant) {
         paymentJpaRepository.insertIfAbsent(id.value, orderId.value, accountId.value, method.name, now)
     }
 
-    // 그 주문의 취소되지 않은 결제. 많아야 하나다.
-    fun findActiveByOrderId(orderId: OrderId): Payment? = paymentJpaRepository.findActiveByOrderId(orderId.value)?.toPayment()
+    // 그 계정이 그 주문에 만든 취소되지 않은 결제. 많아야 하나다.
+    fun findActive(orderId: OrderId, accountId: AccountId): Payment? =
+        paymentJpaRepository.findActive(orderId.value, accountId.value)?.toPayment()
 
     fun findByIdAndAccountId(id: PaymentId, accountId: AccountId): Payment? =
         paymentJpaRepository.findByPaymentIdAndAccountId(id.value, accountId.value)?.toPayment()
 
     // 행을 잠그고 지금 값을 읽는다(select ... for update). 트랜잭션이 끝날 때까지 같은 결제의 다른 요청은 여기서 기다린다.
     fun lock(id: PaymentId): Payment? = paymentJpaRepository.findForUpdate(id.value)?.toPayment()
+
+    // before 이전에 만든 PROCESSING 결제 가운데 가장 오래된 하나를 잠그고 읽는다. 다른 트랜잭션이 잠근 결제는 건너뛴다.
+    fun lockStale(before: Instant): Payment? = paymentJpaRepository.findStaleForUpdate(before)?.toPayment()
 
     // 바뀔 수 있는 값(금액, 통화, 상태, 결제 시각)을 저장한다. 트랜잭션 안에서, lock으로 잠근 결제에 쓴다.
     fun update(payment: Payment) {

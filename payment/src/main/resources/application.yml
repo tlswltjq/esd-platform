@@ -37,6 +37,16 @@ order:
     kid: ${ORDER_INTERNAL_TOKEN_KID}
     key: ${ORDER_INTERNAL_TOKEN_KEY}
 
+payment:
+  # 처리하다 끊겨 PROCESSING으로 남은 결제를 취소한다(StalePaymentScheduler).
+  stale:
+    # false면 주기 취소를 실행하지 않는다.
+    enabled: ${PAYMENT_STALE_ENABLED:true}
+    # 한 회차가 끝난 뒤 다음 회차까지의 간격.
+    interval: ${PAYMENT_STALE_INTERVAL:1m}
+    # 만든 지 이만큼 지난 PROCESSING 결제를 취소한다. order를 호출하는 상한(read-timeout)보다 충분히 길어야 한다.
+    after: ${PAYMENT_STALE_AFTER:5m}
+
 # outbox library(libs/outbox)의 설정.
 esd:
   outbox:
