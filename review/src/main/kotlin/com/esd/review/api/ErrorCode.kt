@@ -14,7 +14,8 @@ enum class ErrorCode(
 
     // 누구인지는 확인됐지만 이 경로를 쓸 수 있는 쪽이 아니다.
     FORBIDDEN("REVIEW-002", HttpStatus.FORBIDDEN, "이 경로를 쓸 권한이 없습니다."),
-    INVALID_REVIEW_REQUEST("REVIEW-003", HttpStatus.BAD_REQUEST, "심사 요청의 id 모양이나 값이 올바르지 않습니다."),
+    // REVIEW-003은 쓰지 않는다. studio가 HTTP로 넘긴 심사 요청의 값이 틀렸을 때의 400이었고,
+    // 심사 요청을 Kafka로 받으면서 없어졌다(#449). 받을 수 없는 요청은 거절 이벤트로 되돌린다.
     REVIEW_NOT_FOUND("REVIEW-004", HttpStatus.NOT_FOUND, "심사를 찾을 수 없습니다."),
     INVALID_PAGE("REVIEW-005", HttpStatus.BAD_REQUEST, "page는 0~10000, size는 1~100이어야 합니다."),
 

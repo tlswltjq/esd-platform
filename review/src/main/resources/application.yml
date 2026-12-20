@@ -10,6 +10,11 @@ spring:
       properties:
         # broker에 닿지 못할 때 발행이 기다리는 상한. 기본값은 60초다. 넘으면 outbox에 남기고 relay가 다시 발행한다.
         max.block.ms: 5000
+    consumer:
+      # 같은 group의 인스턴스끼리 partition을 나눠 읽는다. review의 인스턴스는 모두 이 group이다.
+      group-id: review
+      # 처음 붙는 group은 topic의 처음부터 읽는다. 뜨기 전에 발행된 요청을 놓치지 않는다.
+      auto-offset-reset: earliest
   jpa:
     # 응답을 만드는 동안 DB 세션을 열어 두지 않는다. 필요한 값은 트랜잭션 안에서 읽는다.
     open-in-view: false
@@ -19,7 +24,6 @@ spring:
 
 # 내부 토큰을 확인하는 키. "발급자:키 식별자:비밀 값(base64, 32바이트 이상)"을 쉼표로 이어 적는다.
 # 발급자를 적지 않은 항목은 gateway의 키다. 값이 없으면 뜨지 않는다.
-# studio의 REVIEW_INTERNAL_TOKEN_KID, REVIEW_INTERNAL_TOKEN_KEY와 짝이 맞아야 한다.
 internal-token:
   keys: ${INTERNAL_TOKEN_KEYS:}
 

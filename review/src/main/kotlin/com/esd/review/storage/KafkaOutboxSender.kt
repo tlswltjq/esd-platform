@@ -20,6 +20,7 @@ class KafkaOutboxSender(
     override fun send(message: OutboxMessage): String? {
         val topic = when (OutboxType.valueOf(message.type)) {
             OutboxType.REVIEW_RESULT -> REVIEW_DECIDED_TOPIC
+            OutboxType.REVIEW_REQUEST_REJECTED -> REVIEW_REQUEST_REJECTED_TOPIC
         }
         kafkaOutboxPublisher.publish(topic, message)
         log.info("outbox를 발행했다. type={} id={} topic={}", message.type, message.id, topic)
@@ -30,5 +31,8 @@ class KafkaOutboxSender(
     companion object {
         // 심사의 판정 결과(APPROVED, REJECTED). key는 심사 요청 id다. 이름 규칙은 <발행 서비스>.<이벤트>다.
         const val REVIEW_DECIDED_TOPIC = "review.review-decided"
+
+        // 받을 수 없는 심사 요청의 거절. key는 심사 요청 id다.
+        const val REVIEW_REQUEST_REJECTED_TOPIC = "review.review-request-rejected"
     }
 }

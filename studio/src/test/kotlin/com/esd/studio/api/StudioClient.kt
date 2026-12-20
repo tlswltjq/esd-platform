@@ -57,6 +57,12 @@ class StudioClient(private val port: Int) {
             check(TestKafka.awaitConsumed("review.review-decided")) { "studio가 심사 결과를 읽지 않았다" }
         }
 
+        // review 대신 "이 심사 요청은 받을 수 없다"를 topic review.review-request-rejected에 발행하고, studio가 읽을 때까지 기다린다.
+        fun publishReviewRequestRejected(body: String, key: String? = null) {
+            TestKafka.publish("review.review-request-rejected", key, body)
+            check(TestKafka.awaitConsumed("review.review-request-rejected")) { "studio가 심사 요청의 거절을 읽지 않았다" }
+        }
+
         fun memberToken(accountId: String = CREATOR_A): String = InternalTokens.sign(subject = accountId, accountType = "MEMBER")
 
         fun storePageBody(

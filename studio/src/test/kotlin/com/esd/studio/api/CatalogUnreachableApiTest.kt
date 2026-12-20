@@ -17,7 +17,7 @@ import org.springframework.context.annotation.Import
 
 // catalog가 떠 있지 않을 때를 본다. 가짜 catalog를 세우지 않아, 테스트 기본 주소(아무도 듣지 않는 포트)를 호출한다.
 @Tag("db")
-@Import(PostgresTestConfiguration::class, FakeReviewConfiguration::class)
+@Import(PostgresTestConfiguration::class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class CatalogUnreachableApiTest(
     @param:LocalServerPort private val port: Int,

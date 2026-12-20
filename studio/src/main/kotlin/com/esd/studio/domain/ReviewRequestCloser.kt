@@ -9,10 +9,12 @@ import org.springframework.stereotype.Component
 class ReviewRequestCloser(
     private val reviewRequestRepository: ReviewRequestRepository,
 ) {
-    // review가 심사 요청을 거절했다. 다시 전달하지 않으므로 요청을 FAILED로 끝낸다. REQUESTED인 요청만 바꾼다.
+    // review가 심사 요청을 거절했다. 요청을 FAILED로 끝낸다. REQUESTED인 요청만 바꾼다. 바꿨으면 true다.
+    // 심사 요청 id가 아닌 값, 없는 요청, 이미 끝난 요청이면 그대로 두고 false다. 같은 거절이 두 번 와도 된다.
     // FAILED는 진행 중이 아니라서, 창작자는 같은 내용으로도 다시 심사를 요청할 수 있다(새 id).
-    fun fail(reviewRequestId: ReviewRequestId) {
-        reviewRequestRepository.failIfRequested(reviewRequestId)
+    fun fail(rawReviewRequestId: String): Boolean {
+        val reviewRequestId = ReviewRequestId.parse(rawReviewRequestId) ?: return false
+        return reviewRequestRepository.failIfRequested(reviewRequestId)
     }
 
     // 결과를 기다리는(REQUESTED) 요청에만 결과를 적는다. 적었으면 true다.

@@ -21,9 +21,9 @@ import org.springframework.boot.test.web.server.LocalServerPort
 import org.springframework.context.annotation.Import
 
 // 실제 포트에 서버를 띄우고, review 대신 테스트가 심사 결과를 Kafka topic review.review-decided에 발행한다.
-// 심사 요청을 만들 때 studio가 부르는 review 자리에는 가짜 서버(FakeReview)를 세운다.
+// 심사 요청을 읽는 review 자리에는 가짜 consumer(FakeReview)를 세운다.
 @Tag("db")
-@Import(PostgresTestConfiguration::class, FakeReviewConfiguration::class)
+@Import(PostgresTestConfiguration::class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class ReviewResultApiTest(
     @param:LocalServerPort private val port: Int,
