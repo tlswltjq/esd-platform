@@ -18,16 +18,22 @@ class OrderPaymentAdmitter(
     //   만료됐다(EXPIRED, 또는 시각이 지난 PENDING)  -> OrderExpiredException
     //   그 밖의 상태, 다른 결제가 진행 중            -> OrderNotPayableException
     fun admit(request: PaymentAdmissionRequest) {
-        val now = Instant.now(clock)
-        if (orderRepository.admitIfPending(request.orderId, request.buyerId, request.paymentId, now)) {
-            return
+        // 조건부 update가 실패한 뒤 읽은 주문이 PENDING이면 둘 중 하나다. 만료 시각이 지났거나,
+        // update와 조회 사이에 앞 결제가 취소돼 PENDING으로 돌아왔다. 한 번 더 시도해 가른다.
+        // 두 번째에도 PENDING이면 만료 시각이 지난 것으로 본다.
+        repeat(2) {
+            if (orderRepository.admitIfPending(request.orderId, request.buyerId, request.paymentId, Instant.now(clock))) {
+                return
+            }
+            val existing = orderRepository.findPaymentState(request.orderId, request.buyerId) ?: throw OrderNotFoundException()
+            when (existing.status) {
+                OrderStatus.PAYMENT_PROCESSING ->
+                    if (existing.paymentId == request.paymentId) return else throw OrderNotPayableException()
+                OrderStatus.EXPIRED -> throw OrderExpiredException()
+                OrderStatus.PAID, OrderStatus.FAILED -> throw OrderNotPayableException()
+                OrderStatus.PENDING -> {}
+            }
         }
-        val existing = orderRepository.findPaymentState(request.orderId, request.buyerId) ?: throw OrderNotFoundException()
-        when (existing.status) {
-            OrderStatus.PAYMENT_PROCESSING ->
-                if (existing.paymentId != request.paymentId) throw OrderNotPayableException()
-            OrderStatus.PENDING, OrderStatus.EXPIRED -> throw OrderExpiredException()
-            OrderStatus.PAID, OrderStatus.FAILED -> throw OrderNotPayableException()
-        }
+        throw OrderExpiredException()
     }
 }

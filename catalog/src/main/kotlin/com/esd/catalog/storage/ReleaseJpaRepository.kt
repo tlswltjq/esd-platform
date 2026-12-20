@@ -24,4 +24,9 @@ interface ReleaseJpaRepository : JpaRepository<ReleaseEntity, String> {
         @Param("contentVersion") contentVersion: Long,
         @Param("releasedAt") releasedAt: Instant,
     ): Int
+
+    // 지운 행의 수를 돌려준다. SQL 한 문장으로 바로 지운다.
+    @Modifying
+    @Query(value = "delete from release where id = :id", nativeQuery = true)
+    fun deleteByReleaseId(@Param("id") id: String): Int
 }
