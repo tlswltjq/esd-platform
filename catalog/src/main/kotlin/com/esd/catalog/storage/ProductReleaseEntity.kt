@@ -6,11 +6,11 @@ import jakarta.persistence.Id
 import jakarta.persistence.Table
 import java.time.Instant
 
-// 읽기에만 쓴다. 저장은 ReleaseJpaRepository.insertIfAbsent가 한다.
+// 읽기에만 쓴다. 저장은 ProductReleaseJpaRepository.insertIfAbsent가 한다.
 @Entity
-// release는 MySQL의 예약어라 backtick으로 감싼다. Hibernate가 SQL에서도 감싸 쓴다.
-@Table(name = "`release`")
-class ReleaseEntity(
+// table 이름이 release가 아닌 까닭: release는 MySQL의 예약어다.
+@Table(name = "product_release")
+class ProductReleaseEntity(
     @Id
     @Column(name = "id", nullable = false, length = 36)
     val releaseId: String,

@@ -24,14 +24,14 @@ import org.springframework.transaction.support.TransactionTemplate
 @SpringBootTest
 class DatabaseSettingsTest(
     @param:Autowired private val productJpaRepository: ProductJpaRepository,
-    @param:Autowired private val releaseJpaRepository: ReleaseJpaRepository,
+    @param:Autowired private val productReleaseJpaRepository: ProductReleaseJpaRepository,
     @param:Autowired private val jdbcClient: JdbcClient,
     @param:Autowired private val transactionTemplate: TransactionTemplate,
 ) {
     @BeforeEach
     fun reset() {
         productJpaRepository.deleteAll()
-        releaseJpaRepository.deleteAll()
+        productReleaseJpaRepository.deleteAll()
     }
 
     @Test
@@ -69,7 +69,7 @@ class DatabaseSettingsTest(
         val at = Instant.parse("2026-12-01T00:00:00Z")
         assertEquals(1, insertRelease(1, at))
         assertEquals(0, insertRelease(2, at))
-        assertEquals(1, releaseJpaRepository.findById("rel-1").get().contentVersion)
+        assertEquals(1, productReleaseJpaRepository.findById("rel-1").get().contentVersion)
     }
 
     @Test
@@ -147,6 +147,6 @@ class DatabaseSettingsTest(
 
     // 수정 쿼리는 transaction 안에서만 실행된다. main 코드에서는 Business의 transaction이 감싼다.
     private fun insertRelease(version: Long, at: Instant): Int = transactionTemplate.execute {
-        releaseJpaRepository.insertIfAbsent("rel-1", "project-1", "game", version, at)
+        productReleaseJpaRepository.insertIfAbsent("rel-1", "project-1", "game", version, at)
     }!!
 }

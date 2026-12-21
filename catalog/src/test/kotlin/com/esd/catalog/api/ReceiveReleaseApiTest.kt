@@ -6,7 +6,7 @@ import com.esd.catalog.api.Releases.body
 import com.esd.catalog.api.Releases.newCode
 import com.esd.catalog.api.Releases.newId
 import com.esd.catalog.storage.ProductJpaRepository
-import com.esd.catalog.storage.ReleaseJpaRepository
+import com.esd.catalog.storage.ProductReleaseJpaRepository
 import com.esd.outbox.OutboxRelay
 import com.esd.outbox.OutboxStore
 import java.time.Instant
@@ -31,7 +31,7 @@ import org.springframework.context.annotation.Import
 @Import(MySqlTestConfiguration::class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class ReceiveReleaseApiTest(
-    @param:Autowired private val releaseJpaRepository: ReleaseJpaRepository,
+    @param:Autowired private val productReleaseJpaRepository: ProductReleaseJpaRepository,
     @param:Autowired private val productJpaRepository: ProductJpaRepository,
     @param:Autowired private val outboxStore: OutboxStore,
     @param:Autowired private val outboxRelay: OutboxRelay,
@@ -58,7 +58,7 @@ class ReceiveReleaseApiTest(
         // 스냅샷은 받은 내용 그대로 남는다.
         assertTrue(product.snapshot.contains("\"genres\":[\"ACTION\",\"PUZZLE\"]"), product.snapshot)
         assertTrue(product.snapshot.contains("\"videoUrl\":null"), product.snapshot)
-        val release = releaseJpaRepository.findById(id).orElseThrow()
+        val release = productReleaseJpaRepository.findById(id).orElseThrow()
         assertEquals(code, release.productCode)
 
         val completed = FakeStudio.awaitResult(id) ?: fail("완료가 발행되지 않았다")
@@ -103,7 +103,7 @@ class ReceiveReleaseApiTest(
 
         Releases.publish(body(olderId, code, projectId, contentVersion = 3, title = "옛 제목"))
 
-        assertTrue(releaseJpaRepository.existsById(olderId))
+        assertTrue(productReleaseJpaRepository.existsById(olderId))
         val product = productJpaRepository.findById(code).orElseThrow()
         assertEquals(5, product.contentVersion)
         assertEquals("새 제목", product.title)
@@ -126,7 +126,7 @@ class ReceiveReleaseApiTest(
         val product = productJpaRepository.findById(code).orElseThrow()
         assertEquals(3, product.contentVersion)
         assertEquals("처음 제목", product.title)
-        assertEquals(1, releaseJpaRepository.findAll().count { it.releaseId == id })
+        assertEquals(1, productReleaseJpaRepository.findAll().count { it.releaseId == id })
         assertEquals(listOf("RELEASE_COMPLETED"), outboxStore.findByKey(id).map { it.type })
         assertEquals(1, FakeStudio.receivedFor(id).size)
     }
@@ -141,7 +141,7 @@ class ReceiveReleaseApiTest(
 
         Releases.publish(body(id, code, newId("prj"), contentVersion = 9, title = "남의 게임"))
 
-        assertFalse(releaseJpaRepository.existsById(id))
+        assertFalse(productReleaseJpaRepository.existsById(id))
         val product = productJpaRepository.findById(code).orElseThrow()
         assertEquals(ownerProject, product.projectId)
         assertEquals("주인의 게임", product.title)
@@ -181,7 +181,7 @@ class ReceiveReleaseApiTest(
 
             Releases.publish(make(id))
 
-            assertFalse(releaseJpaRepository.existsById(id), case)
+            assertFalse(productReleaseJpaRepository.existsById(id), case)
             val rejection = FakeStudio.awaitResult(id) ?: fail("$case: 거절이 발행되지 않았다")
             assertEquals("catalog.release-rejected", rejection.topic, case)
             assertTrue(rejection.body.contains("\"reason\":\"INVALID_RELEASE\""), "$case: ${rejection.body}")
@@ -209,7 +209,7 @@ class ReceiveReleaseApiTest(
         assertEquals("catalog.release-completed", FakeStudio.awaitResult(id)?.topic)
         assertEquals(1, FakeStudio.received.size - before)
         assertTrue(outboxStore.findByKey(wrongType).isEmpty())
-        assertFalse(releaseJpaRepository.existsById(wrongType))
+        assertFalse(productReleaseJpaRepository.existsById(wrongType))
         // 변환하지 못해 넘긴 메시지는 dead letter topic에 본문 그대로 남는다.
         val dead = TestKafka.read("studio.release-requested.dlt")
         assertTrue(dead.any { it.value() == "not-json" }, dead.map { it.value() }.toString())
@@ -227,7 +227,7 @@ class ReceiveReleaseApiTest(
         Releases.publish(body(id, code))
 
         assertTrue(productJpaRepository.existsById(code))
-        assertTrue(releaseJpaRepository.existsById(id))
+        assertTrue(productReleaseJpaRepository.existsById(id))
         val pending = awaitAttempted(id)
         assertNull(pending.publishedAt)
         assertTrue(FakeStudio.receivedFor(id).isEmpty())

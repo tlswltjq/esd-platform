@@ -1,6 +1,6 @@
 package com.esd.catalog.domain
 
-import com.esd.catalog.storage.ReleaseRepository
+import com.esd.catalog.storage.ProductReleaseRepository
 import java.time.Clock
 import java.time.Instant
 import org.slf4j.LoggerFactory
@@ -9,7 +9,7 @@ import org.springframework.stereotype.Component
 // Implement 레이어. 받을 수 없는 출시 요청을 거절한다(Rejector = 거절하는 것). 거절할 수 있는지 보고 outbox에 넣는다.
 @Component
 class ReleaseRejector(
-    private val releaseRepository: ReleaseRepository,
+    private val productReleaseRepository: ProductReleaseRepository,
     private val outboxAppender: OutboxAppender,
     private val clock: Clock,
 ) {
@@ -25,7 +25,7 @@ class ReleaseRejector(
             log.error("받을 수 없는 출시 요청을 넘긴다. 출시 요청 id를 읽을 수 없어 거절을 알릴 대상이 없다")
             return false
         }
-        if (releaseRepository.exists(releaseId)) {
+        if (productReleaseRepository.exists(releaseId)) {
             log.error("받을 수 없는 출시 요청을 넘긴다. 이미 출시 이력으로 저장된 요청이라 거절하지 않는다. release={}", releaseId.value)
             return false
         }
@@ -37,7 +37,7 @@ class ReleaseRejector(
     // 이력을 넣고 보니 다른 프로젝트가 쓰는 상품 코드인 출시를 거절한다(taken = 이미 쓰이는).
     // 방금 넣은 이력을 지우고 거절을 넣는다. 같은 트랜잭션 안이라 그 이력은 밖에서 보인 적이 없다.
     fun rejectProductCodeTaken(releaseId: ReleaseId): Boolean {
-        releaseRepository.delete(releaseId)
+        productReleaseRepository.delete(releaseId)
         return reject(releaseId.value, ReleaseRejection.PRODUCT_CODE_TAKEN)
     }
 }

@@ -319,7 +319,7 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 | `GET /internal/products?after=&size=20` 상품 목록. 상품 코드 순이고 `after`(앞 응답의 `next`) 뒤의 상품부터 싣는다. 스냅샷은 싣지 않는다([#476][issue-476]) | 키가 등록된 서비스 | `200`과 `items`, `size`, `next`. 더 읽을 것이 없으면 `next`는 `null`이다 | `size`가 1~100을 벗어나거나 `after`가 50자를 넘으면 `400` |
 | `GET /internal/products/{productCode}` 상품 하나. 지금 출시된 스냅샷을 포함한다 | 키가 등록된 서비스 | `200`과 상품 | 없는 상품 코드면 `404` |
 
-- 테이블은 둘이다. `product`는 상품 코드마다 한 행이고, `release`는 출시 요청마다 한 행인 이력이다.
+- 테이블은 둘이다. `product`는 상품 코드마다 한 행이고, `product_release`는 출시 요청마다 한 행인 이력이다(`release`는 MySQL의 예약어라 쓰지 않는다).
 - 출시는 Kafka로 받는다([#450][issue-450]). topic `studio.release-requested`를 group `catalog`로 읽어(`ReleaseRequestConsumer`) `ReceiveRelease`에 넘긴다. 본문은 `releaseRequestId`(`rel_`)와 `snapshot`(승인된 심사 요청의 스냅샷)이다. `POST /internal/releases`는 없어졌다.
 - 결과는 이벤트로 알린다. 상품, 출시 이력과 같은 transaction에 table `outbox`의 한 행을 넣고, 커밋한 직후 한 번 발행한다. 실패하면 relay가 `CATALOG_OUTBOX_INTERVAL`(기본 1초)마다 다시 발행한다. key는 출시 요청 id다.
   - 반영했으면 topic `catalog.release-completed`에 `releaseRequestId`, `releasedAt`을 발행한다. `releasedAt`은 출시 이력을 저장한 시각이다.
