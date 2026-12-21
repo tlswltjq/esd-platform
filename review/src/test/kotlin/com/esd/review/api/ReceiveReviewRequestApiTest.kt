@@ -2,6 +2,7 @@ package com.esd.review.api
 
 import com.esd.outbox.OutboxStore
 import com.esd.review.PostgresTestConfiguration
+import com.esd.review.TestKafka
 import com.esd.review.storage.ReviewJpaRepository
 import java.net.URI
 import java.net.http.HttpClient
@@ -108,6 +109,10 @@ class ReceiveReviewRequestApiTest(
 
         assertTrue(reviewJpaRepository.existsById(id))
         assertEquals(before, FakeStudio.received.size)
+        // 변환하지 못해 넘긴 메시지는 dead letter topic에 본문 그대로 남는다.
+        val dead = TestKafka.read("studio.review-requested.dlt")
+        assertTrue(dead.any { it.value() == "{" }, dead.map { it.value() }.toString())
+        assertTrue(dead.all { String(it.headers().lastHeader("kafka_dlt-original-topic").value()) == "studio.review-requested" })
     }
 
     @Test

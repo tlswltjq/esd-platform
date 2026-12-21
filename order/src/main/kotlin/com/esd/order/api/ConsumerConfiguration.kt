@@ -4,10 +4,14 @@ import com.esd.order.domain.InvalidPaymentRequestException
 import com.esd.order.domain.OrderNotFoundException
 import com.esd.order.domain.OrderNotPayableException
 import org.apache.kafka.clients.consumer.ConsumerRecord
+import org.apache.kafka.common.TopicPartition
 import org.slf4j.LoggerFactory
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
+import org.springframework.kafka.core.KafkaOperations
 import org.springframework.kafka.listener.CommonErrorHandler
+import org.springframework.kafka.listener.ConsumerRecordRecoverer
+import org.springframework.kafka.listener.DeadLetterPublishingRecoverer
 import org.springframework.kafka.listener.DefaultErrorHandler
 import org.springframework.kafka.support.converter.JacksonJsonMessageConverter
 import org.springframework.kafka.support.converter.RecordMessageConverter
@@ -26,20 +30,35 @@ class ConsumerConfiguration {
     fun kafkaMessageConverter(jsonMapper: JsonMapper): RecordMessageConverter = JacksonJsonMessageConverter(jsonMapper)
 
     // Consumer에서 예외가 났을 때의 규칙이다. 둘로 나눈다.
-    //   다시 읽어도 결과가 같은 것 -> error 로그를 남기고 넘어간다. payment에 되돌려 보내지 않는다.
+    //   다시 읽어도 결과가 같은 것 -> error 로그를 남기고 dead letter topic에 보관한 뒤 넘어간다. payment에 되돌려 보내지 않는다.
     //     변환 실패(spring-kafka가 기본으로 넘기는 예외다), 규칙에 맞지 않는 입력, 없는 주문, 그 결제의 결과를 받을 수 없는 주문.
     //   그 밖의 예외(DB에 닿지 못함 등) -> 같은 메시지를 다시 읽는다. 간격은 1초에서 시작해 두 배씩 늘리고 30초를 넘지 않는다.
     //     횟수 제한은 없다. 넘기면 그 결과가 사라져 주문이 PAYMENT_PROCESSING으로 남기 때문이다.
     //     그동안 그 partition의 뒤 메시지는 기다린다. 순서를 지키려는 것이다.
     @Bean
-    fun kafkaErrorHandler(): CommonErrorHandler =
-        DefaultErrorHandler(::skip, ExponentialBackOff(1_000, 2.0).apply { maxInterval = 30_000 }).apply {
+    fun kafkaErrorHandler(kafkaOperations: KafkaOperations<Any, Any>): CommonErrorHandler =
+        DefaultErrorHandler(deadLetter(kafkaOperations), ExponentialBackOff(1_000, 2.0).apply { maxInterval = 30_000 }).apply {
             addNotRetryableExceptions(
                 InvalidPaymentRequestException::class.java,
                 OrderNotFoundException::class.java,
                 OrderNotPayableException::class.java,
             )
         }
+
+    // 넘기는 메시지를 dead letter topic에 보관한다(#464). 이름은 "<원래 topic>.dlt"다.
+    //   본문과 key, header는 그대로 옮긴다. 원래 topic, partition, offset, 예외 이름이 header로 더해진다(kafka_dlt-...).
+    //   stack trace는 싣지 않는다. 길고, 로그에 이미 있다.
+    //   partition은 정하지 않는다(-1). dead letter topic의 partition 수가 원래 topic과 달라도 된다.
+    //   보관(발행)에 실패하면 예외가 나고, 그 메시지는 넘기지 않고 다시 읽는다. broker가 받았다고 답할 때까지 기다린다.
+    // 다시 처리하려면 원인을 고친 뒤 그 메시지를 본문 그대로 원래 topic에 다시 발행한다. 자동으로 하지 않는다.
+    private fun deadLetter(kafkaOperations: KafkaOperations<Any, Any>): ConsumerRecordRecoverer {
+        val publisher = DeadLetterPublishingRecoverer(kafkaOperations) { record, _ -> TopicPartition(record.topic() + ".dlt", -1) }
+        publisher.excludeHeader(DeadLetterPublishingRecoverer.HeaderNames.HeadersToAdd.EX_STACKTRACE)
+        return ConsumerRecordRecoverer { record, e ->
+            skip(record, e)
+            publisher.accept(record, e)
+        }
+    }
 
     // 본문은 로그에 남기지 않는다. topic 안의 위치(partition, offset)로 찾는다. 이유는 가장 안쪽 예외의 이름이다.
     private fun skip(record: ConsumerRecord<*, *>, e: Exception) {
