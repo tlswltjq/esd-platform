@@ -36,11 +36,11 @@ cd auth      # 또는 cd gateway, cd studio, cd review, cd catalog, cd store, cd
 
 Kafka는 `docker compose up -d`로 띄운다(`docker-compose.yml`, `localhost:9092`). `payment`, `order`, `review`, `studio`가 Kafka를 쓴다([#447][issue-447], [#448][issue-448], [#449][issue-449]). broker가 없어도 뜨지만 결제 결과, 심사 요청, 심사 결과가 전달되지 않는다. 테스트는 Docker 없이 도는 embedded broker를 쓴다.
 
-JDK 21이 없으면 Gradle이 내려받는다. `auth`, `studio`, `review`, `catalog`, `store`, `order`, `payment`의 DB를 쓰는 테스트는 DB를 Docker 컨테이너로 띄운다. DB는 PostgreSQL에서 MySQL 8.4로 옮기는 중이다([#492][issue-492]). 지금 `auth`가 MySQL이고 나머지는 PostgreSQL이다. `gateway`의 테스트는 Docker가 필요 없다. PR마다 CI가 전체 테스트를 돌린다.
+JDK 21이 없으면 Gradle이 내려받는다. `auth`, `studio`, `review`, `catalog`, `store`, `order`, `payment`의 DB를 쓰는 테스트는 DB를 Docker 컨테이너로 띄운다. DB는 PostgreSQL에서 MySQL 8.4로 옮기는 중이다([#492][issue-492]). 지금 `auth`, `store`가 MySQL이고 나머지는 PostgreSQL이다. `gateway`의 테스트는 Docker가 필요 없다. PR마다 CI가 전체 테스트를 돌린다.
 
 ### 함께 띄우기
 
-`auth`, `studio`, `review`, `catalog`, `store`, `order`, `payment`가 기동하려면 DB가 있어야 한다(`auth`는 MySQL 8.4, 나머지는 아직 PostgreSQL이다. [DB](#db)). 서비스마다 데이터베이스를 따로 둔다. 테이블은 기동할 때 Flyway가 만든다. 설정은 환경 변수로 준다.
+`auth`, `studio`, `review`, `catalog`, `store`, `order`, `payment`가 기동하려면 DB가 있어야 한다(`auth`, `store`는 MySQL 8.4, 나머지는 아직 PostgreSQL이다. [DB](#db)). 서비스마다 데이터베이스를 따로 둔다. 테이블은 기동할 때 Flyway가 만든다. 설정은 환경 변수로 준다.
 
 | 서비스 | 환경 변수 | 뜻 | 예 |
 |---|---|---|---|
@@ -60,7 +60,7 @@ JDK 21이 없으면 Gradle이 내려받는다. `auth`, `studio`, `review`, `cata
 | `catalog` | `SPRING_DATASOURCE_URL`, `..._USERNAME`, `..._PASSWORD` | `auth`와 같은 뜻. 데이터베이스는 따로 둔다 | `jdbc:postgresql://localhost:5432/catalog` |
 | `catalog` | `INTERNAL_TOKEN_KEYS` | 내부 토큰을 확인하는 키. `발급자:키 식별자:비밀 값`을 쉼표로 잇는다. `gateway`의 요청을 받지 않아서 발급자가 없는 항목은 받지 않는다. 없으면 뜨지 않는다. `store`와 `order`가 조회할 때 쓰는 키를 `store:`, `order:`로 적는다. `studio`는 출시를 Kafka로 넘겨서 키가 없다 | `store:k5:<base64>,order:k6:<base64>` |
 | `catalog` | `CATALOG_OUTBOX_INTERVAL`, `CATALOG_OUTBOX_ENABLED` | outbox relay의 간격(기본 `1s`)과 주기 실행 여부(기본 `true`) | `1s`, `true` |
-| `store` | `SPRING_DATASOURCE_URL`, `..._USERNAME`, `..._PASSWORD` | `auth`와 같은 뜻. 데이터베이스는 따로 둔다 | `jdbc:postgresql://localhost:5432/store` |
+| `store` | `SPRING_DATASOURCE_URL`, `..._USERNAME`, `..._PASSWORD` | `auth`와 같은 뜻. 데이터베이스는 따로 둔다 | `jdbc:mysql://localhost:3306/store` |
 | `store` | `CATALOG_URL` | `catalog`의 주소. 없으면 뜨지 않는다 | `http://localhost:8094` |
 | `store` | `CATALOG_INTERNAL_TOKEN_KID`, `CATALOG_INTERNAL_TOKEN_KEY` | `catalog`를 조회할 때 내부 토큰에 서명하는 키. `catalog`의 `INTERNAL_TOKEN_KEYS`에 `store:`로 적힌 짝과 같아야 한다. 없으면 뜨지 않는다 | `k5`, `<base64>` |
 | `store` | `STORE_SYNC_INTERVAL`, `STORE_SYNC_ENABLED` | 동기화 간격(기본 `10s`)과 주기 동기화 여부(기본 `true`) | `10s`, `true` |
@@ -567,12 +567,12 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 
 ### DB
 
-DB는 MySQL 8.4(InnoDB)다([#492][issue-492]). PostgreSQL에서 서비스 하나씩 옮기고 있고, 옮긴 서비스는 아래를 따른다. 지금은 `auth`다.
+DB는 MySQL 8.4(InnoDB)다([#492][issue-492]). PostgreSQL에서 서비스 하나씩 옮기고 있고, 옮긴 서비스는 아래를 따른다. 지금은 `auth`, `store`다.
 
 - 문자열은 byte 그대로 비교한다. table마다 `default charset = utf8mb4 collate = utf8mb4_0900_bin`을 적는다. MySQL의 기본 collation은 대소문자를 구분하지 않아서, 적지 않으면 유일 제약과 조회의 뜻이 바뀐다.
 - 시각은 `datetime(6)`에 UTC로 저장한다. driver의 `connectionTimeZone`과 Hibernate의 `hibernate.jdbc.time_zone`을 UTC로 둔다(`application.yml`).
 - 격리 수준은 MySQL의 기본값인 REPEATABLE READ다. transaction은 첫 일반 조회(잠금 없는 `select`) 때의 snapshot을 끝까지 본다. 그래서 다른 transaction을 기다린 뒤에 읽는 값이 최신이어야 하면, 그 transaction에서 잠금(`select ... for update`)이나 쓰기를 일반 조회보다 먼저 한다. 순서가 바뀌면 기다리는 동안 상대가 commit한 행이 보이지 않는다.
-- "없으면 넣기"는 `insert ... on duplicate key update <pk> = <pk>`로 쓴다. 넣었으면 1, 이미 있으면 0을 돌려준다. 이 구분은 driver 설정 `useAffectedRows=true`가 있어야 된다(`application.yml`). `insert ignore`는 쓰지 않는다. 겹침 말고도 길이 초과, `not null` 위반까지 넘어가기 때문이다.
+- "없으면 넣기"는 `insert ... on duplicate key update <pk> = <pk>`로 쓴다. 넣었으면 1, 이미 있으면 0을 돌려준다. "버전이 높을 때만 덮어쓰기"는 column마다 `if(new.content_version > content_version, new.<column>, <column>)`로 적고 비교에 쓰는 column을 맨 끝에 바꾼다(`store`의 `upsertIfNewer`). 넣었으면 1, 바꿨으면 2, 그대로면 0이다. 이 구분은 driver 설정 `useAffectedRows=true`가 있어야 된다(`application.yml`). `insert ignore`는 쓰지 않는다. 겹침 말고도 길이 초과, `not null` 위반까지 넘어가기 때문이다.
 - 조건이 붙은 유일 제약(partial unique index)은 MySQL에 없다. 조건에 맞으면 1, 아니면 `null`인 generated column을 두고 그 column을 넣어 unique를 건다. `null`은 서로 겹치지 않는다.
 - migration 파일 하나에는 DDL 한 문장만 둔다. MySQL은 DDL을 rollback하지 못해서, 여러 문장 가운데 하나가 실패하면 절반만 적용된 채 남는다. PostgreSQL 때의 migration은 옮기지 않고 table마다 `create table` 하나로 다시 썼다(배포한 적이 없어 옮길 데이터가 없다).
 - 위 셋(문자열 비교, 시각, 격리 수준)은 서비스의 `DatabaseSettingsTest`가 실제 DB에서 확인한다.

@@ -12,8 +12,10 @@ interface ProductJpaRepository : JpaRepository<ProductEntity, String> {
     @Query("select p.productCode as productCode, p.contentVersion as contentVersion from ProductEntity p where p.productCode in :productCodes")
     fun findVersions(@Param("productCodes") productCodes: Collection<String>): List<ProductVersionRow>
 
-    // 사본이 없으면 넣고, 있으면 더 높은 버전일 때만 교체한다. 넣거나 바꾼 행의 수(1 또는 0)를 돌려준다.
+    // 사본이 없으면 넣고, 있으면 더 높은 버전일 때만 교체한다. 넣었으면 1, 바꿨으면 2, 그대로 뒀으면 0을 돌려준다(MySQL의 규칙).
     // 한 문장이라 같은 상품이 동시에 들어와도 버전이 뒤로 가지 않는다.
+    // MySQL의 on duplicate key update에는 where가 없다. column마다 "새 버전이 더 높으면 새 값, 아니면 지금 값"으로 적는다.
+    // 대입은 적은 순서대로 실행되고 뒤의 식은 앞에서 바뀐 값을 본다. 그래서 비교에 쓰는 content_version을 맨 끝에 바꾼다.
     // 동기화는 HTTP 호출 사이에 트랜잭션을 열지 않으므로, 이 문장 하나가 트랜잭션이다.
     @Transactional
     @Modifying
@@ -23,14 +25,21 @@ interface ProductJpaRepository : JpaRepository<ProductEntity, String> {
                 content, price, currency, genres, build_version, first_released_at, released_at, synced_at)
             values (:productCode, :contentVersion, :title, :shortDescription, :thumbnailUrl, :videoUrl,
                 :content, :price, :currency, :genres, :buildVersion, :firstReleasedAt, :releasedAt, :syncedAt)
-            on conflict (product_code) do update
-            set content_version = excluded.content_version, title = excluded.title,
-                short_description = excluded.short_description, thumbnail_url = excluded.thumbnail_url,
-                video_url = excluded.video_url, content = excluded.content, price = excluded.price,
-                currency = excluded.currency, genres = excluded.genres, build_version = excluded.build_version,
-                first_released_at = excluded.first_released_at, released_at = excluded.released_at,
-                synced_at = excluded.synced_at
-            where product.content_version < excluded.content_version
+            as new
+            on duplicate key update
+                title = if(new.content_version > product.content_version, new.title, product.title),
+                short_description = if(new.content_version > product.content_version, new.short_description, product.short_description),
+                thumbnail_url = if(new.content_version > product.content_version, new.thumbnail_url, product.thumbnail_url),
+                video_url = if(new.content_version > product.content_version, new.video_url, product.video_url),
+                content = if(new.content_version > product.content_version, new.content, product.content),
+                price = if(new.content_version > product.content_version, new.price, product.price),
+                currency = if(new.content_version > product.content_version, new.currency, product.currency),
+                genres = if(new.content_version > product.content_version, new.genres, product.genres),
+                build_version = if(new.content_version > product.content_version, new.build_version, product.build_version),
+                first_released_at = if(new.content_version > product.content_version, new.first_released_at, product.first_released_at),
+                released_at = if(new.content_version > product.content_version, new.released_at, product.released_at),
+                synced_at = if(new.content_version > product.content_version, new.synced_at, product.synced_at),
+                content_version = greatest(product.content_version, new.content_version)
         """,
         nativeQuery = true,
     )

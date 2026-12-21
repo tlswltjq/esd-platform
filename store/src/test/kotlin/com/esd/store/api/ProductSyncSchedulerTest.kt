@@ -2,7 +2,7 @@ package com.esd.store.api
 
 import com.esd.store.FakeCatalog
 import com.esd.store.FakeCatalogConfiguration
-import com.esd.store.PostgresTestConfiguration
+import com.esd.store.MySqlTestConfiguration
 import com.esd.store.storage.ProductJpaRepository
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.DisplayName
@@ -14,7 +14,7 @@ import org.springframework.context.annotation.Import
 
 // 주기 동기화를 켜고 본다. 간격은 200ms다.
 @Tag("db")
-@Import(PostgresTestConfiguration::class, FakeCatalogConfiguration::class)
+@Import(MySqlTestConfiguration::class, FakeCatalogConfiguration::class)
 @SpringBootTest(properties = ["store.sync.enabled=true", "store.sync.interval=200ms"])
 class ProductSyncSchedulerTest(
     @param:Autowired private val productJpaRepository: ProductJpaRepository,

@@ -86,7 +86,7 @@ class ProductRepository(
         firstReleasedAt = product.firstReleasedAt,
         releasedAt = product.releasedAt,
         syncedAt = syncedAt,
-    ) == 1
+    ) > 0
 
     // DB에는 장르 코드를 쉼표로 이어 적는다.
     private fun splitGenres(codes: String): List<String> = if (codes.isEmpty()) emptyList() else codes.split(",")
