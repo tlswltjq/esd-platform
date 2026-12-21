@@ -21,4 +21,8 @@ class ReleaseRepository(
     ) == 1
 
     fun exists(releaseId: ReleaseId): Boolean = releaseJpaRepository.existsById(releaseId.value)
+
+    fun delete(releaseId: ReleaseId) {
+        releaseJpaRepository.deleteByReleaseId(releaseId.value)
+    }
 }

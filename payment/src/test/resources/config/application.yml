@@ -12,6 +12,11 @@ order:
     kid: payment-key-1
     key: cGF5bWVudC1rZXktcGF5bWVudC1rZXktcGF5bWVudC0=
 
+payment:
+  stale:
+    # 테스트는 취소를 직접 호출한다(CancelStalePayments).
+    enabled: false
+
 # outbox library(libs/outbox)의 설정.
 esd:
   outbox:

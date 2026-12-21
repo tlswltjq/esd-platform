@@ -26,7 +26,8 @@ class OutboxAutoConfiguration {
         OutboxInstantDeliverer(outboxDeliverer, transactionTemplate, clock)
 
     @Bean
-    fun outboxDeliverer(outboxStore: OutboxStore, outboxSender: OutboxSender): OutboxDeliverer = OutboxDeliverer(outboxStore, outboxSender)
+    fun outboxDeliverer(outboxStore: OutboxStore, outboxSender: OutboxSender, clock: Clock): OutboxDeliverer =
+        OutboxDeliverer(outboxStore, outboxSender, clock)
 
     @Bean
     fun outboxRelay(outboxDeliverer: OutboxDeliverer, transactionTemplate: TransactionTemplate, clock: Clock): OutboxRelay =

@@ -1,5 +1,6 @@
 package com.esd.outbox
 
+import java.time.Clock
 import java.time.Instant
 
 // outbox의 한 건을 잠그고, 보내고, 결과를 적는다.
@@ -8,6 +9,7 @@ import java.time.Instant
 class OutboxDeliverer(
     private val outboxStore: OutboxStore,
     private val outboxSender: OutboxSender,
+    private val clock: Clock,
 ) {
     // 시도할 시각이 된 것 가운데 가장 먼저 넣은 것을 전달한다. relay가 쓴다.
     fun deliverNextDue(now: Instant): Delivery = deliver(outboxStore.lockNextDue(now), now)
@@ -35,7 +37,9 @@ class OutboxDeliverer(
             outboxStore.markFailed(message.id, e.status, now)
             Delivery.REJECTED
         } catch (e: OutboxUnavailableException) {
-            outboxStore.postpone(message.id, now.plus(OutboxBackoff.after(message.attempts + 1)))
+            // 간격은 실패를 안 지금부터 센다. 보내기 전의 시각(now)으로 세면, 발행이 broker를 기다리다 실패했을 때(최대 5초)
+            // 짧은 간격(1초, 2초)은 이미 지나 있어서 간격 없이 다시 보내게 된다.
+            outboxStore.postpone(message.id, Instant.now(clock).plus(OutboxBackoff.after(message.attempts + 1)))
             Delivery.POSTPONED
         }
     }
