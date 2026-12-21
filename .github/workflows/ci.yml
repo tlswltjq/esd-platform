@@ -17,6 +17,7 @@ jobs:
     # 바뀐 경로를 보고 빌드할 서비스 목록을 정한다.
     # - 서비스 디렉터리(auth, gateway, studio, review, catalog, store, order, payment)가 바뀌면 그 서비스만 돈다.
     # - library 디렉터리(libs/<name>)가 바뀌면 그 library와, 그것을 includeBuild로 참조하는 서비스가 돈다.
+    # - e2e, payment, order, libs/outbox가 바뀌면 e2e(두 서비스를 함께 띄우는 테스트)가 돈다.
     # - 루트 Gradle 파일(settings.gradle.kts, gradlew*, gradle/)이나 .github/workflows/가 바뀌면 전부 돈다.
     # - push와, diff를 구하지 못한 경우도 전부 돈다.
     # - 그 밖의 경로(문서 등)만 바뀌면 아무 서비스도 돌지 않는다.
@@ -34,7 +35,7 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
         run: |
-          all='["auth","gateway","studio","review","catalog","store","order","payment","libs/outbox"]'
+          all='["auth","gateway","studio","review","catalog","store","order","payment","libs/outbox","e2e"]'
           if [ "$EVENT_NAME" != "pull_request" ] || ! files=$(git diff --name-only HEAD^1 HEAD); then
             echo "modules=$all" >> "$GITHUB_OUTPUT"
             echo "전체 실행"
@@ -65,11 +66,15 @@ jobs:
           for lib in $libs; do
             modules="$modules${modules:+,}\"$lib\""
           done
+          # e2e는 payment와 order를 실제로 띄운다. 자기 자신이나 띄우는 서비스, 그 서비스가 쓰는 library가 바뀌면 돈다.
+          if echo "$files" | grep -qE '^(e2e|payment|order|libs/outbox)/'; then
+            modules="$modules${modules:+,}\"e2e\""
+          fi
           echo "modules=[$modules]" >> "$GITHUB_OUTPUT"
           echo "실행: [$modules]"
 
   build:
-    # 체크 이름은 서비스 이름(auth, gateway, ...)이나 library 경로(libs/outbox)다.
+    # 체크 이름은 서비스 이름(auth, gateway, ...), library 경로(libs/outbox), e2e다.
     name: ${{ matrix.module }}
     needs: changes
     if: needs.changes.outputs.modules != '[]'

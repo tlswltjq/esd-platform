@@ -18,6 +18,8 @@
 | `order/` | 구매자의 주문 | 8096 | 8단계: `catalog`에서 상품을 읽어 주문을 만들고, 구매자가 자기 주문을 조회한다 |
 | `payment/` | 재화(캐시)와 주문 결제 | 8097 | 9단계: 구매자가 재화를 충전하고, 잔액을 조회하고, 주문을 재화로 결제한다 |
 
+`e2e/`는 서비스가 아니다. 서비스를 함께 띄워 검증하는 테스트다([서비스를 함께 띄우는 테스트](#서비스를-함께-띄우는-테스트)).
+
 밖에는 `gateway`의 포트만 연다. 뒤 서비스의 포트는 열지 않는다.
 
 저장소의 맨 위에도 `settings.gradle.kts`가 있다. 서비스의 빌드를 나란히 불러오는 묶음(composite build)이고, 저장소를 통째로 IDE로 열면 서비스가 각각 모듈로 보이게 하려는 것이다. 빌드를 하나로 합친 것이 아니어서 맨 위에는 `build.gradle.kts`가 없고, 공통 플러그인이나 의존성도 두지 않는다.
@@ -485,6 +487,19 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
   - 발행과 반영은 따로다. `CANCELED`가 발행됐어도 `order`가 아직 읽지 않았으면 주문은 앞 결제의 몫으로 남아 있다. 그 틈에 다시 결제하면 admission이 `409`로 거절되고 새 결제는 취소된다(`PAYMENT-009`). 잠시 뒤 다시 요청하면 된다. HTTP 때는 `order`의 응답을 받아야 전달된 것이라 이 틈이 없었다.
   - outbox와 relay의 코드는 `libs/outbox`에 있다([공유 library](#공유-library)). `payment`에는 종류와 payload를 정하는 `OutboxAppender`(`domain`)와 topic을 골라 발행하는 `KafkaOutboxSender`(`storage`)만 있다. 전송은 library의 port `OutboxSender`를 구현한 것이라, HTTP에서 Kafka로 옮길 때 이 구현만 바꿨다([#401][issue-401]).
   - 발행된 행은 지우지 않는다. 정리는 아직 없다.
+- 결제 응답이 보장하는 것과 클라이언트가 할 일([#472][issue-472]). 결제의 확정(`payment`), Kafka 발행, 주문 반영(`order`)은 서로 다른 시점에 끝난다. 응답은 `payment`가 확정한 것까지만 말한다.
+
+  | 응답 | 보장하는 것 | 보장하지 않는 것 | 클라이언트 |
+  |---|---|---|---|
+  | `201`, `200`(`PAID`) | 결제가 `PAID`로 확정됐고 잔액이 한 번 차감됐다. 결과는 outbox에 저장돼 있다 | 주문이 이미 `PAID`라는 것. 주문은 `order`가 결과를 읽은 뒤에 바뀐다. 보통 1초 안이고, broker에 닿지 못하는 동안은 늦어진다 | 주문이 `PAID`가 될 때까지 `GET /orders/{orderId}`를 간격을 두고 다시 조회한다. 결제를 다시 요청할 필요는 없다. 다시 요청해도 `200`으로 같은 결제를 받고 차감은 늘지 않는다 |
+  | `409`(`PAYMENT-010` 잔액 부족) | 차감하지 않았고 결제는 `CANCELED`다 | 주문이 이미 `PENDING`으로 돌아왔다는 것 | 충전한 뒤 다시 결제한다. 주문이 아직 돌아오지 않았으면 `409`(`PAYMENT-009`)를 받는다. 잠시 뒤 다시 요청한다 |
+  | `409`(`PAYMENT-008`, `PAYMENT-009`), `404` | 차감하지 않았다 | | 주문을 조회해 상태를 확인한다. 만료된 주문은 새로 주문한다 |
+  | `502`(`PAYMENT-012`) | 이 요청으로는 차감하지 않았다. 차감과 `PAID`는 한 transaction이다 | 주문의 상태. `order`가 주문을 결제의 몫으로 잡은 뒤(`PAYMENT_PROCESSING`)에 끊겼을 수 있다 | 같은 요청을 다시 보낸다. 같은 결제로 이어서 처리한다. 다시 보내지 않으면 `PAYMENT_STALE_AFTER` 뒤에 결제가 취소되고 주문은 `PENDING`으로 돌아온다. 그때 결제 가능 시간이 지나 있으면 `EXPIRED`가 된다 |
+  | 응답을 받지 못했다(타임아웃) | 없다. 결제가 끝났을 수도 있다 | | 같은 `orderId`로 다시 요청한다. 끝난 결제면 `200`으로 그 결제를 받는다 |
+
+  - 재요청은 언제나 같은 `orderId`로 한다. 멱등 키가 계정과 `orderId`라서 몇 번을 보내도 차감은 한 번이다.
+  - 주문 조회를 반복할 때는 간격을 두고(예: 1초) 상한을 둔다(예: 30초). 상한을 넘으면 "결제는 끝났고 주문 반영이 늦어지고 있다"로 안내한다. 결과는 outbox에 남아 있어 broker가 돌아오면 발행된다.
+  - 이 표의 동작은 두 서비스를 실제로 띄운 테스트가 확인한다([서비스를 함께 띄우는 테스트](#서비스를-함께-띄우는-테스트)).
 - `PayOrder`(`application`)에는 단계의 순서만 있다([#415][issue-415]). 단계마다 따로 커밋해야 해서 `execute`에 `@Transactional`을 붙이지 않고, transaction은 단계를 맡은 Implement가 연다([코드 규칙](#코드-규칙)). 2단계는 `PaymentStarter.startIfAbsent`, 3단계는 `PaymentProcessor.process`(`domain`, process = 처리하다)다. `process`는 잠금, admission, 차감, 상태 변경과 outbox 추가(`OutboxAppender`)를 한 transaction으로 한다. 입력 검사는 `PaymentRequestValidator`다.
 - 3단계는 `order`의 답을 기다리는 동안(타임아웃 1초/5초) 결제 행의 잠금과 DB 연결을 쥔다. 같은 주문의 요청이 엇갈려 취소된 결제로 주문을 다시 잡아 두는 일을 막기 위해서다. 잔액 행은 `order`의 답을 받은 뒤에 잠그므로 그동안 충전은 막히지 않는다.
 - admission 호출은 port `OrderPaymentSender`(`domain`)와 구현 `HttpOrderPaymentSender`(`storage`)다. `KRW`가 아닌 금액을 받으면 차감하지 않고 `502`다.
@@ -651,6 +666,29 @@ Kafka 발행([#422][issue-422], [#445][issue-445]):
 
 (근거: [#4][issue-4])
 
+## 서비스를 함께 띄우는 테스트
+
+`e2e/`는 서비스 둘 이상을 실제로 띄워 함께 검증하는 테스트의 독립 빌드다(e2e = end to end, 끝에서 끝까지). 서비스의 테스트는 상대 서비스를 가짜로 대신한다. 그래서 두 서비스가 서로 다른 시점에 끝내는 일(결제 확정, Kafka 발행, 주문 반영)이 실제로 맞물리는지는 볼 수 없다([#472][issue-472]).
+
+- 서비스의 코드를 참조하지 않는다. `payment`와 `order`의 실행 jar(`bootJar`)를 만들어 각각 프로세스로 띄우고, 운영과 같이 환경 변수로 설정한다. 두 서비스는 `application.yml`과 `db/migration`의 경로가 같아서 한 JVM에 함께 띄울 수 없다.
+- 띄우는 것: PostgreSQL 하나(Docker 컨테이너, database는 서비스마다 하나), Kafka broker 하나(embedded), `order` 한 프로세스, `payment` 두 프로세스. `gateway`, `auth`, `catalog`는 띄우지 않는다. 내부 토큰은 테스트가 서명하고, `catalog`는 가짜 서버가 대신한다.
+- `payment`는 `order`를 proxy(`OrderProxy`)를 거쳐 호출한다. proxy가 `order`의 답을 버리거나 늦춰서 "`order`는 처리했는데 `payment`는 답을 못 받았다"를 만든다. 두 서비스의 코드는 바꾸지 않는다.
+- 고정된 시간만큼 기다리지 않는다. 제한 시간(30초) 안에서 최종 상태를 반복해 확인하고(`eventually`), 시간이 지나면 주문, 결제, outbox, 원장, topic의 내용을 함께 출력하고 실패한다. 서비스의 로그는 `e2e/build/service-logs/`에 남는다.
+- 확인하는 것(`PaymentOrderTest`)
+  - 결제하면 결제와 주문이 모두 `PAID`가 되고, 같은 결과를 다시 받아도(메시지 재발행, 결제 재요청) 차감은 한 건이다.
+  - 잔액이 부족하면 차감 없이 결제가 취소되고 주문은 `PENDING`으로 돌아와 다시 결제할 수 있다.
+  - `order`의 답을 못 받아 끊긴 결제는 차감 없이 취소되고, 주문은 `PENDING`으로 돌아온 뒤 기한이 지나면 `EXPIRED`가 된다.
+  - 처리 중인 결제는 기준 시간이 지나도 취소되지 않고 `PAID`로 끝난다.
+  - `payment` 인스턴스가 둘이어도 끊긴 결제는 한 번만 취소된다.
+- 기다릴 수 없는 시간은 줄였다. 끊긴 결제의 기준 시간(`PAYMENT_STALE_AFTER`)은 2초로 띄우고, 주문의 결제 가능 시간(30분)은 테스트가 DB의 만료 시각을 과거로 옮겨 대신한다.
+
+```bash
+cd e2e
+./gradlew test   # payment와 order의 bootJar를 먼저 만든다. Docker가 필요하다
+```
+
+CI는 `e2e/`, `payment/`, `order/`, `libs/outbox/`가 바뀌면 이 테스트를 실행한다.
+
 ## 문서
 
 결정과 그 근거는 이슈와 PR에 기록한다. [이슈 목록][issues]에서 볼 수 있다.
@@ -719,6 +757,7 @@ Kafka 발행([#422][issue-422], [#445][issue-445]):
 [issue-457]: https://github.com/tlswltjq/esd-platform/issues/457
 [issue-466]: https://github.com/tlswltjq/esd-platform/issues/466
 [issue-471]: https://github.com/tlswltjq/esd-platform/issues/471
+[issue-472]: https://github.com/tlswltjq/esd-platform/issues/472
 [issue-474]: https://github.com/tlswltjq/esd-platform/issues/474
 [issue-476]: https://github.com/tlswltjq/esd-platform/issues/476
 [issue-477]: https://github.com/tlswltjq/esd-platform/issues/477
