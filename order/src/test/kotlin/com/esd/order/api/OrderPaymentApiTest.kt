@@ -152,8 +152,25 @@ class OrderPaymentApiTest(
 
         assertEquals("PENDING", awaitStatus(placed, "PENDING"))
         awaitConsumed()
+        // 두 번째 CANCELED는 그대로 두는 것이지 넘기는 것이 아니다. dead letter topic에 남지 않는다.
+        assertEquals(emptyList<String>(), TestKafka.read("$TOPIC.dlt").filter { it.key() == placed.orderId }.map { it.value() })
         assertEquals(200, admit(placed, newPaymentId()).statusCode())
         assertEquals("PAYMENT_PROCESSING", status(placed))
+    }
+
+    @Test
+    @DisplayName("없는 주문의 CANCELED는 되돌릴 것이 없어 그대로 끝낸다. 없는 주문의 PAID, FAILED는 넘겨서 dead letter topic에 남긴다")
+    fun ignoresCanceledOfMissingOrder() {
+        val missing = place("pay-result-11").copy(orderId = "ord_" + UUID.randomUUID().toString().replace("-", ""))
+
+        publishResult(missing, newPaymentId(), "CANCELED")
+        publishResult(missing, newPaymentId(), "PAID")
+        publishResult(missing, newPaymentId(), "FAILED")
+        awaitConsumed()
+
+        val dead = TestKafka.read("$TOPIC.dlt").filter { it.key() == missing.orderId }.map { it.value() }
+        assertEquals(2, dead.size, dead.toString())
+        assertTrue(dead.any { it.contains("\"PAID\"") } && dead.any { it.contains("\"FAILED\"") }, dead.toString())
     }
 
     @Test

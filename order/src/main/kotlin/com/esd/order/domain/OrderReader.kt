@@ -14,9 +14,6 @@ class OrderReader(
         return orderRepository.find(orderId, buyerId) ?: throw OrderNotFoundException()
     }
 
-    // 주문의 지금 상태. 없는 주문은 OrderNotFoundException이다.
-    fun getStatus(orderId: OrderId): OrderStatus = orderRepository.findPaymentState(orderId)?.status ?: throw OrderNotFoundException()
-
     // 그 구매자의 주문을 최근 순으로 한 페이지 읽는다. 생성 시각이 같으면 id 역순이다.
     fun findPage(buyerId: AccountId, query: PageQuery): OrderPage = orderRepository.findPage(buyerId, query)
 }
