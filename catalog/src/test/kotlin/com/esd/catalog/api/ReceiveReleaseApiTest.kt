@@ -230,7 +230,6 @@ class ReceiveReleaseApiTest(
         assertTrue(releaseJpaRepository.existsById(id))
         val pending = awaitAttempted(id)
         assertNull(pending.publishedAt)
-        assertNull(pending.failedAt)
         assertTrue(FakeStudio.receivedFor(id).isEmpty())
 
         FakeStudio.failPublish = false

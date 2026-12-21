@@ -194,7 +194,6 @@ class ReleaseRequestApiTest(
         val pending = outboxStore.findByKey(projectId).single { it.type == "RELEASE_REQUEST" }
         assertEquals(1, pending.attempts)
         assertNull(pending.publishedAt)
-        assertNull(pending.failedAt)
         // 창작자는 출시 요청 조회와 프로젝트 조회로 상태를 확인한다. 행 잠금이 풀려 있다.
         assertEquals("REQUESTED", field(studio.get("/projects/$projectId/release-requests/$id"), "status"))
         assertTrue(studio.get("/projects/$projectId").body().contains("\"releaseRequest\":{\"id\":\"$id\",\"status\":\"REQUESTED\""))

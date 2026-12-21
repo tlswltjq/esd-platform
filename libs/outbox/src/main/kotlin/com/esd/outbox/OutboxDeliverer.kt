@@ -33,9 +33,6 @@ class OutboxDeliverer(
             outboxSender.send(message)
             outboxStore.markPublished(message.id, now)
             Delivery.DELIVERED
-        } catch (e: OutboxRejectedException) {
-            outboxStore.markFailed(message.id, e.status, now)
-            Delivery.REJECTED
         } catch (e: OutboxUnavailableException) {
             // 간격은 실패를 안 지금부터 센다. 보내기 전의 시각(now)으로 세면, 발행이 broker를 기다리다 실패했을 때(최대 5초)
             // 짧은 간격(1초, 2초)은 이미 지나 있어서 간격 없이 다시 보내게 된다.

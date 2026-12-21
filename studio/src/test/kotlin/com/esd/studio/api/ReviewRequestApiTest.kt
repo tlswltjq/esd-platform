@@ -103,7 +103,6 @@ class ReviewRequestApiTest(
         assertEquals("REVIEW_REQUEST", row.type)
         assertEquals(1, row.attempts)
         assertNotNull(row.publishedAt)
-        assertNull(row.failedAt)
         // 발행한 본문은 outbox에 저장한 payload 그대로다.
         assertEquals(row.payload, FakeReview.receivedFor(field(response, "id")).single().body)
     }
@@ -123,7 +122,6 @@ class ReviewRequestApiTest(
         val pending = outboxStore.findByKey(projectId).single()
         assertEquals(1, pending.attempts)
         assertNull(pending.publishedAt)
-        assertNull(pending.failedAt)
         assertTrue(pending.nextAttemptAt.isAfter(pending.createdAt))
 
         // 다음 시도 시각 전에는 relay가 집지 않는다.

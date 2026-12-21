@@ -28,8 +28,6 @@ class KafkaOutboxPublisherTest {
         attempts = 0,
         nextAttemptAt = Instant.parse("2026-12-19T00:00:00.123456Z"),
         publishedAt = null,
-        failedAt = null,
-        failedStatus = null,
     )
 
     // key, payload, header(event-id, event-type, occurred-at)를 그대로 싣는다.
