@@ -2,8 +2,6 @@ package com.esd.order.application
 
 import com.esd.order.domain.OrderPaymentResultApplier
 import com.esd.order.domain.OrderPaymentValidator
-import com.esd.order.domain.OrderReader
-import com.esd.order.domain.OrderStatus
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 
@@ -12,14 +10,12 @@ import org.springframework.transaction.annotation.Transactional
 class ApplyPaymentResult(
     private val orderPaymentValidator: OrderPaymentValidator,
     private val orderPaymentResultApplier: OrderPaymentResultApplier,
-    private val orderReader: OrderReader,
 ) {
-    // 상태 전환과 그 주문의 조회를 한 트랜잭션으로 묶는다. 응답의 상태가 전환한 뒤의 값이다.
+    // 돌려주는 값은 없다. 받는 쪽(PaymentResultConsumer)은 Kafka 메시지라 답할 곳이 없다.
+    // 적용한 뒤 주문을 다시 읽지 않는다. 읽으면 그대로 끝내야 할 "없는 주문의 CANCELED"가 OrderNotFoundException이 된다(#471).
     @Transactional
-    fun execute(orderId: String, paymentId: String?, outcome: String?): OrderStatus {
+    fun execute(orderId: String, paymentId: String?, outcome: String?) {
         val request = orderPaymentValidator.validateResult(orderId, paymentId, outcome)
         orderPaymentResultApplier.apply(request)
-
-        return orderReader.getStatus(request.orderId)
     }
 }
