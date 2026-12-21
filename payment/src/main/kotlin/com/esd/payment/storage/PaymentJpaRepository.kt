@@ -1,11 +1,14 @@
 package com.esd.payment.storage
 
 import jakarta.persistence.LockModeType
+import jakarta.persistence.QueryHint
 import java.time.Instant
+import org.springframework.data.domain.Limit
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Lock
 import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
+import org.springframework.data.jpa.repository.QueryHints
 import org.springframework.data.repository.query.Param
 
 interface PaymentJpaRepository : JpaRepository<PaymentEntity, String> {
@@ -32,31 +35,20 @@ interface PaymentJpaRepository : JpaRepository<PaymentEntity, String> {
     @Query("select p from PaymentEntity p where p.orderId = :orderId and p.accountId = :accountId and p.status <> 'CANCELED'")
     fun findActive(@Param("orderId") orderId: String, @Param("accountId") accountId: String): PaymentEntity?
 
-    // 그 계정이 그 주문에 만든 취소된 결제 가운데 가장 최근에 만든 것.
-    @Query(
-        value = """
-            select * from payment
-            where order_id = :orderId and account_id = :accountId and status = 'CANCELED'
-            order by created_at desc, id desc
-            limit 1
-        """,
-        nativeQuery = true,
-    )
-    fun findLastCanceled(@Param("orderId") orderId: String, @Param("accountId") accountId: String): PaymentEntity?
+    // 그 계정이 그 주문에 만든 그 상태의 결제 가운데 가장 최근에 만든 것.
+    fun findFirstByOrderIdAndAccountIdAndStatusOrderByCreatedAtDescPaymentIdDesc(
+        orderId: String,
+        accountId: String,
+        status: String,
+    ): PaymentEntity?
 
-    // createdAt이 before 이전인 PROCESSING 결제 가운데 가장 오래된 하나를 잠그고 읽는다.
-    // 다른 트랜잭션이 잠근 행은 건너뛴다(skip locked). 지금 처리 중인 결제는 PaymentProcessor가 잠그고 있어 여기에 잡히지 않는다.
-    @Query(
-        value = """
-            select * from payment
-            where status = 'PROCESSING' and created_at <= :before
-            order by created_at
-            limit 1
-            for update skip locked
-        """,
-        nativeQuery = true,
-    )
-    fun findStaleForUpdate(@Param("before") before: Instant): PaymentEntity?
+    // createdAt이 before 이전인 PROCESSING 결제를 오래된 순으로 잠그고 읽는다. 몇 건을 읽을지는 limit으로 준다.
+    // 다른 트랜잭션이 잠근 행은 건너뛴다(for update skip locked). lock timeout -2가 skip locked를 뜻한다.
+    // 지금 처리 중인 결제는 PaymentProcessor가 잠그고 있어 여기에 잡히지 않는다.
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @QueryHints(QueryHint(name = "jakarta.persistence.lock.timeout", value = "-2"))
+    @Query("select p from PaymentEntity p where p.status = 'PROCESSING' and p.createdAt <= :before order by p.createdAt")
+    fun findStaleForUpdate(@Param("before") before: Instant, limit: Limit): List<PaymentEntity>
 
     // 행을 잠그고 읽는다(select ... for update). 트랜잭션이 끝날 때까지 같은 결제의 다른 요청은 여기서 기다린다.
     @Lock(LockModeType.PESSIMISTIC_WRITE)

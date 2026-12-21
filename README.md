@@ -534,6 +534,7 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 - 그래서 규칙 2에 예외가 하나 있다. Data Access는 port와 `domain`의 값, 예외를 참조할 수 있다. Presentation, Business, Implement class(`@Component`)는 참조하지 않는다.
 - DB, 파일 저장소, 메일에는 인터페이스를 따로 만들지 않는다.
 - DB 접근은 `storage`의 `<이름>Repository`가 맡는다([#419][issue-419]). Repository는 Spring Data JPA interface(`<이름>JpaRepository`)를 감싼 class고 `domain` 값을 받고 돌려준다. Entity와 `domain` 값의 변환, Spring Data type(`PageRequest`, `Sort`), DB 예외를 `domain` 예외로 바꾸는 일을 Repository가 한다. Implement는 Entity, `...JpaRepository`, Spring Data, JPA, Hibernate, DB 예외를 참조하지 않는다. Repository를 그대로 호출만 하는 Implement는 만들지 않는다. 다른 Implement가 Repository를 직접 쓴다. Business가 쓰는 Implement만 얇게 남는다(Business는 Repository를 직접 쓰지 못한다). 이 규칙은 `LayerRulesTest`가 검사한다(모든 서비스).
+- 쿼리는 JPA로 쓴다(메서드 이름 쿼리, JPQL `@Query`, `@Lock`). native query는 JPA로 쓸 수 없을 때만 쓴다([#509][issue-509]). 지금 native인 것은 "없으면 넣기"와 "버전이 높을 때만 덮어쓰기"(한 문장 upsert)뿐이다. `libs/outbox`의 `OutboxStore`와 `store`의 `ProductSearchRepository`는 JPA 대신 `JdbcClient`를 쓴다. library는 Entity에 기대지 않으려는 것이고, 검색은 조건에 따라 where 절이 달라져서다.
 
 (근거: [#1][issue-1])
 
@@ -815,4 +816,5 @@ CI는 `e2e/`, `payment/`, `order/`, `libs/outbox/`가 바뀌면 이 테스트를
 [issue-495]: https://github.com/tlswltjq/esd-platform/issues/495
 [issue-497]: https://github.com/tlswltjq/esd-platform/issues/497
 [issue-492]: https://github.com/tlswltjq/esd-platform/issues/492
+[issue-509]: https://github.com/tlswltjq/esd-platform/issues/509
 [issues]: https://github.com/tlswltjq/esd/issues?q=is%3Aissue
