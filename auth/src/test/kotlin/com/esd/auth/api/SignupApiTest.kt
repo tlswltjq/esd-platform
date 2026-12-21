@@ -1,6 +1,6 @@
 package com.esd.auth.api
 
-import com.esd.auth.PostgresTestConfiguration
+import com.esd.auth.MySqlTestConfiguration
 import com.esd.auth.storage.AccountJpaRepository
 import java.net.URI
 import java.net.http.HttpClient
@@ -24,11 +24,11 @@ import org.springframework.boot.test.web.server.LocalServerPort
 import org.springframework.context.annotation.Import
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder
 
-// 실제 포트에 서버를 띄우고 HTTP로 가입을 요청한다. DB는 컨테이너의 PostgreSQL이다.
+// 실제 포트에 서버를 띄우고 HTTP로 가입을 요청한다. DB는 컨테이너의 MySQL이다.
 // 테스트끼리 DB를 같이 쓰므로 테스트마다 다른 이메일을 쓴다.
 @Tag("db")
 @ExtendWith(OutputCaptureExtension::class)
-@Import(PostgresTestConfiguration::class)
+@Import(MySqlTestConfiguration::class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class SignupApiTest(
     @param:LocalServerPort private val port: Int,

@@ -52,7 +52,7 @@ class AccountEntity(
     }
 
     companion object {
-        // V4__login_id_and_account_type.sql의 유일 제약 이름. 제약 위반이 어느 중복인지 알아보는 데 쓴다.
+        // V1__create_account.sql의 유일 제약 이름. 제약 위반이 어느 중복인지 알아보는 데 쓴다.
         const val UNIQUE_LOGIN_ID_CONSTRAINT = "uq_account_login_id"
         const val UNIQUE_TYPE_EMAIL_CONSTRAINT = "uq_account_type_email"
     }

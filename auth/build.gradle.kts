@@ -47,8 +47,8 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-data-jpa")
     // 테이블은 Flyway 마이그레이션으로 만든다.
     implementation("org.springframework.boot:spring-boot-starter-flyway")
-    runtimeOnly("org.flywaydb:flyway-database-postgresql")
-    runtimeOnly("org.postgresql:postgresql")
+    runtimeOnly("org.flywaydb:flyway-mysql")
+    runtimeOnly("com.mysql:mysql-connector-j")
     // 비밀번호 해시(BCrypt)만 쓴다. Spring Security의 필터와 자동 설정은 들이지 않는다.
     // 인증(누가 불렀는가)과 권한(이 경로를 써도 되는가). 내부 토큰을 확인하는 필터를 여기에 건다.
     // 비밀번호 해시(BCrypt)에 쓰는 spring-security-crypto도 여기에 들어 있다.
@@ -62,9 +62,9 @@ dependencies {
     implementation("io.micrometer:micrometer-tracing-bridge-brave")
 
     testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")
-    // 테스트에서 PostgreSQL을 Docker 컨테이너로 띄운다.
+    // 테스트에서 MySQL을 Docker 컨테이너로 띄운다.
     testImplementation("org.springframework.boot:spring-boot-testcontainers")
-    testImplementation("org.testcontainers:testcontainers-postgresql")
+    testImplementation("org.testcontainers:testcontainers-mysql")
     // 레이어 참조 규칙 검사. Spring Boot BOM 밖이라 버전을 직접 적는다.
     testImplementation("com.tngtech.archunit:archunit:1.4.1")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")

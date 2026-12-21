@@ -1,6 +1,6 @@
 package com.esd.auth.api
 
-import com.esd.auth.PostgresTestConfiguration
+import com.esd.auth.MySqlTestConfiguration
 import com.esd.auth.application.EnsureReviewerAccount
 import com.esd.auth.domain.AccountId
 import com.esd.auth.domain.AccountType
@@ -35,7 +35,7 @@ private const val PASSWORD = "boot-reviewer-password"
 // 심사자 계정 설정을 준 채로 서버를 띄운다. 기동이 끝났을 때 계정이 있어야 한다.
 @Tag("db")
 @ExtendWith(OutputCaptureExtension::class)
-@Import(PostgresTestConfiguration::class)
+@Import(MySqlTestConfiguration::class)
 @SpringBootTest(
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
     properties = [
@@ -119,8 +119,8 @@ class ReviewerBootstrapTest(
     @Test
     @DisplayName("같은 계정의 저장이 겹쳐도(앞의 것이 커밋되기 전에 뒤의 것이 온다) 하나만 저장되고 나머지는 예외 없이 false를 받는다")
     fun overlappingInsertsDoNotFail() {
-        // 충돌 대상을 login_id로만 적은 on conflict는 여기서 (type, email)의 유일 제약 위반으로 실패한다(#465).
-        // 그 위반은 드물게 난다(로컬에서 겹친 insert의 3% 정도). 그래서 여러 번 되풀이한다.
+        // 유일 제약이 둘(login_id, type과 email)이라 겹친 insert가 어느 쪽에서 기다리든 예외 없이 끝나야 한다(#465).
+        // 어긋나는 일은 드물게 난다. 그래서 여러 번 되풀이한다.
         val pool = java.util.concurrent.Executors.newFixedThreadPool(6)
         try {
             repeat(60) { round ->

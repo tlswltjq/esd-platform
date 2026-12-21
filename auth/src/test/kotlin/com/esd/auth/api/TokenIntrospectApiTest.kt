@@ -1,6 +1,6 @@
 package com.esd.auth.api
 
-import com.esd.auth.PostgresTestConfiguration
+import com.esd.auth.MySqlTestConfiguration
 import com.esd.auth.domain.AccessTokenIssuer
 import com.esd.auth.domain.AccountAppender
 import com.esd.auth.domain.AccountType
@@ -32,7 +32,7 @@ import org.springframework.context.annotation.Import
 // 실제 포트에 서버를 띄우고 HTTP로 로그인한 뒤, 받은 토큰을 검사 API에 묻는다.
 @Tag("db")
 @ExtendWith(OutputCaptureExtension::class)
-@Import(PostgresTestConfiguration::class)
+@Import(MySqlTestConfiguration::class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class TokenIntrospectApiTest(
     @param:LocalServerPort private val port: Int,
