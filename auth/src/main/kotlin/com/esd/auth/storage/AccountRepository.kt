@@ -42,6 +42,14 @@ class AccountRepository(
         }
     }
 
+    // 유일 제약(로그인 아이디, 타입과 이메일)에 걸리지 않으면 저장하고 true를 돌려준다. 걸리면 아무것도 하지 않고 false다(#465).
+    // 같은 계정의 저장이 동시에 와도 하나만 true를 받고, 나머지는 예외 없이 false를 받는다.
+    // 어느 것이 겹쳤는지는 알려 주지 않는다. false를 받은 쪽이 읽어서 가른다.
+    fun appendIfAbsent(accountId: AccountId, account: NewAccount, createdAt: Instant): Boolean =
+        accountJpaRepository.insertIfAbsent(
+            accountId.value, account.loginId, account.type.name, account.email, account.passwordHash, createdAt,
+        ) == 1
+
     fun existsByLoginId(loginId: String): Boolean = accountJpaRepository.existsByLoginId(loginId)
 
     fun existsByTypeAndEmail(type: AccountType, email: String): Boolean = accountJpaRepository.existsByTypeAndEmail(type.name, email)

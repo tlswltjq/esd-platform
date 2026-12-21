@@ -17,4 +17,9 @@ class AccountAppender(
         accountRepository.append(accountId, account, Instant.now(clock))
         return accountId
     }
+
+    // 기존 계정과 겹치지 않으면 저장하고 true를 돌려준다. 로그인 아이디나 (타입, 이메일)이 겹치면 저장하지 않고 false다.
+    // 확인과 저장이 DB의 한 문장이라, 같은 계정의 저장이 동시에 와도 하나만 true를 받고 나머지는 예외 없이 false를 받는다.
+    fun appendIfAbsent(account: NewAccount): Boolean =
+        accountRepository.appendIfAbsent(AccountId.generate(), account, Instant.now(clock))
 }

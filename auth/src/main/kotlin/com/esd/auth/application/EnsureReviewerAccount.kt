@@ -1,10 +1,6 @@
 package com.esd.auth.application
 
-import com.esd.auth.domain.AccountAppender
-import com.esd.auth.domain.AccountType
-import com.esd.auth.domain.DuplicateAccountChecker
-import com.esd.auth.domain.NewAccount
-import com.esd.auth.domain.PasswordHasher
+import com.esd.auth.domain.ReviewerAccountCreator
 import com.esd.auth.domain.SignupInputValidator
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -14,9 +10,7 @@ import org.springframework.transaction.annotation.Transactional
 @Service
 class EnsureReviewerAccount(
     private val signupInputValidator: SignupInputValidator,
-    private val duplicateAccountChecker: DuplicateAccountChecker,
-    private val passwordHasher: PasswordHasher,
-    private val accountAppender: AccountAppender,
+    private val reviewerAccountCreator: ReviewerAccountCreator,
 ) {
     // 새로 만들었으면 true, 이미 있어서 그대로 두었으면 false를 돌려준다.
     // 값의 규칙은 가입과 같다. 타입만 가입에서 고를 수 없는 REVIEWER로 정해져 있다.
@@ -26,13 +20,6 @@ class EnsureReviewerAccount(
         val email = signupInputValidator.normalizeEmail(rawEmail)
         signupInputValidator.validatePassword(rawPassword)
 
-        // 이미 있으면 비밀번호와 이메일을 덮어쓰지 않는다. 기동할 때마다 결과가 같다.
-        if (duplicateAccountChecker.reviewerExists(loginId)) {
-            return false
-        }
-        duplicateAccountChecker.checkEmail(AccountType.REVIEWER, email)
-
-        accountAppender.append(NewAccount(loginId, AccountType.REVIEWER, email, passwordHasher.hash(rawPassword)))
-        return true
+        return reviewerAccountCreator.createIfAbsent(loginId, email, rawPassword)
     }
 }

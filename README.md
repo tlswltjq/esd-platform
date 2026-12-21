@@ -209,7 +209,7 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 오류 코드의 목록은 `auth`의 `api/ErrorCode.kt`에 있다.
 
 - 계정에는 타입이 하나 있고 바꿀 수 없다. 가입할 때는 `MEMBER`(구매자)와 `CREATOR`(창작자) 중에서 고른다. 둘을 겸하려면 계정을 둘 만든다.
-- `REVIEWER`(심사자) 타입도 있지만 가입으로는 고를 수 없다. 가입 요청에 적으면 없는 타입과 똑같이 `400`이다. 심사자 계정은 `auth`가 기동할 때 환경 변수(`REVIEWER_LOGIN_ID`, `REVIEWER_EMAIL`, `REVIEWER_PASSWORD`)에 적힌 값으로 만든다. 값의 규칙은 가입과 같다. 이미 있는 아이디면 그대로 두고 비밀번호도 바꾸지 않는다. 그 아이디를 다른 타입의 계정이 쓰고 있으면 뜨지 않는다([#326][issue-326]). 운영자 타입은 없다.
+- `REVIEWER`(심사자) 타입도 있지만 가입으로는 고를 수 없다. 가입 요청에 적으면 없는 타입과 똑같이 `400`이다. 심사자 계정은 `auth`가 기동할 때 환경 변수(`REVIEWER_LOGIN_ID`, `REVIEWER_EMAIL`, `REVIEWER_PASSWORD`)에 적힌 값으로 만든다. 값의 규칙은 가입과 같다. 이미 있는 아이디면 그대로 두고 비밀번호도 바꾸지 않는다. 있는지 확인하고 만드는 일은 DB의 한 문장(`insert ... on conflict do nothing`)이라 인스턴스 둘이 동시에 처음 기동해도 하나만 만들고 둘 다 뜬다([#465][issue-465]). 그 아이디를 다른 타입의 계정이 쓰고 있으면 뜨지 않는다([#326][issue-326]). 운영자 타입은 없다.
 - 로그인 아이디는 사람이 로그인할 때 치는 값이다. 영문 소문자, 숫자, 밑줄로 4~20자이고 전체에서 유일하다. 대문자로 보내면 소문자로 바꿔 저장한다.
 - 이메일은 로그인에 쓰지 않는다. 같은 타입 안에서만 유일해서, 한 이메일로 구매자 계정과 창작자 계정을 따로 가질 수 있다. 이메일이 본인 것인지 확인하는 절차는 아직 없다.
 - 비밀번호는 12자 이상이고 UTF-8로 72바이트 이하다. 하한은 원본과 같고, 상한은 BCrypt가 앞 72바이트만 쓰기 때문이다.
@@ -711,6 +711,7 @@ Kafka 발행([#422][issue-422], [#445][issue-445]):
 [issue-461]: https://github.com/tlswltjq/esd-platform/issues/461
 [issue-463]: https://github.com/tlswltjq/esd-platform/issues/463
 [issue-464]: https://github.com/tlswltjq/esd-platform/issues/464
+[issue-465]: https://github.com/tlswltjq/esd-platform/issues/465
 [issue-466]: https://github.com/tlswltjq/esd-platform/issues/466
 [issue-467]: https://github.com/tlswltjq/esd-platform/issues/467
 [issues]: https://github.com/tlswltjq/esd/issues?q=is%3Aissue
