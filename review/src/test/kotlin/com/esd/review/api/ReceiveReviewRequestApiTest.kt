@@ -80,6 +80,15 @@ class ReceiveReviewRequestApiTest(
             "스냅샷 없음" to { id: String -> """{"reviewRequestId":"$id","requestedAt":"2026-12-15T01:02:03Z"}""" },
             "읽을 수 없는 요청 시각" to { id: String -> body(id).replace("2026-12-15T01:02:03.123456Z", "어제") },
             "빠진 필드" to { id: String -> body(id).replace("\"buildChecksum\": \"${"a".repeat(64)}\"", "\"buildChecksum\": null") },
+            // snapshot 안의 type이 틀려도 심사 요청 id는 읽을 수 있어 거절한다(#466).
+            "type이 틀린 필드" to { id: String -> body(id).replace("\"contentVersion\": 3", "\"contentVersion\": \"셋\"") },
+            "객체가 온 필드" to { id: String -> body(id).replace("\"price\": 12000", "\"price\": {}") },
+            "객체가 아닌 스냅샷" to { id: String -> """{"reviewRequestId":"$id","requestedAt":"2026-12-15T01:02:03Z","snapshot":[1]}""" },
+            // 변환할 수 있는 값이어도 type이 다르면 거절한다. 숫자 자리의 숫자 문자열, 문자열 자리의 숫자다.
+            "숫자 문자열" to { id: String -> body(id).replace("\"contentVersion\": 3", "\"contentVersion\": \"3\"") },
+            "소수" to { id: String -> body(id).replace("\"price\": 12000", "\"price\": 12000.0") },
+            "문자열 자리의 숫자" to { id: String -> body(id).replace("\"currency\": \"KRW\"", "\"currency\": 1") },
+            "문자열이 아닌 장르" to { id: String -> body(id).replace("\"genres\": [", "\"genres\": [1, ") },
         )
         cases.forEach { (case, make) ->
             val id = newId("rvw")
