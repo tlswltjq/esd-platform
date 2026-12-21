@@ -296,7 +296,7 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 - 판정 결과의 전달은 outbox와 Kafka다([#408][issue-408], [#448][issue-448]). 판정과 같은 transaction에 table `outbox`의 한 행을 넣고, 커밋한 직후 topic `review.review-decided`에 한 번 발행한다(key는 심사 요청 id). 실패하면 relay(scheduler)가 `REVIEW_OUTBOX_INTERVAL`(기본 1초)마다 다시 발행한다. `studio`가 그 topic을 읽는다. 그래서 broker나 `studio`가 꺼져 있어도 판정은 저장되고 응답은 `200`이다. `review`는 이제 `studio`를 HTTP로 호출하지 않아 `STUDIO_URL`, `STUDIO_INTERNAL_TOKEN_*`가 없다. 이전의 `502`(`REVIEW-008`)는 없어졌다.
   - 심사 행의 잠금을 쥔 채 `studio`를 호출하지 않는다. `studio`만 결과를 갖고 `review`에는 판정이 없는 경우도 생기지 않는다.
   - outbox의 key는 심사 요청 id다. 판정은 심사마다 한 번이라 key마다 행이 하나다. 이미 같은 판정이 있어 그대로 답하는 `200`에서는 행을 넣지 않는다.
-  - 연결 실패, timeout, `5xx`는 1초부터 두 배씩(최대 5분) 간격을 늘려 다시 시도한다. `4xx`는 다시 시도하지 않고 `failed_at`, `failed_status`를 남긴다. 이때 `review`의 판정은 그대로고 `studio`의 심사 요청은 진행 중으로 남는다. 다시 발행하는 수단은 아직 없다.
+  - broker에 닿지 못하거나 timeout이면 1초부터 두 배씩(최대 5분) 간격을 늘려 다시 발행한다. 발행될 때까지 계속한다. Kafka에는 받는 쪽의 거절이 없어서 다시 발행하지 않는 실패는 없고, HTTP 때 `4xx`를 적던 `failed_at`, `failed_status`는 없앴다([#457][issue-457]).
   - 전달이 끝나기 전에는 `review`는 판정됨, `studio`는 진행 중으로 잠시 다르다.
   - outbox와 relay는 `payment`와 함께 `libs/outbox`를 쓴다([공유 library](#공유-library)). `review`에는 종류와 payload를 정하는 `OutboxAppender`(`domain`)와 topic을 고르는 `KafkaOutboxSender`(`storage`)만 있다.
 - 심사자는 `auth`가 기동할 때 만든 계정으로 로그인해 게이트웨이로 이 경로를 쓴다([#335][issue-335]). 창작자나 일반 회원의 토큰으로 부르면 게이트웨이는 넘기고 `review`가 `403`으로 답한다.
@@ -526,6 +526,8 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 | `storage` | Data Access | `...Entity`, `...Repository`(`domain` 값을 받고 돌려준다), `...JpaRepository`(Spring Data JPA interface). port의 구현은 `Http` + port 이름 (`HttpCatalogProductReader`, `HttpReleaseSender`) |
 
 - Business 클래스는 `@Service`이고 공개 메서드는 `execute` 하나다. 그 기능의 흐름만 적는다. 조건 판단, 값 조립, 반복, 예외를 잡아 다시 처리하는 일은 Implement로 내린다.
+  - 흐름으로 읽히는 한 줄 셋은 Business에 둔다([#457][issue-457]). 이미 처리한 요청이면 바로 끝낸다(`CreateOrder`의 `orderPlacer.findPlaced(...)?.let { return it }`). 결과가 있을 때만 다음 단계를 호출한다(`ApproveReview`의 `reviewDecider.approve(...)?.let { outboxAppender.appendReviewResult(it) }`). domain 값을 만든다(`RegisterAccount`의 `NewAccount(...)`).
+  - 이 셋에서도 조건을 따지는 규칙(무엇이 중복인지, 언제 성립하는지)은 Implement에 있다. Business가 값을 비교하거나 조건을 조합해 예외를 던지면 Implement로 내린다.
 - Implement의 이름은 table이 아니라 업무에서 하는 일로 짓는다(`OrderPlacer` = 주문을 넣는다, `OrderableProductFinder` = 주문할 수 있는 상품을 찾는다). `...Reader`, `...Appender`, `...Updater`는 조회나 저장만 할 때 쓴다. 판단이 들어가면 그 판단을 이름으로 가진 Implement를 따로 둔다([#415][issue-415], [#440][issue-440]).
   - 조회·저장으로 보는 것: 없으면 예외를 던진다, id와 시각을 채운다, 소유자 조건으로 조회한다(`OrderReader.get(buyerId, ...)`), 없을 때만 저장하고 결과만 돌려준다(`appendIfAbsent`), 행을 잠근다.
   - 판단: 업무 규칙 때문에 결과가 갈리는 것이다(거절, 무시, 멱등 처리, 충돌). 예: `OrderPaymentAdmitter`(결제해도 되는 주문인지 보고 받아들인다), `WalletBalanceChanger`(한도와 잔액 부족을 보고 잔액을 바꾼다), `ReviewRequestCloser`(심사 요청을 끝 상태로 바꾼다).
@@ -535,6 +537,7 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 - 트랜잭션은 Business에서 연다(`execute`의 `@Transactional`). 여러 DB 작업을 하나로 묶어야 할 때만 연다.
   - 한 기능이 커밋을 여러 번 해야 하면 Business에는 열지 않고, 단계를 맡은 Implement의 메서드에 `@Transactional`을 둔다. Business에는 단계의 순서만 남는다. `TransactionTemplate`은 Business에 쓰지 않는다. 예: `payment`의 `PayOrder`는 `PaymentStarter.startIfAbsent`와 `PaymentProcessor.process`가 각자 커밋한다.
   - 이런 Business에는 `@Transactional`을 붙이면 안 되는 이유를 주석으로 적는다. 붙이면 Implement의 트랜잭션이 거기에 합쳐져 커밋이 한 번이 된다.
+  - Data Access에는 `@Transactional`을 두지 않는다. 예외는 하나다. 트랜잭션 밖에서 실행하는 SQL 한 문장(`@Modifying`)은 그 문장이 트랜잭션이어야 실행되므로 JPA repository의 그 메서드에 붙인다. `store`의 `ProductJpaRepository.upsertIfNewer`가 그렇다. 동기화는 `catalog` 호출 사이에 트랜잭션을 열지 않는다.
 - 참조 규칙과 패키지 배치는 테스트(`LayerRulesTest`, ArchUnit)가 검사한다.
 
 (근거: [#4][issue-4], [#306][issue-306])
@@ -566,7 +569,7 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 
 서비스가 준비할 것:
 
-- table `outbox`를 만드는 migration(컬럼은 `payment`의 `V3__create_outbox.sql`과 같다). migration은 서비스마다 버전 번호가 달라 library에 두지 않는다.
+- table `outbox`를 만드는 migration(컬럼은 `payment`의 `V3__create_outbox.sql`에서 `failed_at`, `failed_status`를 뺀 것이다. `V5__drop_outbox_failed.sql`). migration은 서비스마다 버전 번호가 달라 library에 두지 않는다.
 - `OutboxSender`를 구현한 bean 하나(`storage/KafkaOutboxSender`).
 - 설정 `esd.outbox.enabled`, `esd.outbox.interval`. 환경 변수 이름은 서비스의 `application.yml`이 정한다(`PAYMENT_OUTBOX_*`, `REVIEW_OUTBOX_*`, `STUDIO_OUTBOX_*`, `CATALOG_OUTBOX_*`).
 
@@ -712,6 +715,7 @@ Kafka 발행([#422][issue-422], [#445][issue-445]):
 [issue-463]: https://github.com/tlswltjq/esd-platform/issues/463
 [issue-464]: https://github.com/tlswltjq/esd-platform/issues/464
 [issue-465]: https://github.com/tlswltjq/esd-platform/issues/465
+[issue-457]: https://github.com/tlswltjq/esd-platform/issues/457
 [issue-466]: https://github.com/tlswltjq/esd-platform/issues/466
 [issue-467]: https://github.com/tlswltjq/esd-platform/issues/467
 [issues]: https://github.com/tlswltjq/esd/issues?q=is%3Aissue

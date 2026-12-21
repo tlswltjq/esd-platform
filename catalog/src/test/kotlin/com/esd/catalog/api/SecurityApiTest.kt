@@ -32,10 +32,10 @@ class SecurityApiTest(
             "토큰 없음" to null,
             "JWT가 아님" to "not-a-jwt",
             "모르는 키" to InternalTokens.sign(kid = "nope", key = InternalTokens.UNKNOWN_KEY),
-            "서명이 다름" to InternalTokens.sign(key = InternalTokens.STUDIO_KEY_2),
+            "서명이 다름" to InternalTokens.sign(key = InternalTokens.STORE_KEY_2),
             "HS384" to InternalTokens.sign(key = InternalTokens.UNKNOWN_KEY, algorithm = JWSAlgorithm.HS384),
-            "review의 키로 studio라고 적음" to
-                InternalTokens.sign(issuer = "studio", kid = InternalTokens.REVIEW_KID, key = InternalTokens.REVIEW_KEY),
+            "order의 키로 store라고 적음" to
+                InternalTokens.sign(issuer = "store", kid = InternalTokens.ORDER_KID, key = InternalTokens.ORDER_KEY),
             "다른 서비스에게 간 토큰" to InternalTokens.sign(audience = listOf("review")),
             "만료" to InternalTokens.sign(expiresAt = Instant.now().minusSeconds(30)),
             "만료 시각 없음" to InternalTokens.sign(expiresAt = null),
@@ -51,7 +51,7 @@ class SecurityApiTest(
     @Test
     @DisplayName("키를 교체하는 동안에는 한 서비스의 두 키를 모두 받는다")
     fun acceptsBothKeys() {
-        val token = InternalTokens.sign(kid = InternalTokens.STUDIO_KID_2, key = InternalTokens.STUDIO_KEY_2)
+        val token = InternalTokens.sign(kid = InternalTokens.STORE_KID_2, key = InternalTokens.STORE_KEY_2)
 
         assertEquals(200, get("/internal/products", InternalTokens.sign()).statusCode())
         assertEquals(200, get("/internal/products", token).statusCode())
@@ -61,7 +61,7 @@ class SecurityApiTest(
     @DisplayName("규칙에 없는 경로는 토큰이 없으면 401, 키가 등록된 서비스라도 403이다. 출시를 받던 POST /internal/releases도 없다")
     fun deniesPathsWithoutRule() {
         val anonymous = get("/internal/nope", token = null)
-        val studio = get("/internal/nope", token = InternalTokens.sign())
+        val store = get("/internal/nope", token = InternalTokens.sign())
         val release = client.send(
             HttpRequest.newBuilder(URI("http://localhost:$port/internal/releases"))
                 .header("Content-Type", "application/json")
@@ -74,8 +74,8 @@ class SecurityApiTest(
         assertEquals(401, anonymous.statusCode())
         assertEquals("application/problem+json", anonymous.headers().firstValue("Content-Type").orElse(""))
         assertTrue(anonymous.body().contains("\"traceId\":\""), anonymous.body())
-        assertEquals(403, studio.statusCode())
-        assertTrue(studio.body().contains("\"code\":\"CATALOG-002\""), studio.body())
+        assertEquals(403, store.statusCode())
+        assertTrue(store.body().contains("\"code\":\"CATALOG-002\""), store.body())
         assertEquals(403, release.statusCode())
         assertTrue(release.body().contains("\"code\":\"CATALOG-002\""), release.body())
     }

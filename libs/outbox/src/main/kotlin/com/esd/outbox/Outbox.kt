@@ -25,9 +25,6 @@ data class OutboxMessage(
     val nextAttemptAt: Instant,
     // 전달에 성공한 시각.
     val publishedAt: Instant?,
-    // 받는 쪽이 4xx로 거절한 시각과 상태 코드.
-    val failedAt: Instant?,
-    val failedStatus: Int?,
 )
 
 // 전달 시도 한 번의 결과.
@@ -35,10 +32,7 @@ enum class Delivery {
     // 전달했다.
     DELIVERED,
 
-    // 받는 쪽이 4xx로 거절했다. 다시 시도하지 않는다.
-    REJECTED,
-
-    // 전달하지 못했다(연결 실패, 타임아웃, 5xx). 간격을 두고 다시 시도한다.
+    // 전달하지 못했다(broker에 닿지 못함, 타임아웃). 간격을 두고 다시 시도한다.
     POSTPONED,
 
     // 전달할 것이 없다. 다른 relay가 잡고 있는 경우도 여기에 든다.
@@ -56,8 +50,5 @@ object OutboxBackoff {
     }
 }
 
-// 받는 쪽이 4xx로 거절했다.
-class OutboxRejectedException(val status: Int) : RuntimeException("OUTBOX_REJECTED")
-
-// 전달하지 못했다(연결 실패, 타임아웃, 5xx).
+// 전달하지 못했다(broker에 닿지 못함, 타임아웃).
 class OutboxUnavailableException(cause: Throwable?) : RuntimeException("OUTBOX_UNAVAILABLE", cause)

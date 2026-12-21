@@ -138,9 +138,9 @@ class ProductApiTest(
     }
 
     @Test
-    @DisplayName("키가 등록된 서비스면 studio가 아니어도 조회한다")
+    @DisplayName("키가 등록된 서비스면 store가 아니어도 조회한다")
     fun anyRegisteredServiceCanRead() {
-        val token = InternalTokens.sign(issuer = "review", kid = InternalTokens.REVIEW_KID, key = InternalTokens.REVIEW_KEY)
+        val token = InternalTokens.sign(issuer = "order", kid = InternalTokens.ORDER_KID, key = InternalTokens.ORDER_KEY)
 
         assertEquals(200, get("/internal/products", token).statusCode())
     }

@@ -33,17 +33,17 @@ class OutboxStore(
     }
 
     // 아래 조회 둘은 "전달할 수 있는 행 하나"를 잠그고 읽는다.
-    //   끝나지 않은 행이고(성공도 거절도 아니다), 같은 key에 더 먼저 넣은 끝나지 않은 행이 없다(순서 보장).
+    //   아직 발행하지 못한 행이고, 같은 key에 더 먼저 넣은 끝나지 않은 행이 없다(순서 보장).
     //   for update skip locked: 다른 relay가 잠근 행은 건너뛴다. 인스턴스가 여럿이어도 같은 행을 두 번 집지 않는다.
 
     // 시도할 시각이 된 행 가운데 가장 먼저 넣은 것. relay가 쓴다.
     fun lockNextDue(now: Instant): OutboxMessage? = jdbcClient.sql(
         """
         select o.* from outbox o
-        where o.published_at is null and o.failed_at is null and o.next_attempt_at <= :now
+        where o.published_at is null and o.next_attempt_at <= :now
           and not exists (
               select 1 from outbox p
-              where p.key = o.key and p.seq < o.seq and p.published_at is null and p.failed_at is null
+              where p.key = o.key and p.seq < o.seq and p.published_at is null
           )
         order by o.seq
         limit 1
@@ -56,7 +56,7 @@ class OutboxStore(
     fun lockNextOfKey(key: String): OutboxMessage? = lockNextOfKey(key, "for update of o skip locked")
 
     // lockNextOfKey와 같되, 다른 곳에서 그 행을 잡고 있으면 그 transaction이 끝날 때까지 기다린다.
-    // 기다린 뒤 그 행이 이미 끝났으면(전달됐거나 거절됐으면) null이다. 아직 남아 있으면 잠그고 돌려준다.
+    // 기다린 뒤 그 행이 이미 발행됐으면 null이다. 아직 남아 있으면 잠그고 돌려준다.
     // 기다리던 행이 끝났는데 그 key에 다음 행이 남아 있으면 다시 찾는다(기다린 뒤에는 처음 고른 행만 다시 확인하기 때문이다).
     fun lockNextOfKeyWaiting(key: String): OutboxMessage? {
         repeat(WAITING_RETRIES) {
@@ -71,10 +71,10 @@ class OutboxStore(
     private fun lockNextOfKey(key: String, lock: String): OutboxMessage? = jdbcClient.sql(
         """
         select o.* from outbox o
-        where o.key = :key and o.published_at is null and o.failed_at is null
+        where o.key = :key and o.published_at is null
           and not exists (
               select 1 from outbox p
-              where p.key = o.key and p.seq < o.seq and p.published_at is null and p.failed_at is null
+              where p.key = o.key and p.seq < o.seq and p.published_at is null
           )
         order by o.seq
         limit 1
@@ -84,23 +84,18 @@ class OutboxStore(
 
     // 그 key에 아직 끝나지 않은 행의 수.
     fun countPendingOfKey(key: String): Long = jdbcClient.sql(
-        "select count(*) from outbox where key = :key and published_at is null and failed_at is null",
+        "select count(*) from outbox where key = :key and published_at is null",
     ).param("key", key).query(Long::class.java).single()
 
     // 그 key의 모든 행을 넣은 순서대로 읽는다. 잠그지 않는다. 상태를 확인할 때 쓴다.
     fun findByKey(key: String): List<OutboxMessage> =
         jdbcClient.sql("select * from outbox where key = :key order by seq").param("key", key).query(::toMessage).list()
 
-    // 아래 셋은 시도 한 번의 결과를 적는다. 시도 횟수를 하나 올린다.
+    // 아래 둘은 시도 한 번의 결과를 적는다. 시도 횟수를 하나 올린다.
 
     fun markPublished(id: String, now: Instant) {
         jdbcClient.sql("update outbox set attempts = attempts + 1, published_at = :now where id = :id")
             .param("id", id).param("now", utc(now)).update()
-    }
-
-    fun markFailed(id: String, status: Int, now: Instant) {
-        jdbcClient.sql("update outbox set attempts = attempts + 1, failed_at = :now, failed_status = :status where id = :id")
-            .param("id", id).param("status", status).param("now", utc(now)).update()
     }
 
     fun postpone(id: String, nextAttemptAt: Instant) {
@@ -123,8 +118,6 @@ class OutboxStore(
         attempts = rs.getInt("attempts"),
         nextAttemptAt = instant(rs, "next_attempt_at")!!,
         publishedAt = instant(rs, "published_at"),
-        failedAt = instant(rs, "failed_at"),
-        failedStatus = rs.getObject("failed_status") as Int?,
     )
 
     private companion object {

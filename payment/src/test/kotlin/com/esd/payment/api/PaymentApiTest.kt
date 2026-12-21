@@ -371,7 +371,6 @@ class PaymentApiTest(
         assertEquals("PAYMENT_RESULT", pending.type)
         assertEquals(1, pending.attempts)
         assertNull(pending.publishedAt)
-        assertNull(pending.failedAt)
 
         // 다음 시도 시각 전에는 relay가 집지 않는다.
         FakeOrder.failResultWith = 0
