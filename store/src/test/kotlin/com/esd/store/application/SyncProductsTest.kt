@@ -2,7 +2,7 @@ package com.esd.store.application
 
 import com.esd.store.FakeCatalog
 import com.esd.store.FakeCatalogConfiguration
-import com.esd.store.PostgresTestConfiguration
+import com.esd.store.MySqlTestConfiguration
 import com.esd.store.domain.CatalogUnavailableException
 import com.esd.store.domain.SyncResult
 import com.esd.store.storage.ProductJpaRepository
@@ -26,7 +26,7 @@ import org.springframework.context.annotation.Import
 
 // 동기화 한 회차를 직접 호출한다. catalog 자리에는 가짜 서버(FakeCatalog)를 세운다. 페이지 크기는 2다(테스트 설정).
 @Tag("db")
-@Import(PostgresTestConfiguration::class, FakeCatalogConfiguration::class)
+@Import(MySqlTestConfiguration::class, FakeCatalogConfiguration::class)
 @SpringBootTest
 class SyncProductsTest(
     @param:Autowired private val syncProducts: SyncProducts,

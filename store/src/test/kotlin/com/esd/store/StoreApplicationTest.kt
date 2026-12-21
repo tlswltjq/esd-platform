@@ -16,7 +16,7 @@ import org.springframework.context.annotation.Import
 // 실제 포트에 서버를 띄우고 HTTP로 두드린다.
 // 앱이 뜨려면 DB가 있어야 해서 "db" 태그를 붙인다.
 @Tag("db")
-@Import(PostgresTestConfiguration::class)
+@Import(MySqlTestConfiguration::class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class StoreApplicationTest(
     @param:LocalServerPort private val port: Int,

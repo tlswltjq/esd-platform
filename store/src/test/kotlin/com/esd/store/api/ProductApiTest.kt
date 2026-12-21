@@ -1,6 +1,6 @@
 package com.esd.store.api
 
-import com.esd.store.PostgresTestConfiguration
+import com.esd.store.MySqlTestConfiguration
 import com.esd.store.storage.ProductJpaRepository
 import java.net.URI
 import java.net.URLEncoder
@@ -22,7 +22,7 @@ import org.springframework.context.annotation.Import
 
 // 실제 포트에 서버를 띄우고 HTTP로 조회한다. 사본은 테스트가 직접 넣는다. 주기 동기화는 꺼져 있다(테스트 설정).
 @Tag("db")
-@Import(PostgresTestConfiguration::class)
+@Import(MySqlTestConfiguration::class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class ProductApiTest(
     @param:LocalServerPort private val port: Int,

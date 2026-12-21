@@ -1,6 +1,6 @@
 package com.esd.store.application
 
-import com.esd.store.PostgresTestConfiguration
+import com.esd.store.MySqlTestConfiguration
 import com.esd.store.domain.CatalogUnavailableException
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.DisplayName
@@ -12,7 +12,7 @@ import org.springframework.context.annotation.Import
 
 // catalog가 떠 있지 않을 때를 본다. 가짜 catalog를 세우지 않아, 테스트 기본 주소(아무도 듣지 않는 포트)를 호출한다.
 @Tag("db")
-@Import(PostgresTestConfiguration::class)
+@Import(MySqlTestConfiguration::class)
 @SpringBootTest
 class CatalogUnreachableSyncTest(
     @param:Autowired private val syncProducts: SyncProducts,

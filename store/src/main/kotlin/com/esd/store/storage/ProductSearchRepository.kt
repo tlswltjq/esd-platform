@@ -67,7 +67,7 @@ class ProductSearchRepository(
             }
             // 장르마다 조건 하나다(AND). genres 컬럼은 코드를 쉼표로 이은 값이라 앞뒤에 쉼표를 붙여 코드 단위로 맞춘다.
             genreCodes.forEachIndexed { index, code ->
-                clauses.add("(',' || genres || ',') like :genre$index")
+                clauses.add("concat(',', genres, ',') like :genre$index")
                 params["genre$index"] = "%,$code,%"
             }
             where = if (clauses.isEmpty()) "" else "where " + clauses.joinToString(" and ")
