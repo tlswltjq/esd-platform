@@ -1,6 +1,6 @@
 package com.esd.auth.domain
 
-import com.esd.auth.PostgresTestConfiguration
+import com.esd.auth.MySqlTestConfiguration
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Tag
@@ -10,7 +10,7 @@ import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.context.annotation.Import
 
 @Tag("db")
-@Import(PostgresTestConfiguration::class)
+@Import(MySqlTestConfiguration::class)
 @SpringBootTest
 class AccountAppenderTest(
     @param:Autowired private val accountAppender: AccountAppender,

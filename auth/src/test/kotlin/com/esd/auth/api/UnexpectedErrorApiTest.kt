@@ -1,6 +1,6 @@
 package com.esd.auth.api
 
-import com.esd.auth.PostgresTestConfiguration
+import com.esd.auth.MySqlTestConfiguration
 import com.esd.auth.application.RegisterAccount
 import java.net.URI
 import java.net.http.HttpClient
@@ -27,7 +27,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean
 // 테스트에서 RegisterAccount를 실패하는 가짜로 바꾼다.
 @Tag("db")
 @ExtendWith(OutputCaptureExtension::class)
-@Import(PostgresTestConfiguration::class)
+@Import(MySqlTestConfiguration::class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class UnexpectedErrorApiTest(
     @param:LocalServerPort private val port: Int,

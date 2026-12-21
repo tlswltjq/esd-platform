@@ -1,6 +1,6 @@
 package com.esd.auth.api
 
-import com.esd.auth.PostgresTestConfiguration
+import com.esd.auth.MySqlTestConfiguration
 import com.esd.auth.storage.AccountJpaRepository
 import java.net.URI
 import java.net.http.HttpClient
@@ -20,7 +20,7 @@ import org.springframework.context.annotation.Import
 
 // 실제 포트에 서버를 띄우고, 게이트웨이 대신 테스트가 서명한 내부 토큰으로 GET /accounts/me를 부른다.
 @Tag("db")
-@Import(PostgresTestConfiguration::class)
+@Import(MySqlTestConfiguration::class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class AccountMeApiTest(
     @param:LocalServerPort private val port: Int,

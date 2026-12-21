@@ -19,7 +19,7 @@ import org.springframework.security.core.userdetails.UserDetailsService
 // 실제 포트에 서버를 띄우고 HTTP로 두드린다. 0단계의 완료 조건(떠서 응답한다)을 그대로 확인한다.
 // 앱이 뜨려면 DB가 있어야 해서 "db" 태그를 붙인다.
 @Tag("db")
-@Import(PostgresTestConfiguration::class)
+@Import(MySqlTestConfiguration::class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class AuthApplicationTest(
     @param:LocalServerPort private val port: Int,
