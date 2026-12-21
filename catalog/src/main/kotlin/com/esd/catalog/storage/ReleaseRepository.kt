@@ -11,7 +11,7 @@ class ReleaseRepository(
     private val releaseJpaRepository: ReleaseJpaRepository,
 ) {
     // 그 id의 출시가 없을 때만 저장한다. 저장했으면 true, 이미 있으면 false다.
-    // insert ... on conflict do nothing 한 문장이라 같은 요청이 동시에 와도 하나만 들어간다.
+    // insert ... on duplicate key update 한 문장이라 같은 요청이 동시에 와도 하나만 들어간다.
     fun insertIfAbsent(releaseId: ReleaseId, snapshot: ReleaseSnapshot, releasedAt: Instant): Boolean = releaseJpaRepository.insertIfAbsent(
         id = releaseId.value,
         projectId = snapshot.projectId,

@@ -8,7 +8,8 @@ import java.time.Instant
 
 // 읽기에만 쓴다. 저장은 ReleaseJpaRepository.insertIfAbsent가 한다.
 @Entity
-@Table(name = "release")
+// release는 MySQL의 예약어라 backtick으로 감싼다. Hibernate가 SQL에서도 감싸 쓴다.
+@Table(name = "`release`")
 class ReleaseEntity(
     @Id
     @Column(name = "id", nullable = false, length = 36)

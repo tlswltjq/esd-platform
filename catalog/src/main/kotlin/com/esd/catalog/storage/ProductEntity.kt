@@ -27,7 +27,7 @@ class ProductEntity(
     val title: String,
 
     // 출시한 내용(JSON).
-    @Column(name = "snapshot", nullable = false, columnDefinition = "text")
+    @Column(name = "snapshot", nullable = false, columnDefinition = "mediumtext")
     val snapshot: String,
 
     @Column(name = "first_released_at", nullable = false)

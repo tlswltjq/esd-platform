@@ -1,6 +1,6 @@
 package com.esd.catalog.api
 
-import com.esd.catalog.PostgresTestConfiguration
+import com.esd.catalog.MySqlTestConfiguration
 import com.esd.catalog.storage.ProductJpaRepository
 import java.net.URI
 import java.net.http.HttpClient
@@ -22,7 +22,7 @@ import tools.jackson.databind.json.JsonMapper
 
 // 실제 포트에 서버를 띄우고 내부 토큰으로 상품을 조회한다. 상품은 studio 대신 출시 요청을 Kafka에 발행해 넣는다.
 @Tag("db")
-@Import(PostgresTestConfiguration::class)
+@Import(MySqlTestConfiguration::class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class ProductApiTest(
     @param:LocalServerPort private val port: Int,

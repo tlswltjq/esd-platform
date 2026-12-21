@@ -1,6 +1,6 @@
 package com.esd.catalog.api
 
-import com.esd.catalog.PostgresTestConfiguration
+import com.esd.catalog.MySqlTestConfiguration
 import com.esd.catalog.TestKafka
 import com.esd.catalog.api.Releases.body
 import com.esd.catalog.api.Releases.newCode
@@ -28,7 +28,7 @@ import org.springframework.context.annotation.Import
 // 서버를 띄우고, studio 대신 테스트가 출시 요청을 Kafka topic studio.release-requested에 발행한다.
 // 결과를 읽는 studio 자리에는 가짜 consumer(FakeStudio)를 세운다.
 @Tag("db")
-@Import(PostgresTestConfiguration::class)
+@Import(MySqlTestConfiguration::class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class ReceiveReleaseApiTest(
     @param:Autowired private val releaseJpaRepository: ReleaseJpaRepository,

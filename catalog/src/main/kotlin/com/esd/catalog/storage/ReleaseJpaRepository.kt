@@ -11,9 +11,9 @@ interface ReleaseJpaRepository : JpaRepository<ReleaseEntity, String> {
     @Modifying
     @Query(
         value = """
-            insert into release (id, project_id, product_code, content_version, released_at)
+            insert into `release` (id, project_id, product_code, content_version, released_at)
             values (:id, :projectId, :productCode, :contentVersion, :releasedAt)
-            on conflict (id) do nothing
+            on duplicate key update id = id
         """,
         nativeQuery = true,
     )
