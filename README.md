@@ -193,7 +193,7 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 - 게이트웨이가 확인하는 것은 "누구인가"까지다. 그 계정이 무엇을 할 수 있는지는 자원을 가진 서비스가 확인한다.
 - 토큰 검사에서 `auth`에 닿지 못하면 `401`이 아니라 `502`나 `504`다. 멀쩡한 토큰을 가진 사용자를 로그아웃된 것처럼 다루지 않는다.
 - 재시도, 서킷 브레이커, 요청 횟수 제한, CORS, 쿠키는 없다.
-- 네 개의 레이어("코드 규칙")를 적용하지 않는다. DB도 업무 흐름도 없어서 Business와 Data Access에 들어갈 것이 없다. 패키지는 하는 일로 나눈다(`routing`, `authn`, `error`). 다른 서비스를 부르는 호출을 인터페이스로 분리하는 규칙은 따른다(`TokenIntrospector`).
+- 네 개의 레이어("코드 규칙")를 적용하지 않는다. DB도 업무 흐름도 없어서 Business와 Data Access에 들어갈 것이 없다. 패키지는 하는 일로 나눈다(`routing`, `authn`, `error`). 다른 서비스를 부르는 호출을 인터페이스로 분리하는 규칙은 따른다(`TokenIntrospector`). `domain`, `storage` 패키지가 없어서 interface와 구현(`AuthTokenIntrospector`)은 같은 패키지 `authn`에 둔다([#482][issue-482]).
 
 (근거: [#9][issue-9])
 
@@ -722,5 +722,6 @@ Kafka 발행([#422][issue-422], [#445][issue-445]):
 [issue-474]: https://github.com/tlswltjq/esd-platform/issues/474
 [issue-476]: https://github.com/tlswltjq/esd-platform/issues/476
 [issue-477]: https://github.com/tlswltjq/esd-platform/issues/477
+[issue-482]: https://github.com/tlswltjq/esd-platform/issues/482
 [issue-467]: https://github.com/tlswltjq/esd-platform/issues/467
 [issues]: https://github.com/tlswltjq/esd/issues?q=is%3Aissue

@@ -18,7 +18,7 @@ data class ProjectPage(
     val total: Long,
 )
 
-// 검증을 거친 목록 조회 조건(ProjectInputValidator).
+// 검증을 거친 목록 조회 조건(PageValidator).
 data class PageQuery(
     val page: Int,
     val size: Int,

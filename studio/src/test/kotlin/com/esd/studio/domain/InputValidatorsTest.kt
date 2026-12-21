@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Test
 // DB도 Spring도 쓰지 않는다.
 class InputValidatorsTest {
     private val projectInputValidator = ProjectInputValidator()
+    private val pageValidator = PageValidator()
     private val storePageValidator = StorePageValidator()
     private val buildInputValidator = BuildInputValidator()
 
@@ -36,10 +37,10 @@ class InputValidatorsTest {
     @Test
     @DisplayName("목록의 page는 0~10000, size는 1~100이다")
     fun pageQuery() {
-        assertEquals(PageQuery(0, 1), projectInputValidator.validatePage(0, 1))
-        assertEquals(PageQuery(10000, 100), projectInputValidator.validatePage(10000, 100))
+        assertEquals(PageQuery(0, 1), pageValidator.validate(0, 1))
+        assertEquals(PageQuery(10000, 100), pageValidator.validate(10000, 100))
         listOf(-1 to 20, 10001 to 20, 0 to 0, 0 to 101, 0 to -1).forEach { (page, size) ->
-            assertViolation(InputViolation.INVALID_PAGE, "page=$page size=$size") { projectInputValidator.validatePage(page, size) }
+            assertViolation(InputViolation.INVALID_PAGE, "page=$page size=$size") { pageValidator.validate(page, size) }
         }
     }
 
