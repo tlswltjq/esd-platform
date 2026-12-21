@@ -313,7 +313,7 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 
 | 요청 | 호출자 | 성공 | 실패 |
 |---|---|---|---|
-| `GET /internal/products?page=0&size=20` 상품 목록. 최근 출시 순이고 스냅샷은 싣지 않는다 | 키가 등록된 서비스 | `200`과 `items`, `page`, `size`, `total` | `page`가 0~10000, `size`가 1~100을 벗어나면 `400` |
+| `GET /internal/products?after=&size=20` 상품 목록. 상품 코드 순이고 `after`(앞 응답의 `next`) 뒤의 상품부터 싣는다. 스냅샷은 싣지 않는다([#476][issue-476]) | 키가 등록된 서비스 | `200`과 `items`, `size`, `next`. 더 읽을 것이 없으면 `next`는 `null`이다 | `size`가 1~100을 벗어나거나 `after`가 50자를 넘으면 `400` |
 | `GET /internal/products/{productCode}` 상품 하나. 지금 출시된 스냅샷을 포함한다 | 키가 등록된 서비스 | `200`과 상품 | 없는 상품 코드면 `404` |
 
 - 테이블은 둘이다. `product`는 상품 코드마다 한 행이고, `release`는 출시 요청마다 한 행인 이력이다.
@@ -351,7 +351,7 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 - 오류 코드의 목록은 `store`의 `api/ErrorCode.kt`에 있다.
 
 - 동기화는 polling이다([#367][issue-367]). 기동 직후 한 번, 그 뒤로 회차가 끝나고 `STORE_SYNC_INTERVAL`(기본 10초)마다 돈다. 스케줄러 스레드가 하나라 회차가 겹치지 않는다.
-- 한 회차는 `catalog`의 `GET /internal/products`를 첫 페이지부터 끝까지(100개씩) 읽는다. 사본이 없거나 목록의 `contentVersion`이 사본보다 높은 상품만 `GET /internal/products/{productCode}`로 받아 반영한다. 바뀐 상품이 없으면 목록 호출만 한다.
+- 한 회차는 `catalog`의 `GET /internal/products`를 처음부터 `next`가 `null`일 때까지(100개씩) 읽는다. page 번호가 아니라 앞 페이지의 마지막 상품 코드 뒤를 읽으므로(keyset) 페이지 수의 상한이 없다([#476][issue-476]). 전에는 page가 10000을 넘는 상품을 읽지 못했다. 사본이 없거나 목록의 `contentVersion`이 사본보다 높은 상품만 `GET /internal/products/{productCode}`로 받아 반영한다. 바뀐 상품이 없으면 목록 호출만 한다.
 - 반영은 upsert 한 문장이고 조건은 "사본이 없거나 버전이 더 높다"이다. 같거나 낮은 버전으로는 바뀌지 않는다. 신구 판정은 `contentVersion`만 쓴다.
 - `catalog` 호출 동안 DB 트랜잭션을 열지 않는다. 호출이 실패하면(연결 실패, 타임아웃 1초/5초, `4xx`, `5xx`, 읽지 못한 응답) 그 회차를 중단하고 다음 회차에 처음부터 다시 읽는다. 그때까지 반영한 사본은 남는다.
 - 사본에는 공개 값만 옮긴다: 상품 코드, 버전, 제목, 짧은 소개, 썸네일, 영상, 본문, 가격, 통화, 장르, 빌드 버전, 최초 출시 시각, 출시 시각. 소유자, 프로젝트 id, 빌드 파일 정보는 옮기지 않는다.
@@ -718,6 +718,7 @@ Kafka 발행([#422][issue-422], [#445][issue-445]):
 [issue-457]: https://github.com/tlswltjq/esd-platform/issues/457
 [issue-466]: https://github.com/tlswltjq/esd-platform/issues/466
 [issue-471]: https://github.com/tlswltjq/esd-platform/issues/471
+[issue-476]: https://github.com/tlswltjq/esd-platform/issues/476
 [issue-477]: https://github.com/tlswltjq/esd-platform/issues/477
 [issue-467]: https://github.com/tlswltjq/esd-platform/issues/467
 [issues]: https://github.com/tlswltjq/esd/issues?q=is%3Aissue

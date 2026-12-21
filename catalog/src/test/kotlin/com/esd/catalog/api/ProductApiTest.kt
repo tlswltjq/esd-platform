@@ -33,13 +33,13 @@ class ProductApiTest(
 
     @BeforeEach
     fun clear() {
-        // 목록의 순서와 전체 수를 보려면 다른 테스트가 넣은 상품이 없어야 한다.
+        // 목록의 순서와 끝을 보려면 다른 테스트가 넣은 상품이 없어야 한다.
         productJpaRepository.deleteAll()
     }
 
     @Test
-    @DisplayName("목록은 최근 출시 순이고 스냅샷을 싣지 않는다")
-    fun listsNewestFirst() {
+    @DisplayName("목록은 상품 코드 순이고 스냅샷을 싣지 않는다")
+    fun listsWithoutSnapshot() {
         val older = release("game.older", title = "먼저 게임")
         val newer = release("game.newer", title = "나중 게임")
 
@@ -48,9 +48,8 @@ class ProductApiTest(
         assertEquals(200, response.statusCode(), response.body())
         val body = jsonMapper.readTree(response.body())
         assertEquals(listOf(newer, older), body["items"].toList().map { it["productCode"].asString() })
-        assertEquals(2, body["total"].asLong())
-        assertEquals(0, body["page"].asInt())
         assertEquals(20, body["size"].asInt())
+        assertTrue(body["next"].isNull)
         val first = body["items"][0]
         assertEquals("나중 게임", first["title"].asString())
         assertEquals(3, first["contentVersion"].asLong())
@@ -59,30 +58,47 @@ class ProductApiTest(
     }
 
     @Test
-    @DisplayName("새 버전을 출시한 상품은 목록의 앞으로 온다")
-    fun rereleasedProductComesFirst() {
+    @DisplayName("목록은 상품 코드 순이다. 새 버전을 출시해도 자리가 바뀌지 않고 버전만 오른다")
+    fun listsInProductCodeOrder() {
         val projectId = newId("prj")
-        val first = release("game.first", projectId = projectId)
         val second = release("game.second")
+        val first = release("game.first", projectId = projectId)
         release("game.first", projectId = projectId, contentVersion = 4)
 
         val body = jsonMapper.readTree(get("/internal/products").body())
 
         assertEquals(listOf(first, second), body["items"].toList().map { it["productCode"].asString() })
-        assertEquals(2, body["total"].asLong())
+        assertEquals(4, body["items"][0]["contentVersion"].asLong())
+        assertTrue(body["next"].isNull)
     }
 
     @Test
-    @DisplayName("목록은 페이지로 나뉘고 페이지 사이에 겹치거나 빠지지 않는다")
+    @DisplayName("next를 after에 넣어 이어 읽으면 겹치거나 빠지지 않는다. 마지막 페이지의 next는 null이다")
     fun pagesWithoutOverlap() {
         val codes = (1..5).map { release("game.p$it") }
 
-        val pages = (0..2).map { jsonMapper.readTree(get("/internal/products?page=$it&size=2").body()) }
+        val pages = mutableListOf(jsonMapper.readTree(get("/internal/products?size=2").body()))
+        while (!pages.last()["next"].isNull) {
+            pages.add(jsonMapper.readTree(get("/internal/products?size=2&after=${pages.last()["next"].asString()}").body()))
+        }
 
         assertEquals(listOf(2, 2, 1), pages.map { it["items"].size() })
-        assertEquals(codes.sorted(), pages.flatMap { p -> p["items"].toList().map { it["productCode"].asString() } }.sorted())
-        pages.forEach { assertEquals(5, it["total"].asLong()) }
-        assertEquals(0, jsonMapper.readTree(get("/internal/products?page=3&size=2").body())["items"].size())
+        assertEquals(codes.sorted(), pages.flatMap { p -> p["items"].toList().map { it["productCode"].asString() } })
+    }
+
+    @Test
+    @DisplayName("상품 수가 size와 같으면 그 페이지가 마지막이다. 읽는 도중 뒤에 출시된 상품은 다음 페이지에 나온다")
+    fun lastPageAndLateRelease() {
+        release("game.k1")
+        release("game.k2")
+
+        val first = jsonMapper.readTree(get("/internal/products?size=2").body())
+        assertEquals(2, first["items"].size())
+        assertTrue(first["next"].isNull)
+
+        release("game.k3")
+        val rest = jsonMapper.readTree(get("/internal/products?size=2&after=game.k2").body())
+        assertEquals(listOf("game.k3"), rest["items"].toList().map { it["productCode"].asString() })
     }
 
     @Test
@@ -91,13 +107,13 @@ class ProductApiTest(
         val body = jsonMapper.readTree(get("/internal/products").body())
 
         assertEquals(0, body["items"].size())
-        assertEquals(0, body["total"].asLong())
+        assertTrue(body["next"].isNull)
     }
 
     @Test
-    @DisplayName("page나 size가 범위를 벗어나면 400 CATALOG-006이다")
+    @DisplayName("size가 범위를 벗어나거나 after가 상품 코드보다 길면 400 CATALOG-006이다")
     fun rejectsInvalidPage() {
-        listOf("page=-1", "page=10001", "size=0", "size=101").forEach { query ->
+        listOf("size=0", "size=101", "after=" + "a".repeat(51)).forEach { query ->
             val response = get("/internal/products?$query")
 
             assertEquals(400, response.statusCode(), query)

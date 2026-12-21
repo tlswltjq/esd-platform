@@ -19,7 +19,7 @@ enum class ErrorCode(
     // 응답할 곳이 없어졌다. 같은 경우는 거절 이벤트(catalog.release-rejected)의 reason으로 알린다. 번호는 다시 쓰지 않는다.
 
     PRODUCT_NOT_FOUND("CATALOG-005", HttpStatus.NOT_FOUND, "상품을 찾을 수 없습니다."),
-    INVALID_PAGE("CATALOG-006", HttpStatus.BAD_REQUEST, "page는 0~10000, size는 1~100이어야 합니다."),
+    INVALID_PAGE("CATALOG-006", HttpStatus.BAD_REQUEST, "size는 1~100, after는 50자 이하여야 합니다."),
 
     // Spring이 컨트롤러에 닿기 전에 거절한 요청(깨진 JSON, 빠진 필드, 없는 경로, 지원하지 않는 메서드 등). 상태 코드는 Spring이 정한 것을 쓴다.
     REQUEST_REJECTED("CATALOG-900", HttpStatus.BAD_REQUEST, "요청을 처리할 수 없습니다. 주소, 메서드, 본문 형식을 확인해 주세요."),

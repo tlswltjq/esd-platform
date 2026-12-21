@@ -11,7 +11,7 @@ import org.springframework.context.annotation.Bean
 import org.springframework.test.context.DynamicPropertyRegistrar
 
 // catalog 서비스 자리에 세우는 가짜 HTTP 서버. JDK의 HttpServer를 쓴다.
-// 넣어 둔 상품으로 GET /internal/products, GET /internal/products/{productCode}에 실제 catalog와 같은 모양으로 응답한다.
+// 넣어 둔 상품으로 GET /internal/products(상품 코드 순, after 뒤부터), GET /internal/products/{productCode}에 실제 catalog와 같은 모양으로 응답한다.
 // 받은 요청을 모두 기록한다. 테스트 JVM에 하나만 뜬다.
 object FakeCatalog {
     class Product(
@@ -22,7 +22,6 @@ object FakeCatalog {
         val genres: List<String> = listOf("ACTION", "RPG"),
         val thumbnailUrl: String? = "https://cdn.example.com/$productCode.png",
         val firstReleasedAt: String = "2026-12-01T00:00:00Z",
-        // 목록은 이 값의 내림차순이다.
         val releasedAt: String = "2026-12-10T00:00:00.123456Z",
     )
 
@@ -76,11 +75,12 @@ object FakeCatalog {
         }
         if (path == "/internal/products") {
             val params = exchange.requestURI.query.orEmpty().split("&").filter { it.contains("=") }.associate { it.substringBefore("=") to it.substringAfter("=") }
-            val page = params.getValue("page").toInt()
+            val after = params["after"].orEmpty()
             val size = params.getValue("size").toInt()
-            val sorted = products.values.sortedWith(compareByDescending<Product> { it.releasedAt }.thenBy { it.productCode })
-            val items = sorted.drop(page * size).take(size).joinToString(",") { summary(it) }
-            respond(exchange, 200, """{"items":[$items],"page":$page,"size":$size,"total":${sorted.size}}""")
+            val rest = products.values.sortedBy { it.productCode }.filter { it.productCode > after }
+            val items = rest.take(size)
+            val next = if (rest.size > size) "\"${items.last().productCode}\"" else "null"
+            respond(exchange, 200, """{"items":[${items.joinToString(",") { summary(it) }}],"size":$size,"next":$next}""")
             return
         }
         val product = products[path.removePrefix("/internal/products/")]

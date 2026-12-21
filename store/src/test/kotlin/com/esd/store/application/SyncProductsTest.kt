@@ -53,7 +53,25 @@ class SyncProductsTest(
 
         assertEquals(SyncResult(scanned = 5, applied = 5), result)
         assertEquals(listOf("game-a", "game-b", "game-c", "game-d", "game-e"), productJpaRepository.findAll().map { it.productCode }.sorted())
-        assertEquals(listOf("page=0&size=2", "page=1&size=2", "page=2&size=2"), FakeCatalog.listRequests().map { it.query })
+        assertEquals(listOf("after=&size=2", "after=game-b&size=2", "after=game-d&size=2"), FakeCatalog.listRequests().map { it.query })
+    }
+
+    @Test
+    @DisplayName("상품 수가 페이지 크기의 배수면 마지막 페이지에서 끝내고, 하나 더 많으면 한 페이지를 더 읽어 모두 옮긴다. 다시 실행하면 반영할 것이 없다")
+    fun readsUntilCatalogSaysNoMore() {
+        FakeCatalog.put(*(1..4).map { FakeCatalog.Product("game-$it", 3) }.toTypedArray())
+
+        assertEquals(SyncResult(scanned = 4, applied = 4), syncProducts.execute())
+        assertEquals(2, FakeCatalog.listRequests().size)
+
+        FakeCatalog.put(FakeCatalog.Product("game-5", 3))
+        FakeCatalog.received.clear()
+
+        assertEquals(SyncResult(scanned = 5, applied = 1), syncProducts.execute())
+        assertEquals(3, FakeCatalog.listRequests().size)
+        assertEquals(5, productJpaRepository.count())
+
+        assertEquals(SyncResult(scanned = 5, applied = 0), syncProducts.execute())
     }
 
     @Test
