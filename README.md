@@ -580,6 +580,7 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 | `OutboxRelay` | relay = 이어서 전달하다 | 시도할 시각이 된 것을 한 건에 transaction 하나로 순서대로 전달한다 |
 | `OutboxRelayScheduler` | schedule = 주기 실행 | `esd.outbox.interval`마다 `OutboxRelay`를 실행한다 |
 | `KafkaOutboxPublisher` | publish = 발행하다 | 한 건을 Kafka topic에 발행한다. `spring-kafka`를 의존성에 더한 서비스에만 등록된다 |
+| `OutboxMetrics` | metrics = 지표 | 미발행 행의 수(`esd.outbox.pending`)와 가장 오래된 미발행 행의 나이(`esd.outbox.pending.oldest.age`)를 지표로 낸다. Micrometer가 있는 서비스에만 등록된다([#473][issue-473]) |
 | `OutboxAutoConfiguration` | auto configuration = 자동 설정 | 위 class들을 서비스의 Spring bean으로 등록한다 |
 | `OutboxMessage`, `Delivery`, `OutboxBackoff` | | 한 건의 값, 시도 한 번의 결과, 재시도 간격 |
 
@@ -612,7 +613,7 @@ Kafka 발행([#422][issue-422], [#445][issue-445]):
   - 넘기는 메시지는 dead letter topic에 보관한다([#464][issue-464]). 이름은 `<원래 topic>.dlt`다(예: `payment.payment-result.dlt`). 본문, key, header를 그대로 옮기고 원래 topic, partition, offset, 예외 이름을 header(`kafka_dlt-...`)에 더한다. 보관에 실패하면 넘기지 않고 그 메시지를 다시 읽는다.
     - 다시 처리하는 일은 자동으로 하지 않는다. 원인(받는 서비스의 버그, 두 서비스의 메시지 형식 차이)을 고쳐 배포한 뒤, dead letter topic의 메시지를 본문과 key 그대로 원래 topic에 다시 발행한다. 처리는 자연 키에 멱등하므로 이미 반영된 메시지를 다시 발행해도 된다.
     - 본문을 고쳐서 다시 발행하지 않는다. 같은 요청 id로 내용이 다른 메시지가 가면 이미 거절한 요청이 뒤늦게 처리돼 두 서비스의 상태가 갈린다([#467][issue-467]). 고쳐야 하면 보낸 서비스에서 새 id로 다시 요청한다.
-    - dead letter topic에 쌓이는 것을 알리는 수단은 아직 없다. error 로그로 찾는다.
+    - 보관한 수는 지표 `esd.consumer.dead.letter`(tag `topic`)로 센다([관찰과 재처리](#관찰과-재처리)).
   - 받을 수 없는 메시지에 답해야 하면(HTTP의 `4xx` 자리) 그것은 업무 흐름이라 Business에 둔다. 메시지의 필드를 null 가능으로 받아 Business까지 보내고, Business가 거절을 발행한다(`review`의 `ReceiveReviewRequest`, `catalog`의 `ReceiveRelease`).
     - 빠진 값만이 아니라 틀린 type도 거절하려면, 답할 대상을 가리키는 필드(요청 id) 밖의 묶음에 deserializer를 둔다([#466][issue-466]). JSON tree로 먼저 읽어 필드마다 JSON의 type을 확인하고, 다르면 null로 넘긴다. type은 엄격하게 본다. Jackson이 기본으로 바꿔 주는 값(숫자 자리의 `"3"`, 문자열 자리의 `1`)도 받지 않는다(`ReviewSnapshotMessageDeserializer`, `ReleaseSnapshotMessageDeserializer`; deserializer = JSON을 객체로 바꾸는 것). 변환은 여전히 message converter 안에서 일어나고 `consume()`은 바뀌지 않는다.
   - 처리는 자연 키에 멱등해야 한다.
@@ -665,6 +666,75 @@ Kafka 발행([#422][issue-422], [#445][issue-445]):
 - 예외를 응답으로 바꾸는 일은 Presentation이 맡는다. `domain`의 예외는 HTTP를 모른다.
 
 (근거: [#4][issue-4])
+
+## 관찰과 재처리
+
+서비스 사이의 전달은 비동기라 한쪽이 끝낸 일이 다른 쪽에 반영되기까지 틈이 있다. 그 틈이 정상인지 사람이 봐야 하는지를 가르는 기준과, 봐야 할 때의 절차다([#473][issue-473]).
+
+### 결제와 주문의 조합
+
+결제 id와 주문 id로 두 서비스의 상태를 맞춰 본다. 기준 시간은 결제가 끝난 때부터 1분이다.
+
+| `payment`의 결제 | `order`의 주문 | 판정 |
+|---|---|---|
+| `PAID` | 그 결제로 `PAID` | 정상 |
+| `PAID` | 그 결제로 `PAYMENT_PROCESSING` | 반영 대기. 기준 시간 안이면 정상, 넘으면 불일치 |
+| `PAID` | 그 밖 | 불일치. 기다려도 풀리지 않는다 |
+| `CANCELED` | `PENDING`, `EXPIRED`, 다른 결제의 몫, 없는 주문 | 정상 |
+| `CANCELED` | 그 결제로 `PAYMENT_PROCESSING` | 반영 대기. 기준 시간 안이면 정상, 넘으면 불일치 |
+| `CANCELED` | 그 결제로 `PAID` | 불일치. 기다려도 풀리지 않는다 |
+| `PROCESSING` | `PENDING`, 그 결제로 `PAYMENT_PROCESSING` | 진행 중. `PAYMENT_STALE_AFTER`(기본 5분) 뒤에 자동으로 취소된다 |
+
+- broker에 닿지 못하는 동안에는 반영 대기가 기준 시간을 넘는다. relay의 재시도 간격이 5분까지 늘기 때문이다. 그때는 불일치로 잡히는 것이 맞다. 원인이 broker라는 것은 아래 지표로 안다.
+- 두 서비스의 상태를 주기적으로 비교하는 코드는 아직 없다. 지금은 아래 지표와 절차로 본다.
+
+### 지표
+
+`payment`, `order`, `review`, `studio`, `catalog`는 `/actuator/prometheus`로 지표를 낸다. 수집기가 서비스의 포트로 토큰 없이 읽는다. `gateway`는 이 경로를 넘기지 않으므로 밖에서는 닿지 않는다. 수집기와 알림 도구는 이 저장소에 없다.
+
+| 지표(Prometheus 이름) | 내는 서비스 | 뜻 | 알림 조건 |
+|---|---|---|---|
+| `esd_outbox_pending` | outbox를 쓰는 서비스(`payment`, `review`, `studio`, `catalog`) | 아직 발행되지 않은 행의 수 | 따로 걸지 않는다. 아래 나이와 함께 본다 |
+| `esd_outbox_pending_oldest_age_seconds` | 같다 | 가장 오래된 미발행 행이 들어온 뒤로 지난 시간. 없으면 0 | 60을 1분 넘게 넘으면 경고. 발행이 밀리고 있다(broker 장애, relay 정지) |
+| `esd_consumer_dead_letter_total{topic}` | Kafka를 읽는 서비스(`order`, `review`, `studio`, `catalog`) | dead letter topic에 보관한 메시지의 수. `topic`은 원래 topic | 5분 동안 늘어난 값이 0보다 크면 바로 확인. 자동으로 다시 처리되지 않는다 |
+| `hikaricp_connections_pending`, `hikaricp_connections_active` | 전부 | DB 연결을 기다리는 thread의 수, 쓰는 중인 연결의 수 | `pending`이 0보다 큰 상태가 이어지면 확인. `payment`는 admission을 기다리는 동안 연결을 쥔다 |
+
+- outbox의 두 지표는 읽을 때마다 DB에서 센다. 인스턴스가 여럿이어도 table이 하나라 모두 같은 값을 낸다. 더하지 말고 `max`로 본다.
+- dead letter 지표는 인스턴스마다 자기가 보관한 수를 센다. 더해서 본다. 서비스를 다시 띄우면 0부터다.
+
+### 재처리 절차
+
+1. 어디서 멈췄는지 확인한다.
+   - 발행 전: 보낸 서비스의 DB에서 미발행 행을 본다. `attempts`가 계속 오르면 broker에 닿지 못하는 것이다.
+
+     ```sql
+     select id, type, key, attempts, next_attempt_at, created_at
+     from outbox where published_at is null order by seq;
+     ```
+
+   - 받는 쪽이 넘김: dead letter topic에서 그 key의 메시지를 찾는다. header `kafka_dlt-exception-fqcn`이 이유고, 받는 서비스의 error 로그("메시지를 넘긴다")에 같은 topic, partition, offset이 있다.
+
+     ```bash
+     docker compose exec kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 \
+       --topic payment.payment-result.dlt --from-beginning --property print.key=true --property print.headers=true
+     ```
+
+2. 원인을 고친다.
+   - 미발행 행은 broker가 돌아오면 relay가 발행한다. 사람이 할 일은 없다. 행을 고치거나 지우지 않는다.
+   - 넘긴 메시지는 받는 서비스의 버그나 메시지 형식 차이를 고쳐 배포한 뒤, 본문과 key 그대로 원래 topic에 다시 발행한다. 본문을 고쳐서 발행하지 않는다([Kafka 발행](#코드-규칙)의 dead letter 규칙).
+3. 최종 상태를 확인한다. 결제와 주문이면 위 조합 표에서 "정상"인지 두 DB로 본다.
+
+   ```sql
+   -- payment
+   select id, order_id, status, paid_at from payment where order_id = :orderId order by created_at;
+   -- order
+   select id, status, payment_id from orders where id = :orderId;
+   ```
+
+### 따로 본 것
+
+- admission 호출 동안의 DB 연결(PAY-005): `payment`는 `order`의 답을 기다리는 동안(상한 5초) 결제 행의 잠금과 DB 연결 하나를 쥔다. 병목인지는 위 Hikari 지표의 수치를 본 뒤에 판단한다. 아직 측정값이 없다.
+- 메시지 추적(PAY-006): 메시지의 header에 `event-id`(outbox 행 id), `event-type`, `occurred-at`이 이미 있고 key는 업무 id(주문 id 등)다. 이것으로 outbox 행, topic의 메시지, 받는 쪽의 로그를 이을 수 있다. 형식의 버전(`eventVersion`)은 없다. 버전을 두는 일은 메시지 계약을 다루는 [#462][issue-462]에서 정한다.
 
 ## 서비스를 함께 띄우는 테스트
 
@@ -757,7 +827,9 @@ CI는 `e2e/`, `payment/`, `order/`, `libs/outbox/`가 바뀌면 이 테스트를
 [issue-457]: https://github.com/tlswltjq/esd-platform/issues/457
 [issue-466]: https://github.com/tlswltjq/esd-platform/issues/466
 [issue-471]: https://github.com/tlswltjq/esd-platform/issues/471
+[issue-462]: https://github.com/tlswltjq/esd-platform/issues/462
 [issue-472]: https://github.com/tlswltjq/esd-platform/issues/472
+[issue-473]: https://github.com/tlswltjq/esd-platform/issues/473
 [issue-474]: https://github.com/tlswltjq/esd-platform/issues/474
 [issue-476]: https://github.com/tlswltjq/esd-platform/issues/476
 [issue-477]: https://github.com/tlswltjq/esd-platform/issues/477

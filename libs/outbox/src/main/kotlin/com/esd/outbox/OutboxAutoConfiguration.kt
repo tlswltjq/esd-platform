@@ -3,6 +3,7 @@ package com.esd.outbox
 import java.time.Clock
 import org.springframework.beans.factory.ObjectProvider
 import org.springframework.boot.autoconfigure.AutoConfiguration
+import org.springframework.boot.autoconfigure.condition.ConditionalOnClass
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
@@ -32,6 +33,14 @@ class OutboxAutoConfiguration {
     @Bean
     fun outboxRelay(outboxDeliverer: OutboxDeliverer, transactionTemplate: TransactionTemplate, clock: Clock): OutboxRelay =
         OutboxRelay(outboxDeliverer, transactionTemplate, clock)
+
+    // 서비스에 Micrometer가 있을 때만 지표를 등록한다. Spring Boot가 MeterBinder bean을 registry에 연결한다.
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnClass(name = ["io.micrometer.core.instrument.MeterRegistry"])
+    class Metrics {
+        @Bean
+        fun outboxMetrics(outboxStore: OutboxStore, clock: Clock): OutboxMetrics = OutboxMetrics(outboxStore, clock)
+    }
 
     // false면 relay를 주기 실행하지 않는다. outbox에는 계속 쌓이고, commit 직후의 즉시 전달(OutboxInstantDeliverer)만 남는다.
     @Configuration(proxyBeanMethods = false)

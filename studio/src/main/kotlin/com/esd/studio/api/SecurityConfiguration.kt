@@ -38,6 +38,8 @@ class SecurityConfiguration {
                 it.dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                 // 기동 확인. 토큰 없이 답한다.
                 it.requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
+                // 지표. 수집기가 토큰 없이 읽는다. 이 포트는 밖에 열지 않는다(밖에는 gateway만 연다).
+                it.requestMatchers(HttpMethod.GET, "/actuator/prometheus").permitAll()
                 // 프로젝트의 모든 경로는 창작자만 쓴다. 누구의 프로젝트인지(소유자)는 Business가 따로 확인한다.
                 it.requestMatchers("/projects", "/projects/**").hasRole(CREATOR)
                 // 여기에 적지 않은 경로는 아무도 쓰지 못한다. 경로를 더하고 규칙을 빠뜨리면 열리는 것이 아니라 막힌다.

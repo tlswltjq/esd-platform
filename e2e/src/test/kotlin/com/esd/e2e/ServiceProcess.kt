@@ -52,6 +52,14 @@ class ServiceProcess(
         error("$name 이 ${STARTUP_TIMEOUT.seconds}초 안에 뜨지 않았다.\n${logTail()}")
     }
 
+    // 지표(/actuator/prometheus)의 본문. 수집기처럼 토큰 없이 읽는다.
+    fun metrics(): String {
+        val request = HttpRequest.newBuilder(URI.create("$url/actuator/prometheus")).timeout(Duration.ofSeconds(5)).build()
+        val response = HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString())
+        check(response.statusCode() == 200) { "$name 의 지표를 읽지 못했다. status=${response.statusCode()}" }
+        return response.body()
+    }
+
     private fun logTail(): String = log.readLines().takeLast(60).joinToString("\n")
 
     companion object {

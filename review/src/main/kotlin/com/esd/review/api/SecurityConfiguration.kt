@@ -38,6 +38,8 @@ class SecurityConfiguration {
                 it.dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                 // 기동 확인. 토큰 없이 답한다.
                 it.requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
+                // 지표. 수집기가 토큰 없이 읽는다. 이 포트는 밖에 열지 않는다(밖에는 gateway만 연다).
+                it.requestMatchers(HttpMethod.GET, "/actuator/prometheus").permitAll()
                 // 심사는 심사자 계정만 본다. 창작자나 일반 회원, 다른 서비스는 403이다.
                 it.requestMatchers(HttpMethod.GET, "/reviews", "/reviews/*").hasRole(REVIEWER)
                 // 판정도 심사자만 한다.

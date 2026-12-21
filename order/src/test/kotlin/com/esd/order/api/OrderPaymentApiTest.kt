@@ -5,6 +5,7 @@ import com.esd.order.TestKafka
 import com.esd.order.api.OrderClient.Companion.assertProblem
 import com.esd.order.api.OrderClient.Companion.field
 import com.esd.order.api.OrderClient.Companion.memberToken
+import io.micrometer.core.instrument.MeterRegistry
 import java.net.http.HttpResponse
 import java.util.UUID
 import java.util.concurrent.Callable
@@ -31,6 +32,7 @@ import org.springframework.context.annotation.Import
 class OrderPaymentApiTest(
     @param:LocalServerPort private val port: Int,
     @param:Autowired private val dataSource: DataSource,
+    @param:Autowired private val meterRegistry: MeterRegistry,
 ) {
     private val order = OrderClient(port)
     private val payment = InternalTokens.signPayment()
@@ -199,6 +201,7 @@ class OrderPaymentApiTest(
         val processing = place("pay-result-5")
         val heldBy = newPaymentId()
         admit(processing, heldBy)
+        val deadBefore = deadLetterCount()
 
         publishResult(pending, newPaymentId(), "PAID")
         publishResult(processing, newPaymentId(), "PAID")
@@ -223,6 +226,8 @@ class OrderPaymentApiTest(
         assertNotNull(unreadable.headers().lastHeader("kafka_dlt-original-offset"))
         assertNotNull(unreadable.headers().lastHeader("kafka_dlt-exception-fqcn"))
         assertNull(unreadable.headers().lastHeader("kafka_dlt-exception-stacktrace"))
+        // 넘긴 수(11건)만큼 지표가 오른다.
+        assertEquals(11.0, deadLetterCount() - deadBefore)
         // 넘긴 뒤에도 그 주문의 올바른 결과는 적용된다.
         publishResult(processing, heldBy, "PAID")
         assertEquals("PAID", awaitStatus(processing, "PAID"))
@@ -327,6 +332,10 @@ class OrderPaymentApiTest(
 
     // 지금까지 발행한 결과를 order가 모두 읽을 때까지 기다린다.
     // 테스트 topic은 partition이 하나라 순서대로 읽는다. 맨 뒤에 새 주문의 결과를 하나 더 발행하고 그것이 적용되기를 기다린다.
+    // dead letter topic에 보관한 결제 결과의 수(지표).
+    private fun deadLetterCount(): Double =
+        meterRegistry.find(ConsumerConfiguration.DEAD_LETTER_COUNTER).tag("topic", TOPIC).counter()?.count() ?: 0.0
+
     private fun awaitConsumed() {
         val marker = place("pay-marker-" + UUID.randomUUID())
         val paymentId = newPaymentId()

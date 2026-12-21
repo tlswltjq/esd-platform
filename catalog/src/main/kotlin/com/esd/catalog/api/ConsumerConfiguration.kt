@@ -1,5 +1,6 @@
 package com.esd.catalog.api
 
+import io.micrometer.core.instrument.MeterRegistry
 import org.apache.kafka.clients.consumer.ConsumerRecord
 import org.apache.kafka.common.TopicPartition
 import org.slf4j.LoggerFactory
@@ -34,8 +35,8 @@ class ConsumerConfiguration {
     //     횟수 제한은 없다. 넘기면 그 출시 요청이 사라져 studio에서 REQUESTED로 남기 때문이다.
     //     그동안 그 partition의 뒤 메시지는 기다린다. 순서를 지키려는 것이다.
     @Bean
-    fun kafkaErrorHandler(kafkaOperations: KafkaOperations<Any, Any>): CommonErrorHandler =
-        DefaultErrorHandler(deadLetter(kafkaOperations), ExponentialBackOff(1_000, 2.0).apply { maxInterval = 30_000 })
+    fun kafkaErrorHandler(kafkaOperations: KafkaOperations<Any, Any>, meterRegistry: MeterRegistry): CommonErrorHandler =
+        DefaultErrorHandler(deadLetter(kafkaOperations, meterRegistry), ExponentialBackOff(1_000, 2.0).apply { maxInterval = 30_000 })
 
     // 넘기는 메시지를 dead letter topic에 보관한다(#464). 이름은 "<원래 topic>.dlt"다.
     //   본문과 key, header는 그대로 옮긴다. 원래 topic, partition, offset, 예외 이름이 header로 더해진다(kafka_dlt-...).
@@ -43,12 +44,14 @@ class ConsumerConfiguration {
     //   partition은 정하지 않는다(-1). dead letter topic의 partition 수가 원래 topic과 달라도 된다.
     //   보관(발행)에 실패하면 예외가 나고, 그 메시지는 넘기지 않고 다시 읽는다. broker가 받았다고 답할 때까지 기다린다.
     // 다시 처리하려면 원인을 고친 뒤 그 메시지를 본문 그대로 원래 topic에 다시 발행한다. 자동으로 하지 않는다.
-    private fun deadLetter(kafkaOperations: KafkaOperations<Any, Any>): ConsumerRecordRecoverer {
+    private fun deadLetter(kafkaOperations: KafkaOperations<Any, Any>, meterRegistry: MeterRegistry): ConsumerRecordRecoverer {
         val publisher = DeadLetterPublishingRecoverer(kafkaOperations) { record, _ -> TopicPartition(record.topic() + ".dlt", -1) }
         publisher.excludeHeader(DeadLetterPublishingRecoverer.HeaderNames.HeadersToAdd.EX_STACKTRACE)
         return ConsumerRecordRecoverer { record, e ->
             skip(record, e)
             publisher.accept(record, e)
+            // 보관한 수를 topic별로 센다(지표 esd.consumer.dead.letter). 0보다 커지면 사람이 봐야 한다.
+            meterRegistry.counter(DEAD_LETTER_COUNTER, "topic", record.topic()).increment()
         }
     }
 
@@ -59,5 +62,10 @@ class ConsumerConfiguration {
             "메시지를 넘긴다. topic={} key={} partition={} offset={} reason={}",
             record.topic(), record.key(), record.partition(), record.offset(), cause.javaClass.simpleName,
         )
+    }
+
+    companion object {
+        // dead letter topic에 보관한 메시지의 수. tag topic은 원래 topic이다.
+        const val DEAD_LETTER_COUNTER = "esd.consumer.dead.letter"
     }
 }

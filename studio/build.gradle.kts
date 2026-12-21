@@ -40,6 +40,8 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-security")
     // 기동 여부를 확인할 /actuator/health
     implementation("org.springframework.boot:spring-boot-starter-actuator")
+    // 지표를 Prometheus 형식으로 /actuator/prometheus에 낸다.
+    runtimeOnly("io.micrometer:micrometer-registry-prometheus")
     // Spring이 Kotlin 클래스의 생성자·null 가능성을 읽는 데 필요하다.
     implementation("org.jetbrains.kotlin:kotlin-reflect")
     // 요청 JSON을 Kotlin 클래스로 읽는 데 필요하다.
