@@ -12,6 +12,10 @@ spring:
   kafka:
     # Kafka broker의 주소. 로컬은 저장소 맨 위의 docker-compose.yml로 띄운다.
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      properties:
+        # broker에 닿지 못할 때 발행이 기다리는 상한. 기본값은 60초다. order는 넘긴 결과를 dead letter topic에 보관할 때만 발행한다.
+        max.block.ms: 5000
     consumer:
       # 같은 group의 인스턴스끼리 partition을 나눠 읽는다. order의 인스턴스는 모두 이 group이다.
       group-id: order

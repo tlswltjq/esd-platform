@@ -49,6 +49,24 @@ object TestKafka {
         }
         return false
     }
+
+    // 그 topic에 지금까지 들어온 메시지를 처음부터 모두 읽는다. 없는 topic이면 빈 목록이다.
+    fun read(topic: String): List<org.apache.kafka.clients.consumer.ConsumerRecord<String, String>> {
+        val props = mapOf<String, Any>(org.apache.kafka.clients.consumer.ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG to bootstrapServers)
+        val deserializer = org.apache.kafka.common.serialization.StringDeserializer()
+        org.apache.kafka.clients.consumer.KafkaConsumer(props, deserializer, deserializer).use { consumer ->
+            val partitions = (consumer.listTopics()[topic] ?: return emptyList())
+                .map { org.apache.kafka.common.TopicPartition(topic, it.partition()) }
+            consumer.assign(partitions)
+            consumer.seekToBeginning(partitions)
+            val end = consumer.endOffsets(partitions)
+            val records = mutableListOf<org.apache.kafka.clients.consumer.ConsumerRecord<String, String>>()
+            while (partitions.any { consumer.position(it) < end.getValue(it) }) {
+                consumer.poll(java.time.Duration.ofMillis(200)).forEach { records.add(it) }
+            }
+            return records
+        }
+    }
 }
 
 // 모든 테스트의 서비스가 embedded broker에 붙게 한다. 테스트 source에만 있고 component scan으로 등록된다.

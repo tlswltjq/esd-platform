@@ -1,6 +1,7 @@
 package com.esd.catalog.api
 
 import com.esd.catalog.PostgresTestConfiguration
+import com.esd.catalog.TestKafka
 import com.esd.catalog.api.Releases.body
 import com.esd.catalog.api.Releases.newCode
 import com.esd.catalog.api.Releases.newId
@@ -200,6 +201,11 @@ class ReceiveReleaseApiTest(
         assertEquals(1, FakeStudio.received.size - before)
         assertTrue(outboxStore.findByKey(wrongType).isEmpty())
         assertFalse(releaseJpaRepository.existsById(wrongType))
+        // 변환하지 못해 넘긴 메시지는 dead letter topic에 본문 그대로 남는다.
+        val dead = TestKafka.read("studio.release-requested.dlt")
+        assertTrue(dead.any { it.value() == "not-json" }, dead.map { it.value() }.toString())
+        assertTrue(dead.any { it.value().contains(wrongType) })
+        assertTrue(dead.all { String(it.headers().lastHeader("kafka_dlt-original-topic").value()) == "studio.release-requested" })
     }
 
     @Test

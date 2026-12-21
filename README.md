@@ -387,7 +387,7 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 
 - 결제 결과는 Kafka로 받는다([#447][issue-447]). topic `payment.payment-result`를 group `order`로 읽어(`PaymentResultConsumer`, consume = 받아서 처리하다) 주문에 적용한다. `PAID`, `FAILED`는 주문을 끝내고 `CANCELED`는 `PENDING`으로 되돌린다. `POST /internal/orders/{orderId}/payment-result`는 없어졌다.
   - 본문은 `orderId`, `paymentId`, `outcome`이다. 같은 주문의 결과는 key(주문 id)가 같아 발행된 순서대로 온다.
-  - 받아들일 수 없는 결과(읽을 수 없는 본문, 규칙에 맞지 않는 입력, 없는 주문, 그 결제로 진행 중이 아닌 주문)는 error 로그를 남기고 넘긴다. `payment`에 되돌려 보내지 않는다.
+  - 받아들일 수 없는 결과(읽을 수 없는 본문, 규칙에 맞지 않는 입력, 없는 주문, 그 결제로 진행 중이 아닌 주문)는 error 로그를 남기고 `payment.payment-result.dlt`에 보관한 뒤 넘긴다([#464][issue-464]). `payment`에 되돌려 보내지 않는다.
   - `CANCELED`는 다르다. 그 결제가 잡고 있지 않은 주문이면 되돌릴 것이 없으므로 그대로 둔다([#463][issue-463]). `payment`는 admission을 받기 전에 끊긴 결제도 취소하고 알리기 때문이다. 그 결제로 이미 끝난 주문(`PAID`, `FAILED`)의 `CANCELED`만 넘긴다.
   - 그 밖의 예외(DB에 닿지 못함 등)는 같은 메시지를 다시 읽는다. 간격은 1초에서 시작해 두 배씩 늘고 30초를 넘지 않는다. 횟수 제한은 없다. 그동안 그 partition의 뒤 메시지는 기다린다(`api/ConsumerConfiguration`).
 - admission과 결제 결과는 둘 다 `paymentId`에 멱등하다. 같은 것을 다시 받으면 그대로다. 전환은 조건부 update라 동시에 온 것은 하나만 통과한다.
@@ -590,6 +590,10 @@ Kafka 발행([#422][issue-422], [#445][issue-445]):
 - 읽는 쪽(consumer)은 Presentation(`api`)에 `...Consumer`로 둔다([#454][issue-454]). `consume()`은 컨트롤러처럼 Business를 한 번 호출하기만 한다. 처리의 흐름은 Business가 보여 준다.
   - 본문은 `...Message` class로 받는다. JSON 변환은 Kafka의 message converter가 한다(`api/ConsumerConfiguration`). 컨트롤러의 `@RequestBody` 자리다.
   - 넘길지 다시 읽을지는 `api/ConsumerConfiguration`의 error handler 한 곳에서 정한다. 컨트롤러의 `ApiExceptionHandler` 자리다. 변환 실패와 거기에 등록한 업무 예외(받아들일 수 없는 입력)는 error 로그를 남기고 넘기고, 그 밖의 예외는 간격을 두고 다시 읽는다.
+  - 넘기는 메시지는 dead letter topic에 보관한다([#464][issue-464]). 이름은 `<원래 topic>.dlt`다(예: `payment.payment-result.dlt`). 본문, key, header를 그대로 옮기고 원래 topic, partition, offset, 예외 이름을 header(`kafka_dlt-...`)에 더한다. 보관에 실패하면 넘기지 않고 그 메시지를 다시 읽는다.
+    - 다시 처리하는 일은 자동으로 하지 않는다. 원인(받는 서비스의 버그, 두 서비스의 메시지 형식 차이)을 고쳐 배포한 뒤, dead letter topic의 메시지를 본문과 key 그대로 원래 topic에 다시 발행한다. 처리는 자연 키에 멱등하므로 이미 반영된 메시지를 다시 발행해도 된다.
+    - 본문을 고쳐서 다시 발행하지 않는다. 같은 요청 id로 내용이 다른 메시지가 가면 이미 거절한 요청이 뒤늦게 처리돼 두 서비스의 상태가 갈린다([#467][issue-467]). 고쳐야 하면 보낸 서비스에서 새 id로 다시 요청한다.
+    - dead letter topic에 쌓이는 것을 알리는 수단은 아직 없다. error 로그로 찾는다.
   - 받을 수 없는 메시지에 답해야 하면(HTTP의 `4xx` 자리) 그것은 업무 흐름이라 Business에 둔다. 메시지의 필드를 null 가능으로 받아 Business까지 보내고, Business가 거절을 발행한다(`review`의 `ReceiveReviewRequest`, `catalog`의 `ReceiveRelease`).
   - 처리는 자연 키에 멱등해야 한다.
 - 테스트는 테스트 JVM에 띄운 embedded broker를 쓴다(`TestKafka`).
@@ -705,4 +709,6 @@ Kafka 발행([#422][issue-422], [#445][issue-445]):
 [issue-454]: https://github.com/tlswltjq/esd-platform/issues/454
 [issue-461]: https://github.com/tlswltjq/esd-platform/issues/461
 [issue-463]: https://github.com/tlswltjq/esd-platform/issues/463
+[issue-464]: https://github.com/tlswltjq/esd-platform/issues/464
+[issue-467]: https://github.com/tlswltjq/esd-platform/issues/467
 [issues]: https://github.com/tlswltjq/esd/issues?q=is%3Aissue

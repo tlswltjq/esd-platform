@@ -11,6 +11,8 @@ import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import javax.sql.DataSource
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.DisplayName
@@ -196,6 +198,14 @@ class OrderPaymentApiTest(
 
         assertEquals("PENDING", status(pending))
         assertEquals("PAYMENT_PROCESSING", status(processing))
+        // 넘긴 결과는 dead letter topic에 본문과 key 그대로 남는다. 원래 위치와 이유가 header에 있다.
+        val dead = TestKafka.read("$TOPIC.dlt").filter { it.key() == processing.orderId }
+        assertEquals(7, dead.size, dead.map { it.value() }.toString())
+        val unreadable = dead.single { it.value() == "not json" }
+        assertEquals(TOPIC, String(unreadable.headers().lastHeader("kafka_dlt-original-topic").value()))
+        assertNotNull(unreadable.headers().lastHeader("kafka_dlt-original-offset"))
+        assertNotNull(unreadable.headers().lastHeader("kafka_dlt-exception-fqcn"))
+        assertNull(unreadable.headers().lastHeader("kafka_dlt-exception-stacktrace"))
         // 넘긴 뒤에도 그 주문의 올바른 결과는 적용된다.
         publishResult(processing, heldBy, "PAID")
         assertEquals("PAID", awaitStatus(processing, "PAID"))

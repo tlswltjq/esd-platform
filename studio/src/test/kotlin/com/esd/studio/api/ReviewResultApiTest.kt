@@ -1,6 +1,7 @@
 package com.esd.studio.api
 
 import com.esd.studio.PostgresTestConfiguration
+import com.esd.studio.TestKafka
 import com.esd.studio.api.StudioClient.Companion.assertProblem
 import com.esd.studio.api.StudioClient.Companion.field
 import com.esd.studio.api.StudioClient.Companion.storePageBody
@@ -143,6 +144,9 @@ class ReviewResultApiTest(
         // 넘긴 뒤에도 다음 결과를 읽는다.
         sendResult(approval(id))
         assertEquals("APPROVED", reviewRequestJpaRepository.findById(id).orElseThrow().status)
+        // 넘긴 결과는 dead letter topic에 본문 그대로 남는다.
+        val dead = TestKafka.read("review.review-decided.dlt").map { it.value() }
+        assertTrue(dead.containsAll(bodies.values), dead.toString())
     }
 
     @Test
