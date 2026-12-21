@@ -293,6 +293,7 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 - 판정은 한 번이다. `REQUESTED`에서 `APPROVED`나 `REJECTED`로 바뀌고, 누가 언제 했는지와 반려 사유가 남는다. 확정된 판정은 바꿀 수 없다. 같은 판정을 다시 보내면 처음 것(사람, 시각, 사유)을 그대로 둔 채 `200`으로 답한다([#333][issue-333]).
 - 두 심사자가 동시에 판정해도 하나만 남는다. "판정 전일 때만 적는다"를 DB의 한 문장(`update ... where status = 'REQUESTED'`)으로 한다.
 - 심사 요청은 Kafka로 받는다([#449][issue-449]). topic `studio.review-requested`를 group `review`로 읽어(`ReviewRequestConsumer`) 심사로 저장한다. 같은 요청이 다시 와도 심사는 하나고 처음 것이 그대로다. `POST /internal/review-requests`는 없어졌고 `REVIEW-003`은 쓰지 않는다. 받을 수 없는 요청(빠진 필드, 틀린 값, `snapshot` 안의 틀린 type, [#466][issue-466])은 저장하지 않고 거절을 outbox로 topic `review.review-request-rejected`에 발행한다(key는 심사 요청 id, 본문은 `reviewRequestId`, `rejectedAt`). 심사 요청 id를 읽을 수 없으면 알릴 대상이 없어 error 로그만 남기고, 이미 심사로 저장된 id면 거절하지 않는다.
+  - 심사 요청 id마다 결론은 하나다([#474][issue-474]). 처음에 심사로 저장했는지 거절했는지를 table `review_receipt`(receipt = 접수 기록)에 남기고, 그 id를 먼저 넣은 처리만 저장이나 거절을 한다. 거절한 id로 고친 요청이 다시 와도 심사로 저장하지 않는다. `studio`가 그 요청을 이미 `FAILED`로 끝냈기 때문이다. 고친 요청은 새 id로 온다. 거절도 id마다 한 번만 발행한다.
 - 판정 결과의 전달은 outbox와 Kafka다([#408][issue-408], [#448][issue-448]). 판정과 같은 transaction에 table `outbox`의 한 행을 넣고, 커밋한 직후 topic `review.review-decided`에 한 번 발행한다(key는 심사 요청 id). 실패하면 relay(scheduler)가 `REVIEW_OUTBOX_INTERVAL`(기본 1초)마다 다시 발행한다. `studio`가 그 topic을 읽는다. 그래서 broker나 `studio`가 꺼져 있어도 판정은 저장되고 응답은 `200`이다. `review`는 이제 `studio`를 HTTP로 호출하지 않아 `STUDIO_URL`, `STUDIO_INTERNAL_TOKEN_*`가 없다. 이전의 `502`(`REVIEW-008`)는 없어졌다.
   - 심사 행의 잠금을 쥔 채 `studio`를 호출하지 않는다. `studio`만 결과를 갖고 `review`에는 판정이 없는 경우도 생기지 않는다.
   - outbox의 key는 심사 요청 id다. 판정은 심사마다 한 번이라 key마다 행이 하나다. 이미 같은 판정이 있어 그대로 답하는 `200`에서는 행을 넣지 않는다.
@@ -718,6 +719,7 @@ Kafka 발행([#422][issue-422], [#445][issue-445]):
 [issue-457]: https://github.com/tlswltjq/esd-platform/issues/457
 [issue-466]: https://github.com/tlswltjq/esd-platform/issues/466
 [issue-471]: https://github.com/tlswltjq/esd-platform/issues/471
+[issue-474]: https://github.com/tlswltjq/esd-platform/issues/474
 [issue-476]: https://github.com/tlswltjq/esd-platform/issues/476
 [issue-477]: https://github.com/tlswltjq/esd-platform/issues/477
 [issue-467]: https://github.com/tlswltjq/esd-platform/issues/467

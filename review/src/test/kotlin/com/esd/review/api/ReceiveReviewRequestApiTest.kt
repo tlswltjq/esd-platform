@@ -3,12 +3,16 @@ package com.esd.review.api
 import com.esd.outbox.OutboxStore
 import com.esd.review.PostgresTestConfiguration
 import com.esd.review.TestKafka
+import com.esd.review.application.ReceiveReviewRequest
 import com.esd.review.storage.ReviewJpaRepository
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.util.UUID
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.time.Instant
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -21,6 +25,7 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.test.web.server.LocalServerPort
 import org.springframework.context.annotation.Import
+import tools.jackson.databind.json.JsonMapper
 
 // 실제 포트에 서버를 띄우고, studio 대신 테스트가 심사 요청을 Kafka topic studio.review-requested에 발행한다.
 // 거절을 읽는 studio 자리에는 가짜 consumer(FakeStudio)를 세운다.
@@ -31,6 +36,8 @@ class ReceiveReviewRequestApiTest(
     @param:LocalServerPort private val port: Int,
     @param:Autowired private val reviewJpaRepository: ReviewJpaRepository,
     @param:Autowired private val outboxStore: OutboxStore,
+    @param:Autowired private val receiveReviewRequest: ReceiveReviewRequest,
+    @param:Autowired private val jsonMapper: JsonMapper,
 ) {
     private val client: HttpClient = HttpClient.newHttpClient()
 
@@ -102,6 +109,44 @@ class ReceiveReviewRequestApiTest(
             val row = outboxStore.findByKey(id).single()
             assertEquals("REVIEW_REQUEST_REJECTED", row.type)
             assertEquals(row.payload, rejection.body)
+        }
+    }
+
+    @Test
+    @DisplayName("거절한 심사 요청 id로 고친 요청이 다시 와도 심사로 저장하지 않는다. 거절은 한 번만 발행한다")
+    fun keepsRejectionOfTheId() {
+        val id = newId("rvw")
+        ReviewRequests.publish(body(id).replace("2026-12-15T01:02:03.123456Z", "어제"))
+        FakeStudio.awaitRejection(id) ?: fail("거절이 발행되지 않았다")
+
+        // studio는 이 요청을 이미 FAILED로 끝냈다. 같은 id의 올바른 요청을 받아 주면 끝난 요청이 심사 대기열에 남는다(#474).
+        ReviewRequests.publish(body(id))
+        ReviewRequests.publish(body(id, title = ""))
+
+        assertFalse(reviewJpaRepository.existsById(id))
+        assertEquals(listOf("REVIEW_REQUEST_REJECTED"), outboxStore.findByKey(id).map { it.type })
+    }
+
+    @Test
+    @DisplayName("같은 id의 올바른 요청과 틀린 요청을 동시에 처리해도 심사와 거절 가운데 하나만 남는다")
+    fun acceptsOrRejectsButNotBoth() {
+        repeat(30) { round ->
+            val id = newId("rvw")
+            val message = jsonMapper.readValue(body(id), ReviewRequestMessage::class.java)
+            val snapshot = message.snapshot!!.toSnapshot()
+            val start = CountDownLatch(1)
+            val tasks = listOf(message.requestedAt, "어제").map { requestedAt ->
+                CompletableFuture.runAsync {
+                    start.await()
+                    receiveReviewRequest.execute(id, requestedAt, snapshot)
+                }
+            }
+            start.countDown()
+            tasks.forEach { it.get(10, TimeUnit.SECONDS) }
+
+            val accepted = reviewJpaRepository.existsById(id)
+            val rejected = outboxStore.findByKey(id).isNotEmpty()
+            assertTrue(accepted != rejected, "round $round: accepted=$accepted rejected=$rejected")
         }
     }
 
