@@ -70,6 +70,98 @@ class OrderPaymentApiTest(
     }
 
     @Test
+    @DisplayName("취소된 앞 결제(replaces)의 몫으로 잡혀 있는 주문은 새 결제로 바꿔 잡는다. 늦게 온 앞 결제의 CANCELED는 주문을 바꾸지 않는다")
+    fun replacesCanceledPayment() {
+        val placed = place("pay-replace-1")
+        val canceled = newPaymentId()
+        val next = newPaymentId()
+        admit(placed, canceled)
+
+        val replaced = admit(placed, next, replaces = canceled)
+        val again = admit(placed, next, replaces = canceled)
+
+        assertEquals(200, replaced.statusCode(), replaced.body())
+        assertEquals(next, field(replaced, "paymentId"))
+        assertEquals(replaced.body(), again.body())
+        assertEquals("PAYMENT_PROCESSING", status(placed))
+        assertEquals(next, heldBy(placed))
+
+        // 앞 결제의 CANCELED가 뒤늦게 온다. 그대로 두고 넘기지도 않는다.
+        publishResult(placed, canceled, "CANCELED")
+        awaitConsumed()
+        assertEquals("PAYMENT_PROCESSING", status(placed))
+        assertEquals(next, heldBy(placed))
+        assertEquals(emptyList<String>(), TestKafka.read("$TOPIC.dlt").filter { it.key() == placed.orderId }.map { it.value() })
+
+        publishResult(placed, next, "PAID")
+        assertEquals("PAID", awaitStatus(placed, "PAID"))
+    }
+
+    @Test
+    @DisplayName("replaces가 지금 주문을 잡은 결제가 아니면 바꿔 잡지 않고 409 ORDER-012다. 늦게 닿은 옛 admission도 그렇다")
+    fun keepsPaymentWhenReplacesDoesNotMatch() {
+        val placed = place("pay-replace-2")
+        val first = newPaymentId()
+        val second = newPaymentId()
+        admit(placed, first)
+
+        assertProblem(admit(placed, newPaymentId(), replaces = newPaymentId()), 409, "ORDER-012")
+        assertEquals(first, heldBy(placed))
+
+        admit(placed, second, replaces = first)
+        // first의 admission이 뒤늦게 다시 닿는다. first가 대신하는 결제는 없었다.
+        assertProblem(admit(placed, first), 409, "ORDER-012")
+        // 남의 주문은 replaces가 맞아도 없는 주문이다.
+        assertProblem(admit(placed.copy(buyerId = newBuyer()), newPaymentId(), replaces = second), 404, "ORDER-010")
+        assertEquals(second, heldBy(placed))
+    }
+
+    @Test
+    @DisplayName("결제 대기 중인 주문은 replaces가 있어도 그 결제의 몫으로 잡는다")
+    fun admitsPendingOrderWithReplaces() {
+        val placed = place("pay-replace-3")
+        val paymentId = newPaymentId()
+
+        val admitted = admit(placed, paymentId, replaces = newPaymentId())
+
+        assertEquals(200, admitted.statusCode(), admitted.body())
+        assertEquals(paymentId, heldBy(placed))
+    }
+
+    @Test
+    @DisplayName("결제 가능 시간이 지난 주문은 바꿔 잡지 않고 409 ORDER-011이다. 앞 결제의 CANCELED가 오면 PENDING으로 돌아간다")
+    fun doesNotReplaceOnExpiredOrder() {
+        val placed = place("pay-replace-4")
+        val canceled = newPaymentId()
+        admit(placed, canceled)
+        expire(placed)
+
+        assertProblem(admit(placed, newPaymentId(), replaces = canceled), 409, "ORDER-011")
+        assertEquals(canceled, heldBy(placed))
+
+        publishResult(placed, canceled, "CANCELED")
+        assertEquals("PENDING", awaitStatus(placed, "PENDING"))
+    }
+
+    @Test
+    @DisplayName("같은 결제를 대신하는 admission이 동시에 와도 하나만 통과한다")
+    fun replacesOnceOfConcurrentPayments() {
+        val placed = place("pay-replace-5")
+        val canceled = newPaymentId()
+        admit(placed, canceled)
+        val executor = Executors.newFixedThreadPool(6)
+
+        val statuses = try {
+            executor.invokeAll((1..6).map { Callable { admit(placed, newPaymentId(), replaces = canceled).statusCode() } }).map { it.get() }
+        } finally {
+            executor.shutdown()
+        }
+
+        assertEquals(1, statuses.count { it == 200 }, statuses.toString())
+        assertEquals(5, statuses.count { it == 409 }, statuses.toString())
+    }
+
+    @Test
     @DisplayName("다른 결제의 admission이 동시에 와도 하나만 통과한다")
     fun admitsOneOfConcurrentPayments() {
         val placed = place("pay-admit-3")
@@ -252,6 +344,7 @@ class OrderPaymentApiTest(
             admission to """{"paymentId":"pay_1","buyerId":"${placed.buyerId}"}""",
             admission to """{"paymentId":"$paymentId"}""",
             admission to """{"paymentId":"$paymentId","buyerId":"someone"}""",
+            admission to """{"paymentId":"$paymentId","buyerId":"${placed.buyerId}","replaces":"pay_1"}""",
         )
 
         invalid.forEach { (path, body) -> assertProblem(order.post(path, body, payment), 400, "ORDER-013") }
@@ -303,11 +396,22 @@ class OrderPaymentApiTest(
         return Placed(field(response, "id"), buyerId)
     }
 
-    private fun admit(placed: Placed, paymentId: String): HttpResponse<String> = order.post(
+    private fun admit(placed: Placed, paymentId: String, replaces: String? = null): HttpResponse<String> = order.post(
         "/internal/orders/${placed.orderId}/payment-admission",
-        """{"paymentId":"$paymentId","buyerId":"${placed.buyerId}"}""",
+        """{"paymentId":"$paymentId","buyerId":"${placed.buyerId}"${replaces?.let { ""","replaces":"$it"""" } ?: ""}}""",
         payment,
     )
+
+    // 그 주문을 잡은 결제.
+    private fun heldBy(placed: Placed): String? = dataSource.connection.use { connection ->
+        connection.prepareStatement("select payment_id from orders where id = ?").use { statement ->
+            statement.setString(1, placed.orderId)
+            statement.executeQuery().use { rows ->
+                rows.next()
+                rows.getString(1)
+            }
+        }
+    }
 
     // payment 대신 결제 결과를 발행한다. key는 주문 id다.
     private fun publishResult(placed: Placed, paymentId: String, outcome: String) = TestKafka.publish(

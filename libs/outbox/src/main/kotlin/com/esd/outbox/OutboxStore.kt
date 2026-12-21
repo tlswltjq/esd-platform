@@ -53,22 +53,7 @@ class OutboxStore(
 
     // 그 key의 행 가운데 가장 먼저 넣은 것. 시도할 시각을 기다리지 않는다. commit 직후 바로 전달할 때 쓴다.
     // 다른 곳에서 그 행을 잡고 있으면(전달 중) 건너뛰고 null이다.
-    fun lockNextOfKey(key: String): OutboxMessage? = lockNextOfKey(key, "for update of o skip locked")
-
-    // lockNextOfKey와 같되, 다른 곳에서 그 행을 잡고 있으면 그 transaction이 끝날 때까지 기다린다.
-    // 기다린 뒤 그 행이 이미 발행됐으면 null이다. 아직 남아 있으면 잠그고 돌려준다.
-    // 기다리던 행이 끝났는데 그 key에 다음 행이 남아 있으면 다시 찾는다(기다린 뒤에는 처음 고른 행만 다시 확인하기 때문이다).
-    fun lockNextOfKeyWaiting(key: String): OutboxMessage? {
-        repeat(WAITING_RETRIES) {
-            val message = lockNextOfKey(key, "for update of o")
-            if (message != null || countPendingOfKey(key) == 0L) {
-                return message
-            }
-        }
-        return null
-    }
-
-    private fun lockNextOfKey(key: String, lock: String): OutboxMessage? = jdbcClient.sql(
+    fun lockNextOfKey(key: String): OutboxMessage? = jdbcClient.sql(
         """
         select o.* from outbox o
         where o.key = :key and o.published_at is null
@@ -78,14 +63,9 @@ class OutboxStore(
           )
         order by o.seq
         limit 1
-        $lock
+        for update of o skip locked
         """,
     ).param("key", key).query(::toMessage).optional().orElse(null)
-
-    // 그 key에 아직 끝나지 않은 행의 수.
-    fun countPendingOfKey(key: String): Long = jdbcClient.sql(
-        "select count(*) from outbox where key = :key and published_at is null",
-    ).param("key", key).query(Long::class.java).single()
 
     // 그 key의 모든 행을 넣은 순서대로 읽는다. 잠그지 않는다. 상태를 확인할 때 쓴다.
     fun findByKey(key: String): List<OutboxMessage> =
@@ -119,9 +99,4 @@ class OutboxStore(
         nextAttemptAt = instant(rs, "next_attempt_at")!!,
         publishedAt = instant(rs, "published_at"),
     )
-
-    private companion object {
-        // 기다린 뒤 다음 행을 다시 찾는 횟수.
-        const val WAITING_RETRIES = 3
-    }
 }

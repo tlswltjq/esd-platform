@@ -18,13 +18,6 @@ class OutboxDeliverer(
     // commit 직후의 즉시 전달(OutboxInstantDeliverer)이 쓴다.
     fun deliverNextOf(key: String, now: Instant): Delivery = deliver(outboxStore.lockNextOfKey(key), now)
 
-    // deliverNextOf와 같되, 그 건을 다른 곳에서 전달하는 중이면 끝나기를 기다린다.
-    // 기다린 뒤 이미 전달됐으면 NOTHING이고, 전달되지 못하고 남았으면 지금 전달한다.
-    fun deliverNextOfWaiting(key: String, now: Instant): Delivery = deliver(outboxStore.lockNextOfKeyWaiting(key), now)
-
-    // 그 key에 아직 끝나지 않은 것이 있는가.
-    fun hasPending(key: String): Boolean = outboxStore.countPendingOfKey(key) > 0
-
     private fun deliver(message: OutboxMessage?, now: Instant): Delivery {
         if (message == null) {
             return Delivery.NOTHING

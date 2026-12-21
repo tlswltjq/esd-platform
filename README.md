@@ -386,7 +386,11 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 
   | 요청 | 성공 | 실패 |
   |---|---|---|
-  | `POST /internal/orders/{orderId}/payment-admission` 결제 전. `paymentId`, `buyerId`를 받는다 | `200`. `PENDING → PAYMENT_PROCESSING`. `orderId`, `paymentId`, `amount`, `currency`, `expiresAt` | 없는 주문, 남의 주문은 `404`. 만료됐으면 `409`(`ORDER-011`). 끝난 주문이거나 다른 결제가 진행 중이면 `409`(`ORDER-012`) |
+  | `POST /internal/orders/{orderId}/payment-admission` 결제 전. `paymentId`, `buyerId`를 받는다. `replaces`(이 결제가 대신하는 취소된 앞 결제의 id)는 없어도 된다 | `200`. `PENDING → PAYMENT_PROCESSING`. `orderId`, `paymentId`, `amount`, `currency`, `expiresAt` | 없는 주문, 남의 주문은 `404`. 만료됐으면 `409`(`ORDER-011`). 끝난 주문이거나 다른 결제가 진행 중이면 `409`(`ORDER-012`) |
+
+  - 주문이 `replaces`의 결제로 `PAYMENT_PROCESSING`이고 만료 전이면 상태는 그대로 두고 결제 id만 새 결제로 바꾼다([#493][issue-493]). 취소된 앞 결제의 `CANCELED`는 Kafka로 와서 늦을 수 있다. 그 반영을 기다리지 않고 다시 결제할 수 있게 한다. `payment`는 앞 결제가 취소된 뒤에만 새 결제를 만들므로, `order`는 `replaces`가 취소됐다는 `payment`의 말을 믿는다.
+  - `replaces`가 지금 주문을 잡은 결제와 다르면 바꾸지 않는다. 늦게 닿은 옛 admission이 새 결제를 밀어내지 못한다. 바꾼 뒤에 도착한 앞 결제의 `CANCELED`는 그 결제가 잡고 있지 않은 주문의 것이라 그대로 둔다.
+  - 만료 시각이 지났으면 바꾸지 않고 `409`(`ORDER-011`)다. 주문은 앞 결제의 `CANCELED`가 오면 `PENDING`을 거쳐 만료된다.
 
 - 결제 결과는 Kafka로 받는다([#447][issue-447]). topic `payment.payment-result`를 group `order`로 읽어(`PaymentResultConsumer`, consume = 받아서 처리하다) 주문에 적용한다. `PAID`, `FAILED`는 주문을 끝내고 `CANCELED`는 `PENDING`으로 되돌린다. `POST /internal/orders/{orderId}/payment-result`는 없어졌다.
   - 본문은 `orderId`, `paymentId`, `outcome`이다. 같은 주문의 결과는 key(주문 id)가 같아 발행된 순서대로 온다.
@@ -464,27 +468,28 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 - 충전은 transaction 하나다. 잔액 행을 잠그고(`select ... for update`), 멱등 키를 확인하고, 잔액을 바꾸고, 원장에 기록한다. 잠금을 먼저 잡아서 같은 계정의 요청은 하나씩 순서대로 처리된다.
 - 멱등 키는 본문의 `requestId`다. unique는 (계정, `requestId`)다. 같은 키의 재요청은 잔액을 바꾸지 않고 저장된 충전을 응답한다. `balanceAfter`도 그때의 값이다. 대소문자만 다른 UUID는 같은 키다.
 - 응답에 계정 id는 없다. 누구의 잔액인지는 내부 토큰의 계정으로 정한다.
-- 결제는 네 단계다([#393][issue-393]). 단계마다 따로 커밋해서, 어디서 끊겨도 같은 요청을 다시 보내면 이어서 처리하고 두 번 차감하지 않는다.
-  1. 그 주문의 outbox에 남은 결과가 있으면 지금 발행한다. 다른 thread(즉시 전달, relay)가 그 결과를 발행하는 중이면 끝나기를 기다린다([#418][issue-418]).
-  2. 결제 행(`payment`, `PROCESSING`)을 만든다. 이미 있으면 그것을 쓴다.
-  3. 결제 행을 잠그고 `order`에 admission을 요청해 금액을 받은 뒤, 잔액 행을 잠그고 차감하고 원장에 `PAYMENT` 한 줄을 넣는다. 결과(`PAID`, `CANCELED`)는 같은 transaction에 outbox로 넣는다.
-  4. 3번이 커밋되면 outbox library가 그 결과를 바로 한 번 전달해 본다([공유 library](#공유-library)). 실패해도 응답은 바뀌지 않는다. 남은 것은 relay가 전달한다.
+- 결제는 세 단계다([#393][issue-393], [#493][issue-493]). 단계마다 따로 커밋해서, 어디서 끊겨도 같은 요청을 다시 보내면 이어서 처리하고 두 번 차감하지 않는다.
+  1. 결제 행(`payment`, `PROCESSING`)을 만든다. 이미 있으면 그것을 쓴다.
+  2. 결제 행을 잠그고 `order`에 admission을 요청해 금액을 받은 뒤, 잔액 행을 잠그고 차감하고 원장에 `PAYMENT` 한 줄을 넣는다. 결과(`PAID`, `CANCELED`)는 같은 transaction에 outbox로 넣는다.
+  3. 2번이 커밋되면 outbox library가 그 결과를 바로 한 번 전달해 본다([공유 library](#공유-library)). 실패해도 응답은 바뀌지 않는다. 남은 것은 relay가 전달한다.
+- 다시 결제할 때 앞 결제의 `CANCELED`가 `order`에 반영되기를 기다리지 않는다([#493][issue-493]). admission을 요청할 때 그 계정이 그 주문에 만든 결제 가운데 가장 최근에 취소된 것을 `replaces`로 함께 보낸다(`OrderAdmissionRequester`). 주문이 아직 그 결제의 몫으로 잡혀 있으면 `order`가 새 결제로 바꿔 잡는다.
+  - 전에는 결제를 시작하기 전에 그 주문의 outbox에 남은 결과를 먼저 발행했다([#418][issue-418]). 주문이 `PENDING`으로 돌아와야 새 결제의 admission이 통과했기 때문이다. 그 순서가 필요 없어져 `PayOrder`의 첫 단계와 "남은 결과가 있으면 `502`"를 없앴다.
+  - 이미 결제한 주문을 다시 요청해도 그 요청은 결과를 다시 발행하지 않는다. 발행하지 못한 `PAID`는 relay가 발행한다.
 - 결제의 상태는 `PROCESSING`, `PAID`, `CANCELED`다. 멱등 키는 계정과 `orderId`다. 한 계정이 한 주문에 만든 취소되지 않은 결제는 하나다(partial unique index, [#463][issue-463]). 결제 수단(`method`)은 `WALLET`뿐이다.
   - 결제 행은 구매자를 확인하기(admission) 전에 만들어진다. 그래서 unique를 주문이 아니라 주문과 계정에 건다. 다른 계정이 남의 주문 id로 만든 결제는 admission에서 `404`로 거절돼 취소되고, 처리 중에 끊겨 남더라도 실제 구매자의 결제를 막지 않는다. 주문이 두 번 결제되지는 않는다. `order`가 주문 하나에 결제 id 하나만 받아들인다.
 - 처리하다 끊겨 `PROCESSING`으로 남은 결제는 scheduler가 취소한다([#463][issue-463]). `StalePaymentScheduler`(`api`, stale = 오래 방치된)가 `PAYMENT_STALE_INTERVAL`(기본 1분)마다 `CancelStalePayments`(`application`)를 호출하고, `StalePaymentCanceler`(`domain`, cancel = 취소하다)가 만든 지 `PAYMENT_STALE_AFTER`(기본 5분)가 지난 결제를 한 건씩 취소한다.
-  - 한 건이 transaction 하나다. 행을 `for update skip locked`로 잠그고 `CANCELED`로 바꾼 뒤 결과를 outbox에 넣는다. 지금 처리 중인 결제는 3단계가 행을 잠그고 있어 잡히지 않는다.
+  - 한 건이 transaction 하나다. 행을 `for update skip locked`로 잠그고 `CANCELED`로 바꾼 뒤 결과를 outbox에 넣는다. 지금 처리 중인 결제는 2단계가 행을 잠그고 있어 잡히지 않는다.
   - 차감과 `PAID`는 한 transaction이라 잠근 뒤에도 `PROCESSING`인 결제는 차감되지 않은 결제다. 돌려줄 돈이 없다.
   - admission을 받은 뒤에 끊긴 결제면 주문이 `PAYMENT_PROCESSING`으로 묶여 있다. `CANCELED`를 받은 `order`가 `PENDING`으로 되돌린다. admission 전에 끊긴 결제와는 `payment`의 DB로 가를 수 없어서 기준 시간은 하나고 결과는 항상 알린다.
   - PG가 붙으면 이 규칙은 `WALLET` 결제에만 쓴다. 외부 결제는 결과를 조회한 뒤에 확정해야 한다([#387][issue-387]). 상태를 나누는 안은 [#461][issue-461]에 있다.
-- 잔액이 부족하면 차감하지 않고 결제를 `CANCELED`로 끝낸 뒤 `order`에 `CANCELED`를 전달한다. 주문은 `PENDING`으로 돌아가고, 충전한 뒤 다시 결제하면 새 결제(새 id)가 생긴다. `order`가 admission을 거절한 결제(없는 주문, 만료, 끝난 주문)도 `CANCELED`로 끝낸다.
+- 잔액이 부족하면 차감하지 않고 결제를 `CANCELED`로 끝낸 뒤 `order`에 `CANCELED`를 전달한다. 주문은 `PENDING`으로 돌아가고, 충전한 뒤 다시 결제하면 새 결제(새 id)가 생긴다. 주문이 돌아오기 전에 다시 결제해도 된다. 새 결제가 앞 결제를 대신한다. `order`가 admission을 거절한 결제(없는 주문, 만료, 끝난 주문)도 `CANCELED`로 끝낸다.
 - 결과 전달은 outbox와 Kafka다([#407][issue-407], [#447][issue-447]). table `outbox`에 결제의 확정과 함께 한 행을 넣고, relay(scheduler)가 `PAYMENT_OUTBOX_INTERVAL`(기본 1초)마다 topic `payment.payment-result`에 발행한다. `order`가 그 topic을 읽는다. 그래서 발행이 실패해도 응답은 `201`이고, 구매자가 다시 요청하지 않아도 주문이 `PAID`가 된다.
   - relay는 전달할 행 하나를 `for update skip locked`로 잠그고, 보내고, 결과를 적는다. 한 건에 transaction 하나다. 인스턴스가 여럿이어도 된다. 발행하는 동안(broker의 답을 5초까지 기다린다) 그 행의 잠금과 DB 연결을 쥔다.
   - 같은 key(주문 id)의 행은 넣은 순서대로 보낸다. 앞선 행이 끝나지 않으면 뒤의 행을 집지 않는다.
   - 전달은 at-least-once다. 같은 결과가 topic에 두 번 들어갈 수 있고, `order`는 `paymentId`에 멱등하게 처리한다. 본문은 `orderId`, `paymentId`, `outcome`이고 key는 주문 id다.
   - broker에 닿지 못하거나 답을 받지 못하면 간격을 두고 다시 발행한다. 간격은 1초에서 시작해 두 배씩 늘고 5분을 넘지 않는다. 횟수 제한은 없다.
   - Kafka에는 받는 쪽의 거절(`4xx`)이 없다. broker가 받으면 발행된 것이다. `order`가 받아들일 수 없는 결과는 `order`가 error 로그를 남기고 넘긴다.
-  - 전에 취소된 결제의 `CANCELED`가 아직 발행되지 않은 주문은 새 결제를 받지 않고 `502`다. 주문이 앞 결제의 몫으로 잡혀 있어서다. 1단계에서 발행을 시도했는데도 broker가 받지 못했을 때만 그렇다. 발행하는 중이었을 뿐이면 기다렸다가 결제한다.
-  - 발행과 반영은 따로다. `CANCELED`가 발행됐어도 `order`가 아직 읽지 않았으면 주문은 앞 결제의 몫으로 남아 있다. 그 틈에 다시 결제하면 admission이 `409`로 거절되고 새 결제는 취소된다(`PAYMENT-009`). 잠시 뒤 다시 요청하면 된다. HTTP 때는 `order`의 응답을 받아야 전달된 것이라 이 틈이 없었다.
+  - 발행과 반영은 따로다. `CANCELED`가 발행되지 않았거나 `order`가 아직 읽지 않았으면 주문은 앞 결제의 몫으로 남아 있다. 그 틈에 다시 결제해도 된다. admission의 `replaces`로 `order`가 새 결제로 바꿔 잡는다([#493][issue-493]). 전에는 이 틈에 `502`나 `409`(`PAYMENT-009`)를 받았다.
   - outbox와 relay의 코드는 `libs/outbox`에 있다([공유 library](#공유-library)). `payment`에는 종류와 payload를 정하는 `OutboxAppender`(`domain`)와 topic을 골라 발행하는 `KafkaOutboxSender`(`storage`)만 있다. 전송은 library의 port `OutboxSender`를 구현한 것이라, HTTP에서 Kafka로 옮길 때 이 구현만 바꿨다([#401][issue-401]).
   - 발행된 행은 지우지 않는다. 정리는 아직 없다.
 - 결제 응답이 보장하는 것과 클라이언트가 할 일([#472][issue-472]). 결제의 확정(`payment`), Kafka 발행, 주문 반영(`order`)은 서로 다른 시점에 끝난다. 응답은 `payment`가 확정한 것까지만 말한다.
@@ -492,7 +497,7 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
   | 응답 | 보장하는 것 | 보장하지 않는 것 | 클라이언트 |
   |---|---|---|---|
   | `201`, `200`(`PAID`) | 결제가 `PAID`로 확정됐고 잔액이 한 번 차감됐다. 결과는 outbox에 저장돼 있다 | 주문이 이미 `PAID`라는 것. 주문은 `order`가 결과를 읽은 뒤에 바뀐다. 보통 1초 안이고, broker에 닿지 못하는 동안은 늦어진다 | 주문이 `PAID`가 될 때까지 `GET /orders/{orderId}`를 간격을 두고 다시 조회한다. 결제를 다시 요청할 필요는 없다. 다시 요청해도 `200`으로 같은 결제를 받고 차감은 늘지 않는다 |
-  | `409`(`PAYMENT-010` 잔액 부족) | 차감하지 않았고 결제는 `CANCELED`다 | 주문이 이미 `PENDING`으로 돌아왔다는 것 | 충전한 뒤 다시 결제한다. 주문이 아직 돌아오지 않았으면 `409`(`PAYMENT-009`)를 받는다. 잠시 뒤 다시 요청한다 |
+  | `409`(`PAYMENT-010` 잔액 부족) | 차감하지 않았고 결제는 `CANCELED`다 | 주문이 이미 `PENDING`으로 돌아왔다는 것 | 충전한 뒤 다시 결제한다. 주문이 돌아오기를 기다릴 필요는 없다 |
   | `409`(`PAYMENT-008`, `PAYMENT-009`), `404` | 차감하지 않았다 | | 주문을 조회해 상태를 확인한다. 만료된 주문은 새로 주문한다 |
   | `502`(`PAYMENT-012`) | 이 요청으로는 차감하지 않았다. 차감과 `PAID`는 한 transaction이다 | 주문의 상태. `order`가 주문을 결제의 몫으로 잡은 뒤(`PAYMENT_PROCESSING`)에 끊겼을 수 있다 | 같은 요청을 다시 보낸다. 같은 결제로 이어서 처리한다. 다시 보내지 않으면 `PAYMENT_STALE_AFTER` 뒤에 결제가 취소되고 주문은 `PENDING`으로 돌아온다. 그때 결제 가능 시간이 지나 있으면 `EXPIRED`가 된다 |
   | 응답을 받지 못했다(타임아웃) | 없다. 결제가 끝났을 수도 있다 | | 같은 `orderId`로 다시 요청한다. 끝난 결제면 `200`으로 그 결제를 받는다 |
@@ -500,8 +505,8 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
   - 재요청은 언제나 같은 `orderId`로 한다. 멱등 키가 계정과 `orderId`라서 몇 번을 보내도 차감은 한 번이다.
   - 주문 조회를 반복할 때는 간격을 두고(예: 1초) 상한을 둔다(예: 30초). 상한을 넘으면 "결제는 끝났고 주문 반영이 늦어지고 있다"로 안내한다. 결과는 outbox에 남아 있어 broker가 돌아오면 발행된다.
   - 이 표의 동작은 두 서비스를 실제로 띄운 테스트가 확인한다([서비스를 함께 띄우는 테스트](#서비스를-함께-띄우는-테스트)).
-- `PayOrder`(`application`)에는 단계의 순서만 있다([#415][issue-415]). 단계마다 따로 커밋해야 해서 `execute`에 `@Transactional`을 붙이지 않고, transaction은 단계를 맡은 Implement가 연다([코드 규칙](#코드-규칙)). 2단계는 `PaymentStarter.startIfAbsent`, 3단계는 `PaymentProcessor.process`(`domain`, process = 처리하다)다. `process`는 잠금, admission, 차감, 상태 변경과 outbox 추가(`OutboxAppender`)를 한 transaction으로 한다. 입력 검사는 `PaymentRequestValidator`다.
-- 3단계는 `order`의 답을 기다리는 동안(타임아웃 1초/5초) 결제 행의 잠금과 DB 연결을 쥔다. 같은 주문의 요청이 엇갈려 취소된 결제로 주문을 다시 잡아 두는 일을 막기 위해서다. 잔액 행은 `order`의 답을 받은 뒤에 잠그므로 그동안 충전은 막히지 않는다.
+- `PayOrder`(`application`)에는 단계의 순서만 있다([#415][issue-415]). 단계마다 따로 커밋해야 해서 `execute`에 `@Transactional`을 붙이지 않고, transaction은 단계를 맡은 Implement가 연다([코드 규칙](#코드-규칙)). 1단계는 `PaymentStarter.startIfAbsent`, 2단계는 `PaymentProcessor.process`(`domain`, process = 처리하다)다. `process`는 잠금, admission, 차감, 상태 변경과 outbox 추가(`OutboxAppender`)를 한 transaction으로 한다. 입력 검사는 `PaymentRequestValidator`다.
+- 2단계는 `order`의 답을 기다리는 동안(타임아웃 1초/5초) 결제 행의 잠금과 DB 연결을 쥔다. 같은 주문의 요청이 엇갈려 취소된 결제로 주문을 다시 잡아 두는 일을 막기 위해서다. 잔액 행은 `order`의 답을 받은 뒤에 잠그므로 그동안 충전은 막히지 않는다.
 - admission 호출은 port `OrderPaymentSender`(`domain`)와 구현 `HttpOrderPaymentSender`(`storage`)다. `KRW`가 아닌 금액을 받으면 차감하지 않고 `502`다.
 - 오류 코드의 목록은 `payment`의 `api/ErrorCode.kt`에 있다.
 
@@ -575,7 +580,7 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 |---|---|---|
 | `OutboxStore` | store = 저장소 | table `outbox`를 SQL(`JdbcClient`)로 읽고 쓴다. `append`로 한 건을 넣는다 |
 | `OutboxDeliverer` | deliver = 전달하다 | 한 건을 잠그고, 보내고, 결과를 적는다. 결과에 적는 시각(`published_at`, 다음 시도 시각)은 보내기 전이 아니라 결과를 안 뒤에 읽는다([#477][issue-477]). 호출한 쪽의 transaction 안에서 실행한다 |
-| `OutboxInstantDeliverer` | instant = 즉시 | `append`한 transaction이 commit된 직후 그 key를 한 번 바로 전달한다. `OutboxStore.append`가 등록하므로 서비스는 호출하지 않는다. `deliverNow(key)`는 서비스가 직접 호출하는 것으로, 그 key에 남은 것을 호출한 thread에서 전달하고 끝난 뒤 돌아온다 |
+| `OutboxInstantDeliverer` | instant = 즉시 | `append`한 transaction이 commit된 직후 그 key를 한 번 바로 전달한다. `OutboxStore.append`가 등록하므로 서비스는 호출하지 않는다 |
 | `OutboxSender` | send = 보내다 | 한 건을 밖으로 보내는 interface(port). 서비스가 구현한다. 받는 쪽의 답은 돌려주지 않는다. 결과가 필요하면 받는 쪽이 결과 이벤트를 발행한다 |
 | `OutboxRelay` | relay = 이어서 전달하다 | 시도할 시각이 된 것을 한 건에 transaction 하나로 순서대로 전달한다 |
 | `OutboxRelayScheduler` | schedule = 주기 실행 | `esd.outbox.interval`마다 `OutboxRelay`를 실행한다 |
@@ -598,7 +603,7 @@ commit 직후의 즉시 전달([#417][issue-417]):
 - 테스트에서는 `AwaitOutboxFilter`(테스트 source에만 있다)가 즉시 전달이 끝난 뒤 응답을 내보낸다. 그래서 테스트는 응답 직후 전달 결과를 확인할 수 있다.
 - 실패해도 예외를 내지 않는다. 업무 변경은 이미 commit됐고 남은 것은 relay가 전달한다. 응답은 전달 결과와 상관없다.
 - `esd.outbox.enabled=false`여도 즉시 전달은 한다. 이 설정은 relay의 주기 실행만 끈다.
-- 앞의 것이 전달된 뒤에만 다음 일을 할 수 있는 서비스는 `OutboxInstantDeliverer.deliverNow(key)`를 transaction 밖에서 호출한다([#418][issue-418]). 다른 곳에서 그 행을 전달하는 중이면 건너뛰지 않고 끝나기를 기다린다(`for update`, `skip locked` 없음). 실패해도 예외를 내지 않는다. `payment`의 `PayOrder` 1단계가 쓴다.
+- 서비스가 전달을 직접 시키는 수단은 없다. 앞의 것이 전달된 뒤에만 다음 일을 할 수 있는 흐름은 만들지 않는다. `payment`의 `PayOrder`가 쓰던 `deliverNow(key)`([#418][issue-418])는 그 순서 의존을 없애면서 지웠다([#493][issue-493]).
 
 (근거: [#401][issue-401], [#408][issue-408], [#410][issue-410], [#415][issue-415], [#417][issue-417], [#418][issue-418])
 
@@ -679,7 +684,7 @@ Kafka 발행([#422][issue-422], [#445][issue-445]):
 | `PAID` | 그 결제로 `PAID` | 정상 |
 | `PAID` | 그 결제로 `PAYMENT_PROCESSING` | 반영 대기. 기준 시간 안이면 정상, 넘으면 불일치 |
 | `PAID` | 그 밖 | 불일치. 기다려도 풀리지 않는다 |
-| `CANCELED` | `PENDING`, `EXPIRED`, 다른 결제의 몫, 없는 주문 | 정상 |
+| `CANCELED` | `PENDING`, `EXPIRED`, 다른 결제의 몫(다시 결제해 새 결제가 대신한 주문 포함), 없는 주문 | 정상 |
 | `CANCELED` | 그 결제로 `PAYMENT_PROCESSING` | 반영 대기. 기준 시간 안이면 정상, 넘으면 불일치 |
 | `CANCELED` | 그 결제로 `PAID` | 불일치. 기다려도 풀리지 않는다 |
 | `PROCESSING` | `PENDING`, 그 결제로 `PAYMENT_PROCESSING` | 진행 중. `PAYMENT_STALE_AFTER`(기본 5분) 뒤에 자동으로 취소된다 |
@@ -703,6 +708,7 @@ Kafka 발행([#422][issue-422], [#445][issue-445]):
 - 확인하는 것(`PaymentOrderTest`)
   - 결제하면 결제와 주문이 모두 `PAID`가 되고, 같은 결과를 다시 받아도(메시지 재발행, 결제 재요청) 차감은 한 건이다.
   - 잔액이 부족하면 차감 없이 결제가 취소되고 주문은 `PENDING`으로 돌아와 다시 결제할 수 있다.
+  - 잔액 부족으로 취소된 뒤 주문이 `PENDING`으로 돌아오기를 기다리지 않고 바로 다시 결제해도 결제된다.
   - `order`의 답을 못 받아 끊긴 결제는 차감 없이 취소되고, 주문은 `PENDING`으로 돌아온 뒤 기한이 지나면 `EXPIRED`가 된다.
   - 처리 중인 결제는 기준 시간이 지나도 취소되지 않고 `PAID`로 끝난다.
   - `payment` 인스턴스가 둘이어도 끊긴 결제는 한 번만 취소된다.
@@ -792,4 +798,5 @@ CI는 `e2e/`, `payment/`, `order/`, `libs/outbox/`가 바뀌면 이 테스트를
 [issue-477]: https://github.com/tlswltjq/esd-platform/issues/477
 [issue-482]: https://github.com/tlswltjq/esd-platform/issues/482
 [issue-467]: https://github.com/tlswltjq/esd-platform/issues/467
+[issue-493]: https://github.com/tlswltjq/esd-platform/issues/493
 [issues]: https://github.com/tlswltjq/esd/issues?q=is%3Aissue

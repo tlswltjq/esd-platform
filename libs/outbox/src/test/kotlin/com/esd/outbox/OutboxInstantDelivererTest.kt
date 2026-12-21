@@ -58,29 +58,6 @@ class OutboxInstantDelivererTest {
         verify(outboxDeliverer, times(1)).deliverNextOf(key("k2"), anyValue())
     }
 
-    // deliverNow는 호출한 thread에서 기다리는 방식으로 전달하고, 끝난 뒤에 돌아온다.
-    @Test
-    fun deliverNowDeliversOnCallerThreadWaiting() {
-        `when`(outboxDeliverer.deliverNextOfWaiting(key("k1"), anyValue())).thenReturn(Delivery.DELIVERED, Delivery.NOTHING)
-
-        instantDeliverer.deliverNow("k1")
-
-        // 다른 thread를 기다리지 않고 바로 확인한다.
-        verify(outboxDeliverer, times(2)).deliverNextOfWaiting(key("k1"), anyValue())
-        verify(outboxDeliverer, never()).deliverNextOf(anyValue(), anyValue())
-        assertEquals(2, transactionManager.committed)
-    }
-
-    // deliverNow는 실패해도 예외를 내지 않는다.
-    @Test
-    fun deliverNowSwallowsFailure() {
-        `when`(outboxDeliverer.deliverNextOfWaiting(key("k1"), anyValue())).thenThrow(IllegalStateException("db"))
-
-        instantDeliverer.deliverNow("k1")
-
-        verify(outboxDeliverer, times(1)).deliverNextOfWaiting(key("k1"), anyValue())
-    }
-
     // rollback되면 전달하지 않는다.
     @Test
     fun skipsOnRollback() {

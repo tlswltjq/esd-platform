@@ -14,8 +14,8 @@ class AdmitOrderPayment(
 ) {
     // 상태 전환과 그 주문의 조회를 한 트랜잭션으로 묶는다. 응답의 금액이 전환한 그 주문의 값이다.
     @Transactional
-    fun execute(orderId: String, buyerId: String?, paymentId: String?): PaymentAdmission {
-        val request = orderPaymentValidator.validateAdmission(orderId, buyerId, paymentId)
+    fun execute(orderId: String, buyerId: String?, paymentId: String?, replaces: String?): PaymentAdmission {
+        val request = orderPaymentValidator.validateAdmission(orderId, buyerId, paymentId, replaces)
         return orderPaymentAdmitter.admit(request)
     }
 }

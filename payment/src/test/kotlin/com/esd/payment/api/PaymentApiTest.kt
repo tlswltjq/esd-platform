@@ -1,6 +1,5 @@
 package com.esd.payment.api
 
-import com.esd.outbox.OutboxDeliverer
 import com.esd.outbox.OutboxInstantDeliverer
 import com.esd.outbox.OutboxRelay
 import com.esd.outbox.OutboxStore
@@ -20,7 +19,6 @@ import java.time.Instant
 import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.Callable
-import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotEquals
@@ -48,7 +46,6 @@ class PaymentApiTest(
     @param:Autowired private val walletEntryJpaRepository: WalletEntryJpaRepository,
     @param:Autowired private val outboxStore: OutboxStore,
     @param:Autowired private val outboxRelay: OutboxRelay,
-    @param:Autowired private val outboxDeliverer: OutboxDeliverer,
     @param:Autowired private val transactionTemplate: TransactionTemplate,
     @param:Autowired private val cancelStalePayments: CancelStalePayments,
     @param:Autowired private val outboxInstantDeliverer: OutboxInstantDeliverer,
@@ -389,8 +386,8 @@ class PaymentApiTest(
     }
 
     @Test
-    @DisplayName("결과 발행에 실패한 결제를 다시 요청하면 relay를 기다리지 않고 바로 전달한 뒤 200이다")
-    fun replayDeliversPaidResult() {
+    @DisplayName("결과 발행에 실패한 결제를 다시 요청하면 200이다. 요청은 결과를 다시 발행하지 않고, relay가 발행한다")
+    fun replayLeavesPaidResultToRelay() {
         val buyerId = newBuyer()
         val buyer = memberToken(buyerId)
         payment.charge(20000, token = buyer)
@@ -408,13 +405,19 @@ class PaymentApiTest(
         assertEquals(200, again.statusCode(), again.body())
         assertEquals(paid.body(), again.body())
         assertEquals(8000, balance(buyer))
+        assertEquals("PAYMENT_PROCESSING", order.status)
+        assertEquals(1, outbox(order.orderId).single().attempts)
+
+        awaitDue(order.orderId)
+        outboxRelay.run()
+
         assertEquals("PAID", order.status)
         assertNotNull(outbox(order.orderId).single().publishedAt)
     }
 
     @Test
-    @DisplayName("잔액 부족의 취소를 전달하지 못해도 409다. 전달 전의 재요청은 502이고, 전달된 뒤에는 결제된다")
-    fun resendsCanceledResult() {
+    @DisplayName("잔액 부족의 취소가 order에 전달되지 않았어도 다시 결제할 수 있다. order가 주문을 새 결제로 바꿔 잡고, 늦게 온 취소는 주문을 바꾸지 않는다")
+    fun paysAgainBeforeCanceledResultIsDelivered() {
         val buyerId = newBuyer()
         val buyer = memberToken(buyerId)
         payment.charge(5000, token = buyer)
@@ -422,58 +425,56 @@ class PaymentApiTest(
         FakeOrder.failResultWith = 500
 
         assertProblem(payment.pay(order.orderId, buyer), 409, "PAYMENT-010")
+        // 취소가 발행되지 못했다. 주문이 아직 앞 결제의 몫으로 잡혀 있다.
+        val canceled = paymentJpaRepository.findAll().single { it.orderId == order.orderId }.paymentId
         assertEquals("PAYMENT_PROCESSING", order.status)
-        // 주문이 아직 앞 결제의 몫으로 잡혀 있다. admission을 요청하지 않는다.
-        val admissions = FakeOrder.requestsFor(order.orderId, "payment-admission").size
-        assertProblem(payment.pay(order.orderId, buyer), 502, "PAYMENT-012")
-        assertEquals(admissions, FakeOrder.requestsFor(order.orderId, "payment-admission").size)
+        assertEquals(canceled, order.paymentId)
+        // 첫 결제는 대신할 앞 결제가 없다.
+        assertTrue(!FakeOrder.requestsFor(order.orderId, "payment-admission").single().body.contains("replaces"))
 
-        FakeOrder.failResultWith = 0
         payment.charge(10000, token = buyer)
         val paid = payment.pay(order.orderId, buyer)
 
+        // 취소의 전달을 기다리지 않는다. 새 결제의 admission이 앞 결제를 대신한다고 알린다.
         assertEquals(201, paid.statusCode(), paid.body())
+        assertNotEquals(canceled, field(paid, "id"))
+        assertTrue(FakeOrder.requestsFor(order.orderId, "payment-admission").last().body.contains("\"replaces\":\"$canceled\""))
         assertEquals(3000, balance(buyer))
+        assertEquals(field(paid, "id"), order.paymentId)
+        assertEquals(listOf("CANCELED", "PAID"), outbox(order.orderId).map { Regex("\"outcome\":\"(\\w+)\"").find(it.payload)!!.groupValues[1] })
+        assertTrue(outbox(order.orderId).all { it.publishedAt == null })
+
+        // broker가 돌아오면 relay가 넣은 순서대로 발행한다. 앞 결제의 CANCELED는 주문을 되돌리지 않고, PAID가 주문을 끝낸다.
+        FakeOrder.failResultWith = 0
+        awaitDue(order.orderId)
+        outboxRelay.run()
+
+        assertTrue(outbox(order.orderId).all { it.publishedAt != null })
         assertEquals("PAID", order.status)
         assertEquals(field(paid, "id"), order.paymentId)
-        // CANCELED가 먼저, PAID가 다음이다.
-        assertEquals(listOf("CANCELED", "PAID"), outbox(order.orderId).map { Regex("\"outcome\":\"(\\w+)\"").find(it.payload)!!.groupValues[1] })
-        assertTrue(outbox(order.orderId).all { it.publishedAt != null })
     }
 
     @Test
-    @DisplayName("취소 결과를 다른 thread가 전달하는 중에 다시 결제하면 전달이 끝나기를 기다렸다가 결제한다")
-    fun waitsForDeliveryInProgress() {
+    @DisplayName("결제를 두 번 취소한 뒤에는 가장 최근에 취소된 결제를 대신한다고 알린다")
+    fun replacesLastCanceledPayment() {
         val buyerId = newBuyer()
         val buyer = memberToken(buyerId)
         payment.charge(5000, token = buyer)
         val order = FakeOrder.put(buyerId, 12000)
-        FakeOrder.failResultWith = 500
+
         assertProblem(payment.pay(order.orderId, buyer), 409, "PAYMENT-010")
-        FakeOrder.failResultWith = 0
+        assertProblem(payment.pay(order.orderId, buyer), 409, "PAYMENT-010")
         payment.charge(10000, token = buyer)
-
-        // 다른 thread가 CANCELED 행을 잠근 채 잠시 뒤에 전달한다. 즉시 전달이나 relay가 전달하는 중인 상황이다.
-        val locked = CountDownLatch(1)
-        val delivering = Thread {
-            transactionTemplate.executeWithoutResult {
-                assertNotNull(outboxStore.lockNextOfKey(order.orderId))
-                locked.countDown()
-                Thread.sleep(300)
-                outboxDeliverer.deliverNextOf(order.orderId, Instant.now())
-            }
-        }
-        delivering.start()
-        locked.await()
-
         val paid = payment.pay(order.orderId, buyer)
-        delivering.join()
 
-        // 행을 건너뛰면 남은 결과가 있다고 보고 502가 된다.
         assertEquals(201, paid.statusCode(), paid.body())
+        val canceled = paymentJpaRepository.findAll().filter { it.orderId == order.orderId && it.status == "CANCELED" }.sortedBy { it.createdAt }
+        val admissions = FakeOrder.requestsFor(order.orderId, "payment-admission").map { it.body }
+        assertEquals(2, canceled.size)
+        assertEquals(3, admissions.size)
+        assertTrue(admissions[1].contains("\"replaces\":\"${canceled[0].paymentId}\""), admissions[1])
+        assertTrue(admissions[2].contains("\"replaces\":\"${canceled[1].paymentId}\""), admissions[2])
         assertEquals("PAID", order.status)
-        assertEquals(listOf("CANCELED", "PAID"), outbox(order.orderId).map { Regex("\"outcome\":\"(\\w+)\"").find(it.payload)!!.groupValues[1] })
-        assertTrue(outbox(order.orderId).all { it.publishedAt != null })
     }
 
     @Test

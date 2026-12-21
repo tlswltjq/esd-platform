@@ -6,11 +6,13 @@ import org.springframework.stereotype.Component
 @Component
 class OrderPaymentValidator {
     // 주문 id의 형식이 틀리면 없는 주문과 같다. 나머지 입력이 틀리면 InvalidPaymentRequestException이다.
-    fun validateAdmission(rawOrderId: String, rawBuyerId: String?, rawPaymentId: String?): PaymentAdmissionRequest {
+    // replaces는 없어도 된다. 있는데 형식이 틀리면 InvalidPaymentRequestException이다.
+    fun validateAdmission(rawOrderId: String, rawBuyerId: String?, rawPaymentId: String?, rawReplaces: String?): PaymentAdmissionRequest {
         val orderId = OrderId.parse(rawOrderId) ?: throw OrderNotFoundException()
         val buyerId = AccountId.parse(rawBuyerId) ?: throw InvalidPaymentRequestException()
         val paymentId = PaymentId.parse(rawPaymentId) ?: throw InvalidPaymentRequestException()
-        return PaymentAdmissionRequest(orderId, buyerId, paymentId)
+        val replaces = rawReplaces?.let { PaymentId.parse(it) ?: throw InvalidPaymentRequestException() }
+        return PaymentAdmissionRequest(orderId, buyerId, paymentId, replaces)
     }
 
     fun validateResult(rawOrderId: String, rawPaymentId: String?, rawOutcome: String?): PaymentResultRequest {
