@@ -92,6 +92,26 @@ class ReviewerBootstrapTest(
     }
 
     @Test
+    @DisplayName("같은 심사자 계정을 동시에 만들어도 하나만 생기고 모두 예외 없이 끝난다")
+    fun concurrentBootstrapCreatesOne() {
+        val start = java.util.concurrent.CountDownLatch(1)
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(8)
+        val results = try {
+            (1..8).map {
+                pool.submit(java.util.concurrent.Callable {
+                    start.await()
+                    ensureReviewerAccount.execute("racing_reviewer", "racing@example.com", "racing-password-1")
+                })
+            }.also { start.countDown() }.map { it.get() }
+        } finally {
+            pool.shutdown()
+        }
+
+        assertEquals(1, results.count { it }, results.toString())
+        assertEquals(1, accountJpaRepository.findAll().count { it.loginId == "racing_reviewer" && it.type == "REVIEWER" })
+    }
+
+    @Test
     @DisplayName("그 아이디를 다른 타입의 계정이 쓰고 있으면 예외를 던지고 그 계정을 바꾸지 않는다")
     fun rejectsLoginIdOfOtherType() {
         signup("taken_member", "MEMBER", "taken@example.com")

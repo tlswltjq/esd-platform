@@ -22,15 +22,4 @@ class DuplicateAccountChecker(
             throw DuplicateEmailException()
         }
     }
-
-    // 그 아이디의 심사자 계정이 이미 있는가.
-    // 같은 아이디를 다른 타입의 계정이 쓰고 있으면 LoginIdTakenByOtherTypeException이다.
-    // 누가 같은 아이디로 먼저 가입해 두었다면 그 계정을 심사자로 여기면 안 된다.
-    fun reviewerExists(loginId: String): Boolean {
-        val existingType = accountRepository.findTypeByLoginId(loginId) ?: return false
-        if (existingType != AccountType.REVIEWER) {
-            throw LoginIdTakenByOtherTypeException()
-        }
-        return true
-    }
 }
