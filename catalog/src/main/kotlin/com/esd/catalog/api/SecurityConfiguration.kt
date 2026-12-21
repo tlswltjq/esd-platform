@@ -38,8 +38,6 @@ class SecurityConfiguration {
                 it.dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                 // 기동 확인. 토큰 없이 답한다.
                 it.requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
-                // 지표. 수집기가 토큰 없이 읽는다. 이 포트는 밖에 열지 않는다(밖에는 gateway만 연다).
-                it.requestMatchers(HttpMethod.GET, "/actuator/prometheus").permitAll()
                 // 상품 조회는 키가 등록된 서비스면 된다. 조회할 서비스는 INTERNAL_TOKEN_KEYS에 키를 등록해 정한다.
                 it.requestMatchers(HttpMethod.GET, "/internal/products", "/internal/products/*").authenticated()
                 // 여기에 적지 않은 경로는 아무도 쓰지 못한다. 규칙을 빠뜨린 경로는 막힌다.

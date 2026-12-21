@@ -87,16 +87,6 @@ class OutboxStore(
         "select count(*) from outbox where key = :key and published_at is null",
     ).param("key", key).query(Long::class.java).single()
 
-    // 아직 발행되지 않은 행의 수. 지표로 쓴다(OutboxMetrics).
-    fun countPending(): Long =
-        jdbcClient.sql("select count(*) from outbox where published_at is null").query(Long::class.java).single()
-
-    // 아직 발행되지 않은 행 가운데 가장 먼저 넣은 것의 시각. 없으면 null이다.
-    fun findOldestPendingCreatedAt(): Instant? =
-        jdbcClient.sql("select min(created_at) from outbox where published_at is null")
-            .query { rs, _ -> rs.getObject(1, OffsetDateTime::class.java)?.toInstant() }
-            .list().firstOrNull()
-
     // 그 key의 모든 행을 넣은 순서대로 읽는다. 잠그지 않는다. 상태를 확인할 때 쓴다.
     fun findByKey(key: String): List<OutboxMessage> =
         jdbcClient.sql("select * from outbox where key = :key order by seq").param("key", key).query(::toMessage).list()

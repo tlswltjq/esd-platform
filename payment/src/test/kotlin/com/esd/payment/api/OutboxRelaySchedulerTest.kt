@@ -1,16 +1,12 @@
 package com.esd.payment.api
 
-import com.esd.outbox.OutboxMetrics
 import com.esd.payment.PostgresTestConfiguration
 import com.esd.payment.api.PaymentClient.Companion.memberToken
 import com.esd.payment.api.PaymentClient.Companion.newBuyer
-import io.micrometer.core.instrument.MeterRegistry
 import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
-import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.test.web.server.LocalServerPort
 import org.springframework.context.annotation.Import
@@ -26,7 +22,6 @@ import org.springframework.test.annotation.DirtiesContext
 )
 class OutboxRelaySchedulerTest(
     @param:LocalServerPort private val port: Int,
-    @param:Autowired private val meterRegistry: MeterRegistry,
 ) {
     private val payment = PaymentClient(port)
 
@@ -41,9 +36,6 @@ class OutboxRelaySchedulerTest(
         FakeOrder.failResultWith = 500
         assertEquals(201, payment.pay(order.orderId, buyer).statusCode())
         assertEquals("PAYMENT_PROCESSING", order.status)
-        // 발행되지 않은 결과가 지표에 보인다.
-        assertTrue(meterRegistry.get(OutboxMetrics.PENDING).gauge().value() >= 1.0)
-        assertTrue(meterRegistry.get(OutboxMetrics.OLDEST_AGE).gauge().value() > 0.0)
 
         FakeOrder.failResultWith = 0
         val deadline = System.currentTimeMillis() + 10000

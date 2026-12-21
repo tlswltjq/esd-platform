@@ -38,8 +38,6 @@ class SecurityConfiguration {
                 it.dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                 // 기동 확인. 토큰 없이 답한다.
                 it.requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
-                // 지표. 수집기가 토큰 없이 읽는다. 이 포트는 밖에 열지 않는다(밖에는 gateway만 연다).
-                it.requestMatchers(HttpMethod.GET, "/actuator/prometheus").permitAll()
                 // 재화의 모든 경로는 구매자(MEMBER)만 쓴다. 누구의 잔액인지는 토큰의 계정으로 정한다.
                 it.requestMatchers("/wallet", "/wallet/**").hasRole(MEMBER)
                 // 주문 결제도 구매자만 쓴다. 누구의 결제인지는 토큰의 계정으로 정한다.

@@ -47,5 +47,5 @@ management:
   endpoints:
     web:
       exposure:
-        # 기동 확인용 health와 지표(prometheus)만 연다. 지표는 수집기가 이 포트로 직접 읽는다. gateway는 넘기지 않는다.
-        include: health,prometheus
+        # 기동 확인용 health만 연다.
+        include: health

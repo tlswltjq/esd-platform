@@ -38,8 +38,6 @@ class SecurityConfiguration {
                 it.dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                 // 기동 확인. 토큰 없이 답한다.
                 it.requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
-                // 지표. 수집기가 토큰 없이 읽는다. 이 포트는 밖에 열지 않는다(밖에는 gateway만 연다).
-                it.requestMatchers(HttpMethod.GET, "/actuator/prometheus").permitAll()
                 // 결제용 내부 API는 payment만 호출한다. 키를 가진 다른 서비스와 계정은 403이다.
                 it.requestMatchers(HttpMethod.POST, "/internal/orders/*/payment-admission")
                     .hasRole(ServiceCaller.role("payment"))
