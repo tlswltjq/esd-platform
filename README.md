@@ -36,11 +36,11 @@ cd auth      # 또는 cd gateway, cd studio, cd review, cd catalog, cd store, cd
 
 Kafka는 `docker compose up -d`로 띄운다(`docker-compose.yml`, `localhost:9092`). `payment`, `order`, `review`, `studio`가 Kafka를 쓴다([#447][issue-447], [#448][issue-448], [#449][issue-449]). broker가 없어도 뜨지만 결제 결과, 심사 요청, 심사 결과가 전달되지 않는다. 테스트는 Docker 없이 도는 embedded broker를 쓴다.
 
-JDK 21이 없으면 Gradle이 내려받는다. `auth`, `studio`, `review`, `catalog`, `store`, `order`, `payment`의 DB를 쓰는 테스트는 DB를 Docker 컨테이너로 띄운다. DB는 PostgreSQL에서 MySQL 8.4로 옮기는 중이다([#492][issue-492]). 지금 `auth`, `store`, `order`가 MySQL이고 나머지는 PostgreSQL이다. `gateway`의 테스트는 Docker가 필요 없다. PR마다 CI가 전체 테스트를 돌린다.
+JDK 21이 없으면 Gradle이 내려받는다. `auth`, `studio`, `review`, `catalog`, `store`, `order`, `payment`의 DB를 쓰는 테스트는 DB를 Docker 컨테이너로 띄운다. DB는 PostgreSQL에서 MySQL 8.4로 옮기는 중이다([#492][issue-492]). 지금 `auth`, `store`, `order`, `review`가 MySQL이고 나머지는 PostgreSQL이다. `gateway`의 테스트는 Docker가 필요 없다. PR마다 CI가 전체 테스트를 돌린다.
 
 ### 함께 띄우기
 
-`auth`, `studio`, `review`, `catalog`, `store`, `order`, `payment`가 기동하려면 DB가 있어야 한다(`auth`, `store`, `order`는 MySQL 8.4, 나머지는 아직 PostgreSQL이다. [DB](#db)). 서비스마다 데이터베이스를 따로 둔다. 테이블은 기동할 때 Flyway가 만든다. 설정은 환경 변수로 준다.
+`auth`, `studio`, `review`, `catalog`, `store`, `order`, `payment`가 기동하려면 DB가 있어야 한다(`auth`, `store`, `order`, `review`는 MySQL 8.4, 나머지는 아직 PostgreSQL이다. [DB](#db)). 서비스마다 데이터베이스를 따로 둔다. 테이블은 기동할 때 Flyway가 만든다. 설정은 환경 변수로 준다.
 
 | 서비스 | 환경 변수 | 뜻 | 예 |
 |---|---|---|---|
@@ -55,7 +55,7 @@ JDK 21이 없으면 Gradle이 내려받는다. `auth`, `studio`, `review`, `cata
 | `studio` | `SPRING_DATASOURCE_URL`, `..._USERNAME`, `..._PASSWORD` | `auth`와 같은 뜻. 데이터베이스는 따로 둔다 | `jdbc:postgresql://localhost:5432/studio` |
 | `studio` | `INTERNAL_TOKEN_KEYS` | 내부 토큰을 확인하는 키. `발급자:키 식별자:비밀 값`을 쉼표로 잇는다. 발급자를 적지 않은 항목은 `gateway`의 키다. | `k1:<base64>` |
 | `studio` | `STUDIO_OUTBOX_INTERVAL`, `STUDIO_OUTBOX_ENABLED` | outbox relay의 간격(기본 `1s`)과 주기 실행 여부(기본 `true`) | `1s`, `true` |
-| `review` | `SPRING_DATASOURCE_URL`, `..._USERNAME`, `..._PASSWORD` | `auth`와 같은 뜻. 데이터베이스는 따로 둔다 | `jdbc:postgresql://localhost:5432/review` |
+| `review` | `SPRING_DATASOURCE_URL`, `..._USERNAME`, `..._PASSWORD` | `auth`와 같은 뜻. 데이터베이스는 따로 둔다 | `jdbc:mysql://localhost:3306/review` |
 | `review` | `INTERNAL_TOKEN_KEYS` | 내부 토큰을 확인하는 키. `발급자:키 식별자:비밀 값`을 쉼표로 잇는다. 발급자를 적지 않은 항목은 `gateway`의 키다. 없으면 뜨지 않는다 | `k2:<base64>` |
 | `catalog` | `SPRING_DATASOURCE_URL`, `..._USERNAME`, `..._PASSWORD` | `auth`와 같은 뜻. 데이터베이스는 따로 둔다 | `jdbc:postgresql://localhost:5432/catalog` |
 | `catalog` | `INTERNAL_TOKEN_KEYS` | 내부 토큰을 확인하는 키. `발급자:키 식별자:비밀 값`을 쉼표로 잇는다. `gateway`의 요청을 받지 않아서 발급자가 없는 항목은 받지 않는다. 없으면 뜨지 않는다. `store`와 `order`가 조회할 때 쓰는 키를 `store:`, `order:`로 적는다. `studio`는 출시를 Kafka로 넘겨서 키가 없다 | `store:k5:<base64>,order:k6:<base64>` |
@@ -484,7 +484,7 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
   - PG가 붙으면 이 규칙은 `WALLET` 결제에만 쓴다. 외부 결제는 결과를 조회한 뒤에 확정해야 한다([#387][issue-387]). 상태를 나누는 안은 [#461][issue-461]에 있다.
 - 잔액이 부족하면 차감하지 않고 결제를 `CANCELED`로 끝낸 뒤 `order`에 `CANCELED`를 전달한다. 주문은 `PENDING`으로 돌아가고, 충전한 뒤 다시 결제하면 새 결제(새 id)가 생긴다. 주문이 돌아오기 전에 다시 결제해도 된다. 새 결제가 앞 결제를 대신한다. `order`가 admission을 거절한 결제(없는 주문, 만료, 끝난 주문)도 `CANCELED`로 끝낸다.
 - 결과 전달은 outbox와 Kafka다([#407][issue-407], [#447][issue-447]). table `outbox`에 결제의 확정과 함께 한 행을 넣고, relay(scheduler)가 `PAYMENT_OUTBOX_INTERVAL`(기본 1초)마다 topic `payment.payment-result`에 발행한다. `order`가 그 topic을 읽는다. 그래서 발행이 실패해도 응답은 `201`이고, 구매자가 다시 요청하지 않아도 주문이 `PAID`가 된다.
-  - relay는 전달할 행 하나를 `for update skip locked`로 잠그고, 보내고, 결과를 적는다. 한 건에 transaction 하나다. 인스턴스가 여럿이어도 된다. 발행하는 동안(broker의 답을 5초까지 기다린다) 그 행의 잠금과 DB 연결을 쥔다.
+  - relay는 전달할 행의 후보를 잠금 없이 읽고, 그 가운데 하나를 primary key로 `for update skip locked` 잠근 뒤, 보내고, 결과를 적는다. 한 건에 transaction 하나다. 인스턴스가 여럿이어도 된다. 발행하는 동안(broker의 답을 5초까지 기다린다) 그 행의 잠금과 DB 연결을 쥔다.
   - 같은 key(주문 id)의 행은 넣은 순서대로 보낸다. 앞선 행이 끝나지 않으면 뒤의 행을 집지 않는다.
   - 전달은 at-least-once다. 같은 결과가 topic에 두 번 들어갈 수 있고, `order`는 `paymentId`에 멱등하게 처리한다. 본문은 `orderId`, `paymentId`, `outcome`이고 key는 주문 id다.
   - broker에 닿지 못하거나 답을 받지 못하면 간격을 두고 다시 발행한다. 간격은 1초에서 시작해 두 배씩 늘고 5분을 넘지 않는다. 횟수 제한은 없다.
@@ -567,12 +567,13 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 
 ### DB
 
-DB는 MySQL 8.4(InnoDB)다([#492][issue-492]). PostgreSQL에서 서비스 하나씩 옮기고 있고, 옮긴 서비스는 아래를 따른다. 지금은 `auth`, `store`, `order`다.
+DB는 MySQL 8.4(InnoDB)다([#492][issue-492]). PostgreSQL에서 서비스 하나씩 옮기고 있고, 옮긴 서비스는 아래를 따른다. 지금은 `auth`, `store`, `order`, `review`다.
 
 - 문자열은 byte 그대로 비교한다. table마다 `default charset = utf8mb4 collate = utf8mb4_0900_bin`을 적는다. MySQL의 기본 collation은 대소문자를 구분하지 않아서, 적지 않으면 유일 제약과 조회의 뜻이 바뀐다.
 - 시각은 `datetime(6)`에 UTC로 저장한다. driver의 `connectionTimeZone`과 Hibernate의 `hibernate.jdbc.time_zone`을 UTC로 둔다(`application.yml`).
 - 격리 수준은 MySQL의 기본값인 REPEATABLE READ다. transaction은 첫 일반 조회(잠금 없는 `select`) 때의 snapshot을 끝까지 본다. 그래서 다른 transaction을 기다린 뒤에 읽는 값이 최신이어야 하면, 그 transaction에서 잠금(`select ... for update`)이나 쓰기를 일반 조회보다 먼저 한다. 순서가 바뀌면 기다리는 동안 상대가 commit한 행이 보이지 않는다.
 - "없으면 넣기"는 `insert ... on duplicate key update <pk> = <pk>`로 쓴다. 넣었으면 1, 이미 있으면 0을 돌려준다. "버전이 높을 때만 덮어쓰기"는 column마다 `if(new.content_version > content_version, new.<column>, <column>)`로 적고 비교에 쓰는 column을 맨 끝에 바꾼다(`store`의 `upsertIfNewer`). 넣었으면 1, 바꿨으면 2, 그대로면 0이다. 이 구분은 driver 설정 `useAffectedRows=true`가 있어야 된다(`application.yml`). `insert ignore`는 쓰지 않는다. 겹침 말고도 길이 초과, `not null` 위반까지 넘어가기 때문이다.
+- 잠금 조회(`for update`)는 primary key로 한 행만 잡는다. REPEATABLE READ에서 잠금 조회는 조건에 맞는 행만이 아니라 찾느라 읽은 index 범위를 모두 잠근다(next-key lock). 조건으로 대상을 찾아야 하면 후보의 id를 잠금 없이 먼저 읽고, id마다 `where id = ? and <조건> for update`로 다시 확인하며 잠근다(`libs/outbox`의 `OutboxStore`).
 - 조건이 붙은 유일 제약(partial unique index)은 MySQL에 없다. 조건에 맞으면 1, 아니면 `null`인 generated column을 두고 그 column을 넣어 unique를 건다. `null`은 서로 겹치지 않는다.
 - migration 파일 하나에는 DDL 한 문장만 둔다. MySQL은 DDL을 rollback하지 못해서, 여러 문장 가운데 하나가 실패하면 절반만 적용된 채 남는다. PostgreSQL 때의 migration은 옮기지 않고 table마다 `create table` 하나로 다시 썼다(배포한 적이 없어 옮길 데이터가 없다).
 - 위 셋(문자열 비교, 시각, 격리 수준)은 서비스의 `DatabaseSettingsTest`가 실제 DB에서 확인한다.
@@ -593,7 +594,7 @@ DB는 MySQL 8.4(InnoDB)다([#492][issue-492]). PostgreSQL에서 서비스 하나
 | class | 이름의 뜻 | 하는 일 |
 |---|---|---|
 | `OutboxStore` | store = 저장소 | table `outbox`를 SQL(`JdbcClient`)로 읽고 쓴다. `append`로 한 건을 넣는다 |
-| `OutboxDeliverer` | deliver = 전달하다 | 한 건을 잠그고, 보내고, 결과를 적는다. 결과에 적는 시각(`published_at`, 다음 시도 시각)은 보내기 전이 아니라 결과를 안 뒤에 읽는다([#477][issue-477]). 호출한 쪽의 transaction 안에서 실행한다 |
+| `OutboxDeliverer` | deliver = 전달하다 | 한 건을 잠그고(후보 id를 잠금 없이 읽은 뒤 primary key로 `for update skip locked`), 보내고, 결과를 적는다. 결과에 적는 시각(`published_at`, 다음 시도 시각)은 보내기 전이 아니라 결과를 안 뒤에 읽는다([#477][issue-477]). 호출한 쪽의 transaction 안에서 실행한다 |
 | `OutboxInstantDeliverer` | instant = 즉시 | `append`한 transaction이 commit된 직후 그 key를 한 번 바로 전달한다. `OutboxStore.append`가 등록하므로 서비스는 호출하지 않는다 |
 | `OutboxSender` | send = 보내다 | 한 건을 밖으로 보내는 interface(port). 서비스가 구현한다. 받는 쪽의 답은 돌려주지 않는다. 결과가 필요하면 받는 쪽이 결과 이벤트를 발행한다 |
 | `OutboxRelay` | relay = 이어서 전달하다 | 시도할 시각이 된 것을 한 건에 transaction 하나로 순서대로 전달한다 |
@@ -604,7 +605,7 @@ DB는 MySQL 8.4(InnoDB)다([#492][issue-492]). PostgreSQL에서 서비스 하나
 
 서비스가 준비할 것:
 
-- table `outbox`를 만드는 migration(컬럼은 `payment`의 `V3__create_outbox.sql`에서 `failed_at`, `failed_status`를 뺀 것이다. `V5__drop_outbox_failed.sql`). migration은 서비스마다 버전 번호가 달라 library에 두지 않는다.
+- table `outbox`를 만드는 migration(MySQL은 `review`의 `V2__create_outbox.sql`을 따른다. 순서를 지킬 단위의 column은 `message_key`다. `key`는 MySQL의 예약어다). migration은 서비스마다 버전 번호가 달라 library에 두지 않는다.
 - `OutboxSender`를 구현한 bean 하나(`storage/KafkaOutboxSender`).
 - 설정 `esd.outbox.enabled`, `esd.outbox.interval`. 환경 변수 이름은 서비스의 `application.yml`이 정한다(`PAYMENT_OUTBOX_*`, `REVIEW_OUTBOX_*`, `STUDIO_OUTBOX_*`, `CATALOG_OUTBOX_*`).
 

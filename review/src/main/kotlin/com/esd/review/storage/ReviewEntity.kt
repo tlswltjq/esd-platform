@@ -30,7 +30,7 @@ class ReviewEntity(
     val title: String,
 
     // 요청 시점의 프로젝트 내용(JSON).
-    @Column(name = "snapshot", nullable = false, columnDefinition = "text")
+    @Column(name = "snapshot", nullable = false, columnDefinition = "mediumtext")
     val snapshot: String,
 
     @Column(name = "status", nullable = false, length = 20)

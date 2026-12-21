@@ -49,8 +49,8 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-data-jpa")
     // 테이블은 Flyway 마이그레이션으로 만든다.
     implementation("org.springframework.boot:spring-boot-starter-flyway")
-    runtimeOnly("org.flywaydb:flyway-database-postgresql")
-    runtimeOnly("org.postgresql:postgresql")
+    runtimeOnly("org.flywaydb:flyway-mysql")
+    runtimeOnly("com.mysql:mysql-connector-j")
     // outbox와 relay. 저장소의 libs/outbox를 composite build로 참조한다(settings.gradle.kts). 버전은 적지 않는다.
     implementation("esd:outbox")
     // 다른 서비스가 서명한 내부 토큰(JWT, HS256)을 확인한다. Spring Boot BOM 밖이라 버전을 직접 적는다.
@@ -64,9 +64,9 @@ dependencies {
     implementation("io.micrometer:micrometer-tracing-bridge-brave")
 
     testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")
-    // 테스트에서 PostgreSQL을 Docker 컨테이너로 띄운다.
+    // 테스트에서 MySQL을 Docker 컨테이너로 띄운다.
     testImplementation("org.springframework.boot:spring-boot-testcontainers")
-    testImplementation("org.testcontainers:testcontainers-postgresql")
+    testImplementation("org.testcontainers:testcontainers-mysql")
     // 레이어 참조 규칙 검사. Spring Boot BOM 밖이라 버전을 직접 적는다.
     testImplementation("com.tngtech.archunit:archunit:1.4.1")
     // 테스트에서 Kafka를 Docker 없이 띄운다(embedded broker).

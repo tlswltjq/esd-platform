@@ -14,7 +14,7 @@ interface ReviewReceiptJpaRepository : JpaRepository<ReviewReceiptEntity, String
         value = """
             insert into review_receipt (review_request_id, outcome, decided_at)
             values (:reviewRequestId, :outcome, :decidedAt)
-            on conflict do nothing
+            on duplicate key update review_request_id = review_request_id
         """,
         nativeQuery = true,
     )

@@ -9,7 +9,7 @@ import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
 
 interface ReviewJpaRepository : JpaRepository<ReviewEntity, String> {
-    // 목록용. ReviewSummaryRow에 적힌 컬럼만 읽어 스냅샷(큰 text)을 가져오지 않는다.
+    // 목록용. ReviewSummaryRow에 적힌 컬럼만 읽어 스냅샷(큰 mediumtext)을 가져오지 않는다.
     fun findByStatus(status: String, pageable: Pageable): Page<ReviewSummaryRow>
 
     // 같은 id가 이미 있으면 아무것도 하지 않는다. 넣은 행의 수(1 또는 0)를 돌려준다.
@@ -18,7 +18,7 @@ interface ReviewJpaRepository : JpaRepository<ReviewEntity, String> {
         value = """
             insert into review (id, project_id, product_code, owner_id, content_version, title, snapshot, status, requested_at, received_at)
             values (:id, :projectId, :productCode, :ownerId, :contentVersion, :title, :snapshot, :status, :requestedAt, :receivedAt)
-            on conflict (id) do nothing
+            on duplicate key update id = id
         """,
         nativeQuery = true,
     )

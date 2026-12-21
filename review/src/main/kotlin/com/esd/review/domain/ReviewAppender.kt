@@ -26,7 +26,7 @@ class ReviewAppender(
         return reviewRepository.insertIfAbsent(
             reviewId = request.reviewId,
             snapshot = request.snapshot,
-            // DB(timestamptz)는 마이크로초까지 담는다.
+            // DB(datetime(6))는 마이크로초까지 담는다.
             requestedAt = request.requestedAt.truncatedTo(ChronoUnit.MICROS),
             receivedAt = now,
         )

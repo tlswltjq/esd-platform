@@ -1,6 +1,6 @@
 package com.esd.review.api
 
-import com.esd.review.PostgresTestConfiguration
+import com.esd.review.MySqlTestConfiguration
 import com.esd.review.storage.ReviewJpaRepository
 import java.net.URI
 import java.net.http.HttpClient
@@ -25,7 +25,7 @@ import tools.jackson.databind.json.JsonMapper
 // 실제 포트에 서버를 띄우고, 게이트웨이 대신 테스트가 서명한 내부 토큰으로 심사자의 요청을 보낸다.
 // 심사는 studio가 넘기는 경로로 넣는다.
 @Tag("db")
-@Import(PostgresTestConfiguration::class)
+@Import(MySqlTestConfiguration::class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class ReviewApiTest(
     @param:LocalServerPort private val port: Int,
