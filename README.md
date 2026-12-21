@@ -558,7 +558,7 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 | class | 이름의 뜻 | 하는 일 |
 |---|---|---|
 | `OutboxStore` | store = 저장소 | table `outbox`를 SQL(`JdbcClient`)로 읽고 쓴다. `append`로 한 건을 넣는다 |
-| `OutboxDeliverer` | deliver = 전달하다 | 한 건을 잠그고, 보내고, 결과를 적는다. 호출한 쪽의 transaction 안에서 실행한다 |
+| `OutboxDeliverer` | deliver = 전달하다 | 한 건을 잠그고, 보내고, 결과를 적는다. 결과에 적는 시각(`published_at`, 다음 시도 시각)은 보내기 전이 아니라 결과를 안 뒤에 읽는다([#477][issue-477]). 호출한 쪽의 transaction 안에서 실행한다 |
 | `OutboxInstantDeliverer` | instant = 즉시 | `append`한 transaction이 commit된 직후 그 key를 한 번 바로 전달한다. `OutboxStore.append`가 등록하므로 서비스는 호출하지 않는다. `deliverNow(key)`는 서비스가 직접 호출하는 것으로, 그 key에 남은 것을 호출한 thread에서 전달하고 끝난 뒤 돌아온다 |
 | `OutboxSender` | send = 보내다 | 한 건을 밖으로 보내는 interface(port). 서비스가 구현한다. 받는 쪽의 답은 돌려주지 않는다. 결과가 필요하면 받는 쪽이 결과 이벤트를 발행한다 |
 | `OutboxRelay` | relay = 이어서 전달하다 | 시도할 시각이 된 것을 한 건에 transaction 하나로 순서대로 전달한다 |
@@ -718,5 +718,6 @@ Kafka 발행([#422][issue-422], [#445][issue-445]):
 [issue-457]: https://github.com/tlswltjq/esd-platform/issues/457
 [issue-466]: https://github.com/tlswltjq/esd-platform/issues/466
 [issue-471]: https://github.com/tlswltjq/esd-platform/issues/471
+[issue-477]: https://github.com/tlswltjq/esd-platform/issues/477
 [issue-467]: https://github.com/tlswltjq/esd-platform/issues/467
 [issues]: https://github.com/tlswltjq/esd/issues?q=is%3Aissue

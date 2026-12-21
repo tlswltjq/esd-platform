@@ -31,7 +31,9 @@ class OutboxDeliverer(
         }
         return try {
             outboxSender.send(message)
-            outboxStore.markPublished(message.id, now)
+            // 발행에 성공한 시각은 broker의 답을 받은 지금이다. 보내기 전의 시각(now)을 적으면 답을 기다린 시간(최대 5초)이
+            // published_at에서 빠져, 넣은 시각과의 차이로 보는 전달 지연이 실제보다 짧게 나온다.
+            outboxStore.markPublished(message.id, Instant.now(clock))
             Delivery.DELIVERED
         } catch (e: OutboxUnavailableException) {
             // 간격은 실패를 안 지금부터 센다. 보내기 전의 시각(now)으로 세면, 발행이 broker를 기다리다 실패했을 때(최대 5초)
