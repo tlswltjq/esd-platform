@@ -16,8 +16,8 @@ class ReceiveReviewRequest(
     private val reviewRequestRejector: ReviewRequestRejector,
     private val reviewAppender: ReviewAppender,
 ) {
-    // 같은 요청을 다시 받아도 심사는 하나다. 같은 메시지가 두 번 온 경우를 받아 준다(at-least-once).
-    // 다시 받은 요청의 내용이 처음과 달라도 처음 저장한 것을 그대로 둔다.
+    // 심사 요청 id마다 결론은 하나다. 처음에 저장했으면 저장, 처음에 거절했으면 거절로 남는다(#474).
+    // 같은 id를 다시 받으면 내용이 처음과 달라도 처음 결론을 그대로 둔다. 같은 메시지가 두 번 온 경우를 받아 준다(at-least-once).
     // 빠진 값은 null로 들어온다. 저장과 거절 가운데 하나만 일어나고, 거절은 outbox에 넣는 것이라 한 트랜잭션이다.
     @Transactional
     fun execute(rawReviewRequestId: String?, rawRequestedAt: String?, snapshot: ReviewSnapshot?) {
