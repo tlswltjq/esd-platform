@@ -3,7 +3,7 @@ package com.esd.e2e
 import java.util.Base64
 
 // 테스트가 쓰는 전체 환경. 처음 쓸 때 한 번 뜨고 테스트 JVM이 끝날 때 함께 내려간다.
-//   PostgreSQL 하나(database는 payment, orders), Kafka broker 하나, 가짜 catalog,
+//   PostgreSQL 하나(payment), MySQL 하나(order), Kafka broker 하나, 가짜 catalog,
 //   order 한 프로세스, payment 두 프로세스(인스턴스가 여럿일 때의 동작을 본다), payment와 order 사이의 proxy.
 object Platform {
     // 서비스 사이의 내부 토큰 키. 테스트 전용 값이다.
@@ -27,14 +27,15 @@ object Platform {
 
     init {
         val paymentDbUrl = Postgres.createDatabase("payment")
-        val orderDbUrl = Postgres.createDatabase("orders")
-        paymentDb = Db(paymentDbUrl)
-        orderDb = Db(orderDbUrl)
+        // order는 MySQL, payment는 아직 PostgreSQL이다(#492). payment를 옮기면 PostgreSQL을 뺀다.
+        val orderDbUrl = MySql.createDatabase("orders")
+        paymentDb = Db(paymentDbUrl, Postgres.username, Postgres.password)
+        orderDb = Db(orderDbUrl, MySql.username, MySql.password)
 
         order = ServiceProcess(
             name = "order",
             jar = System.getProperty("e2e.order.jar"),
-            env = datasource(orderDbUrl) + mapOf(
+            env = datasource(orderDbUrl, MySql.username, MySql.password) + mapOf(
                 "KAFKA_BOOTSTRAP_SERVERS" to Kafka.bootstrapServers,
                 "INTERNAL_TOKEN_KEYS" to "$KID:$GATEWAY_TO_ORDER_KEY,payment:$PAYMENT_KID:$PAYMENT_TO_ORDER_KEY",
                 "CATALOG_URL" to FakeCatalog.url,
@@ -52,7 +53,7 @@ object Platform {
             ServiceProcess(
                 name = name,
                 jar = System.getProperty("e2e.payment.jar"),
-                env = datasource(paymentDbUrl) + mapOf(
+                env = datasource(paymentDbUrl, Postgres.username, Postgres.password) + mapOf(
                     "KAFKA_BOOTSTRAP_SERVERS" to Kafka.bootstrapServers,
                     "INTERNAL_TOKEN_KEYS" to "$KID:$GATEWAY_TO_PAYMENT_KEY",
                     // order를 직접 호출하지 않고 proxy를 거친다.
@@ -75,10 +76,10 @@ object Platform {
 
     const val STALE_AFTER = "2s"
 
-    private fun datasource(url: String): Map<String, String> = mapOf(
+    private fun datasource(url: String, username: String, password: String): Map<String, String> = mapOf(
         "SPRING_DATASOURCE_URL" to url,
-        "SPRING_DATASOURCE_USERNAME" to Postgres.username,
-        "SPRING_DATASOURCE_PASSWORD" to Postgres.password,
+        "SPRING_DATASOURCE_USERNAME" to username,
+        "SPRING_DATASOURCE_PASSWORD" to password,
     )
 
     private fun key(text: String): String = Base64.getEncoder().encodeToString(text.toByteArray())

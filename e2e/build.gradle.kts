@@ -22,10 +22,12 @@ dependencies {
     testImplementation("org.assertj:assertj-core")
     // 응답과 메시지의 JSON을 읽는다.
     testImplementation("tools.jackson.core:jackson-databind")
-    // PostgreSQL을 Docker 컨테이너로 띄운다. 두 서비스가 database를 하나씩 쓴다.
+    // DB를 Docker 컨테이너로 띄운다. order는 MySQL, payment는 아직 PostgreSQL이다(#492).
     testImplementation("org.testcontainers:testcontainers-postgresql")
+    testImplementation("org.testcontainers:testcontainers-mysql")
     // 결과를 확인하고 실패했을 때 양쪽 상태를 출력하려고 DB를 직접 읽는다.
     testImplementation("org.postgresql:postgresql")
+    testImplementation("com.mysql:mysql-connector-j")
     // Kafka를 Docker 없이 띄운다(embedded broker). 서비스의 테스트와 같은 방식이다.
     testImplementation("org.springframework.kafka:spring-kafka-test")
     // gateway 대신 내부 토큰을 서명한다. 서비스와 같은 버전이다.

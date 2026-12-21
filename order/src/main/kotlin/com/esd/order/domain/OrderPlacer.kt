@@ -23,7 +23,7 @@ class OrderPlacer(
 
     // 상품의 지금 값을 주문에 담아 저장한다. 이후 상품이 바뀌어도 주문은 그대로다.
     fun place(buyerId: AccountId, request: OrderRequest, product: CatalogProduct): PlacedOrder {
-        // DB(timestamptz)는 마이크로초까지 담는다.
+        // DB(datetime(6))는 마이크로초까지 담는다.
         val createdAt = Instant.now(clock)
         val order = Order(
             id = OrderId.generate(),

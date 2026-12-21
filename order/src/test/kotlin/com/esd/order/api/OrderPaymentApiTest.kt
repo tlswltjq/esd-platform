@@ -1,6 +1,6 @@
 package com.esd.order.api
 
-import com.esd.order.PostgresTestConfiguration
+import com.esd.order.MySqlTestConfiguration
 import com.esd.order.TestKafka
 import com.esd.order.api.OrderClient.Companion.assertProblem
 import com.esd.order.api.OrderClient.Companion.field
@@ -26,7 +26,7 @@ import org.springframework.context.annotation.Import
 // payment가 호출하는 결제용 내부 API(admission)와 Kafka로 받는 결제 결과.
 // admission은 테스트가 payment의 키로 서명한 서비스 토큰을 싣는다. 결제 결과는 테스트가 embedded broker에 발행한다.
 @Tag("db")
-@Import(PostgresTestConfiguration::class, FakeCatalogConfiguration::class)
+@Import(MySqlTestConfiguration::class, FakeCatalogConfiguration::class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class OrderPaymentApiTest(
     @param:LocalServerPort private val port: Int,
@@ -452,7 +452,7 @@ class OrderPaymentApiTest(
     // 결제 가능 시간을 지난 시각으로 바꾼다.
     private fun expire(placed: Placed) {
         dataSource.connection.use { connection ->
-            connection.prepareStatement("update orders set expires_at = now() - interval '1 second' where id = ?").use { statement ->
+            connection.prepareStatement("update orders set expires_at = utc_timestamp(6) - interval 1 second where id = ?").use { statement ->
                 statement.setString(1, placed.orderId)
                 statement.executeUpdate()
             }

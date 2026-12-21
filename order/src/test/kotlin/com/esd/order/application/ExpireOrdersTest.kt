@@ -1,6 +1,6 @@
 package com.esd.order.application
 
-import com.esd.order.PostgresTestConfiguration
+import com.esd.order.MySqlTestConfiguration
 import com.esd.order.TestKafka
 import com.esd.order.api.FakeCatalog
 import com.esd.order.api.FakeCatalogConfiguration
@@ -24,7 +24,7 @@ import org.springframework.context.annotation.Import
 
 // 만료 처리 한 회차를 직접 호출한다. 주기 실행은 테스트 설정에서 꺼져 있다.
 @Tag("db")
-@Import(PostgresTestConfiguration::class, FakeCatalogConfiguration::class)
+@Import(MySqlTestConfiguration::class, FakeCatalogConfiguration::class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class ExpireOrdersTest(
     @param:LocalServerPort private val port: Int,
@@ -140,7 +140,7 @@ class ExpireOrdersTest(
     // 결제 가능 시간을 지난 시각으로 바꾼다.
     private fun expire(orderId: String) {
         dataSource.connection.use { connection ->
-            connection.prepareStatement("update orders set expires_at = now() - interval '1 second' where id = ?").use { statement ->
+            connection.prepareStatement("update orders set expires_at = utc_timestamp(6) - interval 1 second where id = ?").use { statement ->
                 statement.setString(1, orderId)
                 statement.executeUpdate()
             }
