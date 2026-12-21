@@ -3,13 +3,10 @@
 -- 거절한 id로 고친 요청이 다시 와도 심사로 저장하지 않는다. studio는 거절된 요청을 이미 FAILED로 끝냈다.
 create table review_receipt (
     -- studio가 만든 심사 요청 id(rvw_). 심사로 저장했으면 review.id와 같다.
-    review_request_id varchar(36)  primary key,
+    review_request_id varchar(36)  not null,
     outcome           varchar(20)  not null,
     -- 결론을 내린 시각.
-    decided_at        timestamptz  not null,
+    decided_at        datetime(6)  not null,
+    constraint pk_review_receipt primary key (review_request_id),
     constraint ck_review_receipt_outcome check (outcome in ('ACCEPTED', 'REJECTED'))
-);
-
--- 이미 저장된 심사는 받은 것이다. 전에 거절한 id는 기록이 없어 옮기지 못한다.
-insert into review_receipt (review_request_id, outcome, decided_at)
-select id, 'ACCEPTED', received_at from review;
+) engine = InnoDB default charset = utf8mb4 collate = utf8mb4_0900_bin;

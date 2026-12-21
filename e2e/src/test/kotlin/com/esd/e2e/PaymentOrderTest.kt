@@ -210,7 +210,7 @@ class PaymentOrderTest {
     private fun debits(buyer: Buyer): Long =
         Platform.paymentDb.count("select count(*) from wallet_entry where account_id = ? and type = 'PAYMENT'", buyer.accountId)
 
-    private fun outboxRows(orderId: String): Long = Platform.paymentDb.count("select count(*) from outbox where key = ?", orderId)
+    private fun outboxRows(orderId: String): Long = Platform.paymentDb.count("select count(*) from outbox where message_key = ?", orderId)
 
     // 그 주문으로 발행된 결제 결과들.
     private fun outcomes(orderId: String): List<String> =

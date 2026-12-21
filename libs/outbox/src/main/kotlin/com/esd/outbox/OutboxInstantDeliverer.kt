@@ -82,7 +82,7 @@ class OutboxInstantDeliverer(
     private fun deliver(key: String, deliverNext: (Instant) -> Delivery) {
         try {
             repeat(LIMIT) {
-                // DB(timestamptz)는 마이크로초까지 담는다.
+                // DB는 마이크로초까지 담는다.
                 val now = Instant.now(clock).truncatedTo(ChronoUnit.MICROS)
                 val delivery = transactionTemplate.execute { deliverNext(now) }
                 if (delivery == Delivery.NOTHING || delivery == Delivery.POSTPONED) {

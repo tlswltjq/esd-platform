@@ -27,7 +27,7 @@ fun stateOf(buyer: Buyer, orderId: String): String = buildString {
     Platform.paymentDb.query("select id, status, amount, created_at, paid_at from payment where order_id = ? order by created_at", orderId)
         .forEach { appendLine(it) }
     appendLine("--- payment.outbox ---")
-    Platform.paymentDb.query("select seq, payload, attempts, published_at from outbox where key = ? order by seq", orderId).forEach { appendLine(it) }
+    Platform.paymentDb.query("select seq, payload, attempts, published_at from outbox where message_key = ? order by seq", orderId).forEach { appendLine(it) }
     appendLine("--- payment.wallet ---")
     Platform.paymentDb.query("select balance from wallet where account_id = ?", buyer.accountId).forEach { appendLine(it) }
     Platform.paymentDb.query("select type, amount, balance_after, payment_id from wallet_entry where account_id = ? order by created_at", buyer.accountId)

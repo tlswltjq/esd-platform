@@ -1,7 +1,7 @@
 package com.esd.review.api
 
 import com.esd.outbox.OutboxStore
-import com.esd.review.PostgresTestConfiguration
+import com.esd.review.MySqlTestConfiguration
 import com.esd.review.TestKafka
 import com.esd.review.application.ReceiveReviewRequest
 import com.esd.review.storage.ReviewJpaRepository
@@ -30,7 +30,7 @@ import tools.jackson.databind.json.JsonMapper
 // 실제 포트에 서버를 띄우고, studio 대신 테스트가 심사 요청을 Kafka topic studio.review-requested에 발행한다.
 // 거절을 읽는 studio 자리에는 가짜 consumer(FakeStudio)를 세운다.
 @Tag("db")
-@Import(PostgresTestConfiguration::class)
+@Import(MySqlTestConfiguration::class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class ReceiveReviewRequestApiTest(
     @param:LocalServerPort private val port: Int,

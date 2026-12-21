@@ -22,7 +22,7 @@ class ReviewDecider(
     //   이미 다른 판정이 있다                  -> ReviewAlreadyDecidedException
     private fun decide(rawReviewId: String, status: ReviewStatus, reviewerId: String, rejectionReason: String?): Review? {
         val reviewId = ReviewId.parse(rawReviewId) ?: throw ReviewNotFoundException()
-        // DB(timestamptz)는 마이크로초까지 담는다.
+        // DB(datetime(6))는 마이크로초까지 담는다.
         val decision = Decision(reviewerId, Instant.now(clock), rejectionReason)
         if (reviewRepository.decideIfRequested(reviewId, status, decision)) {
             return reviewRepository.find(reviewId) ?: throw IllegalStateException("심사가 없다")
