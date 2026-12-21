@@ -12,8 +12,20 @@ class ProductRefresher(
     private val productRepository: ProductRepository,
     private val clock: Clock,
 ) {
+    // 넘겨받은 페이지를 차례로 반영하고, 읽은 수와 반영한 수를 돌려준다.
+    // 페이지는 하나를 다 반영한 뒤에 다음 것을 읽는다(Sequence).
+    fun refreshAll(pages: Sequence<CatalogProductPage>): SyncResult {
+        var scanned = 0
+        var applied = 0
+        for (page in pages) {
+            scanned += page.versions.size
+            applied += refresh(page.versions)
+        }
+        return SyncResult(scanned, applied)
+    }
+
     // catalog의 버전 목록에서 사본이 없거나 버전이 낮은 상품만 상세를 받아 반영한다. 반영한 수를 돌려준다.
-    fun refresh(versions: List<CatalogProductVersion>): Int {
+    private fun refresh(versions: List<CatalogProductVersion>): Int {
         var applied = 0
         for (productCode in findStale(versions)) {
             // 목록과 상세 사이에 catalog에서 사라진 상품은 건너뛴다.

@@ -11,6 +11,6 @@ class ProductReader(
     // 조건에 맞는 상품의 한 페이지와 전체 수.
     fun search(search: ProductSearch): ProductPage = productRepository.search(search)
 
-    // 그 상품 코드의 사본. 없으면 null이다.
-    fun find(productCode: String): Product? = productRepository.find(productCode)
+    // 그 상품 코드의 사본. 없으면 ProductNotFoundException이다.
+    fun get(productCode: String): Product = productRepository.find(productCode) ?: throw ProductNotFoundException()
 }

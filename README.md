@@ -530,7 +530,7 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
   - 이 셋에서도 조건을 따지는 규칙(무엇이 중복인지, 언제 성립하는지)은 Implement에 있다. Business가 값을 비교하거나 조건을 조합해 예외를 던지면 Implement로 내린다.
 - Implement의 이름은 table이 아니라 업무에서 하는 일로 짓는다(`OrderPlacer` = 주문을 넣는다, `OrderableProductFinder` = 주문할 수 있는 상품을 찾는다). `...Reader`, `...Appender`, `...Updater`는 조회나 저장만 할 때 쓴다. 판단이 들어가면 그 판단을 이름으로 가진 Implement를 따로 둔다([#415][issue-415], [#440][issue-440]).
   - 조회·저장으로 보는 것: 없으면 예외를 던진다, id와 시각을 채운다, 소유자 조건으로 조회한다(`OrderReader.get(buyerId, ...)`), 없을 때만 저장하고 결과만 돌려준다(`appendIfAbsent`), 행을 잠근다.
-  - 판단: 업무 규칙 때문에 결과가 갈리는 것이다(거절, 무시, 멱등 처리, 충돌). 예: `OrderPaymentAdmitter`(결제해도 되는 주문인지 보고 받아들인다), `WalletBalanceChanger`(한도와 잔액 부족을 보고 잔액을 바꾼다), `ReviewRequestCloser`(심사 요청을 끝 상태로 바꾼다).
+  - 판단: 업무 규칙 때문에 결과가 갈리는 것이다(거절, 무시, 멱등 처리, 충돌). 예: `OrderPaymentAdmitter`(결제해도 되는 주문인지 보고 받아들인다), `WalletBalanceChanger`(한도와 잔액 부족을 보고 잔액을 바꾼다), `CredentialVerifier`(아이디와 비밀번호가 한 계정의 것인지 확인한다), `ProjectChangeSaver`(바뀐 것이 있을 때만 저장한다), `ReviewRequestCloser`(심사 요청을 끝 상태로 바꾼다).
   - class는 한 이름으로 정확히 부를 수 없을 때 나눈다.
 - 지금 시각은 `Clock` bean으로만 얻는다(`Instant.now(clock)`, [#440][issue-440]). bean은 서비스마다 `ClockConfiguration`에 있다. DB에 저장하는 서비스의 bean은 마이크로초 단위다(DB의 timestamptz가 마이크로초까지 담는다). main 코드 어디서도 `Instant.now()`, `LocalDateTime.now()` 같은 인자 없는 `now()`와 `System.currentTimeMillis()`, `Clock.systemUTC()`를 직접 호출하지 않는다. `ClockConfiguration`만 예외다. `LayerRulesTest`(서비스)와 `ClockRulesTest`(`gateway`, `libs/outbox`)가 검사한다. 한 Implement만 쓰면 그 Implement가 얻고, 여러 단계가 같은 시각을 써야 하면 Business가 한 번 얻어 넘긴다(`catalog`의 `ReceiveRelease`). `libs/outbox`는 서비스의 `Clock` bean을 주입받는다.
 - Implement 클래스는 `@Component`다. port는 interface이고 구현(`storage`)이 `@Component`다. `domain`의 나머지 타입(값, 예외)은 레이어 사이를 오가는 타입이다.

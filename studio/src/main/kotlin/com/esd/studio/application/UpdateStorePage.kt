@@ -1,10 +1,10 @@
 package com.esd.studio.application
 
 import com.esd.studio.domain.AccountId
+import com.esd.studio.domain.ProjectChangeSaver
 import com.esd.studio.domain.ProjectDetail
 import com.esd.studio.domain.ProjectDetailReader
 import com.esd.studio.domain.ProjectReader
-import com.esd.studio.domain.ProjectUpdater
 import com.esd.studio.domain.StorePageInput
 import com.esd.studio.domain.StorePageUpdateChecker
 import com.esd.studio.domain.StorePageValidator
@@ -18,7 +18,7 @@ class UpdateStorePage(
     private val storePageValidator: StorePageValidator,
     private val projectReader: ProjectReader,
     private val storePageUpdateChecker: StorePageUpdateChecker,
-    private val projectUpdater: ProjectUpdater,
+    private val projectChangeSaver: ProjectChangeSaver,
     private val projectDetailReader: ProjectDetailReader,
 ) {
     // 프로젝트를 잠그고 "버전 확인, 수정"을 한 트랜잭션으로 묶는다.
@@ -30,7 +30,7 @@ class UpdateStorePage(
         storePageUpdateChecker.check(project, contentVersion)
 
         val updated = project.withStorePage(storePage)
-        projectUpdater.update(updated)
+        projectChangeSaver.saveIfChanged(updated)
         return projectDetailReader.read(updated)
     }
 }

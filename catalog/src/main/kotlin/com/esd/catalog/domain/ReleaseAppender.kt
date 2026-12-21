@@ -13,9 +13,4 @@ class ReleaseAppender(
     // 같은 요청이 동시에 와도 하나만 들어간다. 늦은 쪽은 앞선 쪽의 트랜잭션이 끝날 때까지 기다렸다가 false를 받는다.
     fun appendIfAbsent(releaseId: ReleaseId, snapshot: ReleaseSnapshot, releasedAt: Instant): Boolean =
         releaseRepository.insertIfAbsent(releaseId, snapshot, releasedAt)
-
-    // 방금 넣은 이력을 지운다. 넣고 보니 상품에 반영할 수 없는 출시일 때 쓴다. 같은 트랜잭션 안이라 밖에서는 보인 적이 없다.
-    fun remove(releaseId: ReleaseId) {
-        releaseRepository.delete(releaseId)
-    }
 }

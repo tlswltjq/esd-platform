@@ -17,7 +17,14 @@ class OrderPaymentAdmitter(
     //   같은 결제로 이미 PAYMENT_PROCESSING이다     -> 그대로 둔다. 응답을 못 받아 다시 보낸 요청을 받아 준다.
     //   만료됐다(EXPIRED, 또는 시각이 지난 PENDING)  -> OrderExpiredException
     //   그 밖의 상태, 다른 결제가 진행 중            -> OrderNotPayableException
-    fun admit(request: PaymentAdmissionRequest) {
+    // 받아들였으면 결제할 금액과 만료 시각을 돌려준다. 호출한 쪽의 트랜잭션 안에서 전환한 그 주문의 값이다.
+    fun admit(request: PaymentAdmissionRequest): PaymentAdmission {
+        hold(request)
+        val order = orderRepository.find(request.orderId, request.buyerId) ?: throw OrderNotFoundException()
+        return PaymentAdmission(order.id, request.paymentId, order.amount, order.currency, order.expiresAt)
+    }
+
+    private fun hold(request: PaymentAdmissionRequest) {
         // 조건부 update가 실패한 뒤 읽은 주문이 PENDING이면 둘 중 하나다. 만료 시각이 지났거나,
         // update와 조회 사이에 앞 결제가 취소돼 PENDING으로 돌아왔다. 한 번 더 시도해 가른다.
         // 두 번째에도 PENDING이면 만료 시각이 지난 것으로 본다.

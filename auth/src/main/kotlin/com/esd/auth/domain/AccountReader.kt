@@ -8,9 +8,6 @@ import org.springframework.stereotype.Component
 class AccountReader(
     private val accountRepository: AccountRepository,
 ) {
-    // 로그인에 필요한 값만 꺼낸다. 없는 아이디면 null이다.
-    fun findCredentialByLoginId(loginId: String): AccountCredential? = accountRepository.findCredentialByLoginId(loginId)
-
-    // 없는 id면 null이다.
-    fun findProfile(accountId: AccountId): AccountProfile? = accountRepository.findProfile(accountId)
+    // 없는 id면 AccountNotFoundException이다.
+    fun getProfile(accountId: AccountId): AccountProfile = accountRepository.findProfile(accountId) ?: throw AccountNotFoundException()
 }
