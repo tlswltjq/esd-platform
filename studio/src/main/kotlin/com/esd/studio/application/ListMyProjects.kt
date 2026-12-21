@@ -1,7 +1,7 @@
 package com.esd.studio.application
 
 import com.esd.studio.domain.AccountId
-import com.esd.studio.domain.ProjectInputValidator
+import com.esd.studio.domain.PageValidator
 import com.esd.studio.domain.ProjectPage
 import com.esd.studio.domain.ProjectReader
 import org.springframework.stereotype.Service
@@ -10,11 +10,11 @@ import org.springframework.stereotype.Service
 // 읽기 한 번이라 트랜잭션을 열지 않는다.
 @Service
 class ListMyProjects(
-    private val projectInputValidator: ProjectInputValidator,
+    private val pageValidator: PageValidator,
     private val projectReader: ProjectReader,
 ) {
     fun execute(creatorId: AccountId, page: Int, size: Int): ProjectPage {
-        val query = projectInputValidator.validatePage(page, size)
+        val query = pageValidator.validate(page, size)
         return projectReader.findPageByOwner(creatorId, query)
     }
 }
