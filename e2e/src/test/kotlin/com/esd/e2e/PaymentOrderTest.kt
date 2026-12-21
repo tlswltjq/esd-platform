@@ -127,7 +127,7 @@ class PaymentOrderTest {
         assertThat(buyer.balance()).isEqualTo(10_000)
 
         // 결제 가능 시간(30분)을 기다리는 대신 주문의 만료 시각을 과거로 옮긴다.
-        Platform.orderDb.update("update orders set expires_at = now() - interval '1 second' where id = ?", orderId)
+        Platform.orderDb.update("update orders set expires_at = utc_timestamp(6) - interval 1 second where id = ?", orderId)
 
         eventually({ stateOf(buyer, orderId) }) {
             assertThat(buyer.orderStatus(orderId)).isEqualTo("EXPIRED")

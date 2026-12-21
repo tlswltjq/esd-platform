@@ -1,6 +1,6 @@
 package com.esd.order.api
 
-import com.esd.order.PostgresTestConfiguration
+import com.esd.order.MySqlTestConfiguration
 import com.esd.order.api.OrderClient.Companion.field
 import com.esd.order.api.OrderClient.Companion.memberToken
 import java.util.UUID
@@ -18,7 +18,7 @@ import org.springframework.test.annotation.DirtiesContext
 // 주기 실행을 켠 서버를 띄운다. 다른 테스트의 주문을 바꾸지 않게 이 클래스가 끝나면 컨텍스트를 닫는다.
 @Tag("db")
 @DirtiesContext
-@Import(PostgresTestConfiguration::class, FakeCatalogConfiguration::class)
+@Import(MySqlTestConfiguration::class, FakeCatalogConfiguration::class)
 @SpringBootTest(
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
     properties = ["order.expiry.enabled=true", "order.expiry.interval=200ms"],
@@ -37,7 +37,7 @@ class OrderExpirySchedulerTest(
         FakeCatalog.put(FakeCatalog.Product("expire-scheduled-1"))
         val id = field(order.createOrder("expire-scheduled-1", token = buyer), "id")
         dataSource.connection.use { connection ->
-            connection.prepareStatement("update orders set expires_at = now() - interval '1 second' where id = ?").use { statement ->
+            connection.prepareStatement("update orders set expires_at = utc_timestamp(6) - interval 1 second where id = ?").use { statement ->
                 statement.setString(1, id)
                 statement.executeUpdate()
             }

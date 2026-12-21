@@ -32,6 +32,8 @@ class OrderPaymentAdmitter(
         // 조건부 update가 실패한 뒤 읽은 주문이 PENDING이면 둘 중 하나다. 만료 시각이 지났거나,
         // update와 조회 사이에 앞 결제가 취소돼 PENDING으로 돌아왔다. 한 번 더 시도해 가른다.
         // 두 번째에도 PENDING이면 만료 시각이 지난 것으로 본다.
+        // MySQL(REPEATABLE READ)에서는 조건부 update가 0행이어도 id로 찾은 그 주문 행의 잠금을 트랜잭션 끝까지 쥔다.
+        // 그래서 첫 update 뒤에는 다른 트랜잭션이 이 주문을 바꾸지 못하고, 그 뒤의 조회는 최신 값을 본다(#502).
         repeat(2) {
             val now = Instant.now(clock)
             if (orderRepository.admitIfPending(request.orderId, request.buyerId, request.paymentId, now)) {

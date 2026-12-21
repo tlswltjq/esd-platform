@@ -36,11 +36,11 @@ cd auth      # 또는 cd gateway, cd studio, cd review, cd catalog, cd store, cd
 
 Kafka는 `docker compose up -d`로 띄운다(`docker-compose.yml`, `localhost:9092`). `payment`, `order`, `review`, `studio`가 Kafka를 쓴다([#447][issue-447], [#448][issue-448], [#449][issue-449]). broker가 없어도 뜨지만 결제 결과, 심사 요청, 심사 결과가 전달되지 않는다. 테스트는 Docker 없이 도는 embedded broker를 쓴다.
 
-JDK 21이 없으면 Gradle이 내려받는다. `auth`, `studio`, `review`, `catalog`, `store`, `order`, `payment`의 DB를 쓰는 테스트는 DB를 Docker 컨테이너로 띄운다. DB는 PostgreSQL에서 MySQL 8.4로 옮기는 중이다([#492][issue-492]). 지금 `auth`, `store`가 MySQL이고 나머지는 PostgreSQL이다. `gateway`의 테스트는 Docker가 필요 없다. PR마다 CI가 전체 테스트를 돌린다.
+JDK 21이 없으면 Gradle이 내려받는다. `auth`, `studio`, `review`, `catalog`, `store`, `order`, `payment`의 DB를 쓰는 테스트는 DB를 Docker 컨테이너로 띄운다. DB는 PostgreSQL에서 MySQL 8.4로 옮기는 중이다([#492][issue-492]). 지금 `auth`, `store`, `order`가 MySQL이고 나머지는 PostgreSQL이다. `gateway`의 테스트는 Docker가 필요 없다. PR마다 CI가 전체 테스트를 돌린다.
 
 ### 함께 띄우기
 
-`auth`, `studio`, `review`, `catalog`, `store`, `order`, `payment`가 기동하려면 DB가 있어야 한다(`auth`, `store`는 MySQL 8.4, 나머지는 아직 PostgreSQL이다. [DB](#db)). 서비스마다 데이터베이스를 따로 둔다. 테이블은 기동할 때 Flyway가 만든다. 설정은 환경 변수로 준다.
+`auth`, `studio`, `review`, `catalog`, `store`, `order`, `payment`가 기동하려면 DB가 있어야 한다(`auth`, `store`, `order`는 MySQL 8.4, 나머지는 아직 PostgreSQL이다. [DB](#db)). 서비스마다 데이터베이스를 따로 둔다. 테이블은 기동할 때 Flyway가 만든다. 설정은 환경 변수로 준다.
 
 | 서비스 | 환경 변수 | 뜻 | 예 |
 |---|---|---|---|
@@ -64,7 +64,7 @@ JDK 21이 없으면 Gradle이 내려받는다. `auth`, `studio`, `review`, `cata
 | `store` | `CATALOG_URL` | `catalog`의 주소. 없으면 뜨지 않는다 | `http://localhost:8094` |
 | `store` | `CATALOG_INTERNAL_TOKEN_KID`, `CATALOG_INTERNAL_TOKEN_KEY` | `catalog`를 조회할 때 내부 토큰에 서명하는 키. `catalog`의 `INTERNAL_TOKEN_KEYS`에 `store:`로 적힌 짝과 같아야 한다. 없으면 뜨지 않는다 | `k5`, `<base64>` |
 | `store` | `STORE_SYNC_INTERVAL`, `STORE_SYNC_ENABLED` | 동기화 간격(기본 `10s`)과 주기 동기화 여부(기본 `true`) | `10s`, `true` |
-| `order` | `SPRING_DATASOURCE_URL`, `..._USERNAME`, `..._PASSWORD` | `auth`와 같은 뜻. 데이터베이스는 따로 둔다 | `jdbc:postgresql://localhost:5432/order` |
+| `order` | `SPRING_DATASOURCE_URL`, `..._USERNAME`, `..._PASSWORD` | `auth`와 같은 뜻. 데이터베이스는 따로 둔다 | `jdbc:mysql://localhost:3306/orders` |
 | `order` | `INTERNAL_TOKEN_KEYS` | 내부 토큰을 확인하는 키. 발급자를 적지 않은 항목은 `gateway`의 키다. `payment`가 결제용 내부 API를 호출할 때 쓰는 키는 `payment:`로 적는다. 없으면 뜨지 않는다 | `k7:<base64>,payment:k8:<base64>` |
 | `order` | `CATALOG_URL` | `catalog`의 주소. 없으면 뜨지 않는다 | `http://localhost:8094` |
 | `order` | `CATALOG_INTERNAL_TOKEN_KID`, `CATALOG_INTERNAL_TOKEN_KEY` | `catalog`에서 상품을 읽을 때 내부 토큰에 서명하는 키. `catalog`의 `INTERNAL_TOKEN_KEYS`에 `order:`로 적힌 짝과 같아야 한다. 없으면 뜨지 않는다 | `k6`, `<base64>` |
@@ -567,7 +567,7 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 
 ### DB
 
-DB는 MySQL 8.4(InnoDB)다([#492][issue-492]). PostgreSQL에서 서비스 하나씩 옮기고 있고, 옮긴 서비스는 아래를 따른다. 지금은 `auth`, `store`다.
+DB는 MySQL 8.4(InnoDB)다([#492][issue-492]). PostgreSQL에서 서비스 하나씩 옮기고 있고, 옮긴 서비스는 아래를 따른다. 지금은 `auth`, `store`, `order`다.
 
 - 문자열은 byte 그대로 비교한다. table마다 `default charset = utf8mb4 collate = utf8mb4_0900_bin`을 적는다. MySQL의 기본 collation은 대소문자를 구분하지 않아서, 적지 않으면 유일 제약과 조회의 뜻이 바뀐다.
 - 시각은 `datetime(6)`에 UTC로 저장한다. driver의 `connectionTimeZone`과 Hibernate의 `hibernate.jdbc.time_zone`을 UTC로 둔다(`application.yml`).
@@ -716,7 +716,7 @@ Kafka 발행([#422][issue-422], [#445][issue-445]):
 `e2e/`는 서비스 둘 이상을 실제로 띄워 함께 검증하는 테스트의 독립 빌드다(e2e = end to end, 끝에서 끝까지). 서비스의 테스트는 상대 서비스를 가짜로 대신한다. 그래서 두 서비스가 서로 다른 시점에 끝내는 일(결제 확정, Kafka 발행, 주문 반영)이 실제로 맞물리는지는 볼 수 없다([#472][issue-472]).
 
 - 서비스의 코드를 참조하지 않는다. `payment`와 `order`의 실행 jar(`bootJar`)를 만들어 각각 프로세스로 띄우고, 운영과 같이 환경 변수로 설정한다. 두 서비스는 `application.yml`과 `db/migration`의 경로가 같아서 한 JVM에 함께 띄울 수 없다.
-- 띄우는 것: PostgreSQL 하나(Docker 컨테이너, database는 서비스마다 하나), Kafka broker 하나(embedded), `order` 한 프로세스, `payment` 두 프로세스. `gateway`, `auth`, `catalog`는 띄우지 않는다. 내부 토큰은 테스트가 서명하고, `catalog`는 가짜 서버가 대신한다.
+- 띄우는 것: `payment`의 PostgreSQL과 `order`의 MySQL(Docker 컨테이너 하나씩, `payment`도 MySQL로 옮기면 하나가 된다), Kafka broker 하나(embedded), `order` 한 프로세스, `payment` 두 프로세스. `gateway`, `auth`, `catalog`는 띄우지 않는다. 내부 토큰은 테스트가 서명하고, `catalog`는 가짜 서버가 대신한다.
 - `payment`는 `order`를 proxy(`OrderProxy`)를 거쳐 호출한다. proxy가 `order`의 답을 버리거나 늦춰서 "`order`는 처리했는데 `payment`는 답을 못 받았다"를 만든다. 두 서비스의 코드는 바꾸지 않는다.
 - 고정된 시간만큼 기다리지 않는다. 제한 시간(30초) 안에서 최종 상태를 반복해 확인하고(`eventually`), 시간이 지나면 주문, 결제, outbox, 원장, topic의 내용을 함께 출력하고 실패한다. 서비스의 로그는 `e2e/build/service-logs/`에 남는다.
 - 확인하는 것(`PaymentOrderTest`)

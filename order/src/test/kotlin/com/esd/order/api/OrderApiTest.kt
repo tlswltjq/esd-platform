@@ -1,6 +1,6 @@
 package com.esd.order.api
 
-import com.esd.order.PostgresTestConfiguration
+import com.esd.order.MySqlTestConfiguration
 import com.esd.order.api.OrderClient.Companion.BUYER_A
 import com.esd.order.api.OrderClient.Companion.BUYER_B
 import com.esd.order.api.OrderClient.Companion.assertProblem
@@ -32,7 +32,7 @@ import org.springframework.context.annotation.Import
 
 // 실제 포트에 서버를 띄운다. catalog 자리에는 가짜 서버(FakeCatalog)를 세운다.
 @Tag("db")
-@Import(PostgresTestConfiguration::class, FakeCatalogConfiguration::class)
+@Import(MySqlTestConfiguration::class, FakeCatalogConfiguration::class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class OrderApiTest(
     @param:LocalServerPort private val port: Int,

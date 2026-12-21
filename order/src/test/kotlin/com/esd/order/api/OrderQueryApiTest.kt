@@ -1,6 +1,6 @@
 package com.esd.order.api
 
-import com.esd.order.PostgresTestConfiguration
+import com.esd.order.MySqlTestConfiguration
 import com.esd.order.api.OrderClient.Companion.assertProblem
 import com.esd.order.api.OrderClient.Companion.field
 import com.esd.order.api.OrderClient.Companion.memberToken
@@ -18,7 +18,7 @@ import org.springframework.context.annotation.Import
 
 // 주문 목록과 상세. 테스트마다 새 구매자를 써서 다른 테스트의 주문과 섞이지 않게 한다.
 @Tag("db")
-@Import(PostgresTestConfiguration::class, FakeCatalogConfiguration::class)
+@Import(MySqlTestConfiguration::class, FakeCatalogConfiguration::class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class OrderQueryApiTest(
     @param:LocalServerPort private val port: Int,
