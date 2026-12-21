@@ -1,5 +1,6 @@
 package com.esd.payment.domain
 
+import com.esd.payment.storage.PaymentRepository
 import java.time.Clock
 import java.time.Instant
 import org.springframework.stereotype.Component
@@ -14,7 +15,7 @@ import org.springframework.transaction.annotation.Transactional
 // 잔액 행은 order의 답을 받은 뒤에 잠그므로 그동안 충전은 막히지 않는다.
 @Component
 class PaymentProcessor(
-    private val paymentUpdater: PaymentUpdater,
+    private val paymentRepository: PaymentRepository,
     private val walletBalanceChanger: WalletBalanceChanger,
     private val orderAdmissionRequester: OrderAdmissionRequester,
     private val outboxAppender: OutboxAppender,
@@ -29,7 +30,9 @@ class PaymentProcessor(
     }
 
     private fun attempt(started: Payment): PayAttempt {
-        val payment = paymentUpdater.lock(started.id)
+        // 결제 행을 잠그고 지금 값을 읽는다. 트랜잭션이 끝날 때까지 같은 결제의 다른 요청은 여기서 기다린다.
+        // 그래서 아래에서 이 값에 상태를 바꿔 저장해도 그 사이 다른 요청이 바꾼 것을 덮어쓰지 않는다.
+        val payment = paymentRepository.lock(started.id) ?: throw IllegalStateException("결제가 없다")
         if (payment.isPaid()) {
             // 이미 결제한 주문이다.
             return PayAttempt.Paid(payment, created = false)
@@ -39,7 +42,8 @@ class PaymentProcessor(
         }
         return when (val admission = orderAdmissionRequester.admit(payment)) {
             is Admission.Refused -> {
-                paymentUpdater.cancelRefused(payment.id)
+                // order가 주문을 내주지 않아 끝낸다. 주문이 이 결제의 몫으로 잡히지 않았으니 order에 알릴 것이 없다.
+                save(payment.canceled())
                 PayAttempt.Refused(admission.reason)
             }
             is Admission.Admitted -> pay(payment, admission.order)
@@ -50,9 +54,12 @@ class PaymentProcessor(
     private fun pay(payment: Payment, order: OrderAdmission): PayAttempt {
         val now = Instant.now(clock)
         return if (walletBalanceChanger.pay(payment.accountId, payment.id, order.amount, now)) {
-            PayAttempt.Paid(paymentUpdater.markPaid(payment.id, order, now), created = true)
+            PayAttempt.Paid(save(payment.paid(order, now)), created = true)
         } else {
-            PayAttempt.Insufficient(paymentUpdater.cancelInsufficient(payment.id, order))
+            // 주문은 이 결제의 몫으로 잡혀 있다. 취소를 order에 전달해야 다시 결제할 수 있다(outbox).
+            PayAttempt.Insufficient(save(payment.canceled(order)))
         }
     }
+
+    private fun save(payment: Payment): Payment = payment.also { paymentRepository.update(it) }
 }

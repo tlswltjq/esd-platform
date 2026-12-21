@@ -1,6 +1,7 @@
 package com.esd.studio.application
 
 import com.esd.studio.domain.AccountId
+import com.esd.studio.domain.ContentVersionChecker
 import com.esd.studio.domain.OutboxAppender
 import com.esd.studio.domain.ProjectReader
 import com.esd.studio.domain.ReleaseRequestAppender
@@ -13,6 +14,7 @@ import org.springframework.transaction.annotation.Transactional
 @Service
 class RequestRelease(
     private val projectReader: ProjectReader,
+    private val contentVersionChecker: ContentVersionChecker,
     private val releaseRequestChecker: ReleaseRequestChecker,
     private val releaseRequestAppender: ReleaseRequestAppender,
     private val outboxAppender: OutboxAppender,
@@ -29,7 +31,8 @@ class RequestRelease(
     @Transactional
     fun execute(creatorId: AccountId, rawProjectId: String, contentVersion: Long): RequestedRelease {
         val project = projectReader.getOwnedForUpdate(rawProjectId, creatorId)
-        releaseRequestChecker.findSameRequest(project, contentVersion)?.let { return RequestedRelease(it, created = false) }
+        contentVersionChecker.check(project, contentVersion)
+        releaseRequestChecker.findSameRequest(project)?.let { return RequestedRelease(it, created = false) }
 
         val approved = releaseRequestChecker.getApprovedReview(project)
         val releaseRequest = releaseRequestAppender.append(project, approved)

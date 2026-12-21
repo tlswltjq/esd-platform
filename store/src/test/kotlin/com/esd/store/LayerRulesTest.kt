@@ -1,6 +1,7 @@
 package com.esd.store
 
 import com.tngtech.archunit.base.DescribedPredicate
+import com.tngtech.archunit.base.DescribedPredicate.not
 import com.tngtech.archunit.core.domain.JavaClass
 import com.tngtech.archunit.core.domain.JavaClass.Predicates.INTERFACES
 import com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAPackage
@@ -15,6 +16,7 @@ import com.tngtech.archunit.core.importer.ImportOption
 import com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes
 import com.tngtech.archunit.lang.syntax.ArchRuleDefinition.methods
 import com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses
+import com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noMethods
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
@@ -26,6 +28,8 @@ import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Test
 import org.springframework.stereotype.Component
 import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
+import org.springframework.transaction.support.TransactionOperations
 
 // README "코드 규칙"의 레이어 참조 규칙을 검사한다.
 // 레이어는 이렇게 가린다.
@@ -136,6 +140,28 @@ class LayerRulesTest {
                 resideInAPackage(STORAGE).and(simpleNameEndingWith("Entity").or(simpleNameEndingWith("JpaRepository")).or(simpleName("ProductSearchRepository")))
                     .or(resideInAnyPackage("org.springframework.data..", "org.springframework.dao..", "jakarta.persistence..", "org.hibernate..")),
             )
+            .check(classes)
+    }
+
+    @Test
+    @DisplayName("Business는 TransactionTemplate을 쓰지 않는다 (트랜잭션은 execute의 @Transactional이나 단계를 맡은 Implement가 연다)")
+    fun businessDoesNotUseTransactionTemplate() {
+        noClasses().that(BUSINESS)
+            .should().dependOnClassesThat().areAssignableTo(TransactionOperations::class.java)
+            .check(classes)
+    }
+
+    @Test
+    @DisplayName("Data Access에는 @Transactional을 두지 않는다 (트랜잭션 밖에서 실행하는 SQL 한 문장 ProductJpaRepository.upsertIfNewer만 예외)")
+    fun dataAccessOpensNoTransaction() {
+        noClasses().that().resideInAPackage(STORAGE)
+            .should().beAnnotatedWith(Transactional::class.java)
+            .check(classes)
+        noMethods().that().areDeclaredInClassesThat(resideInAPackage(STORAGE).and(not(simpleName("ProductJpaRepository"))))
+            .should().beAnnotatedWith(Transactional::class.java)
+            .check(classes)
+        noMethods().that().areDeclaredInClassesThat(simpleName("ProductJpaRepository")).and().doNotHaveName("upsertIfNewer")
+            .should().beAnnotatedWith(Transactional::class.java)
             .check(classes)
     }
 

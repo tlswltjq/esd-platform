@@ -323,7 +323,7 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 - 출시는 Kafka로 받는다([#450][issue-450]). topic `studio.release-requested`를 group `catalog`로 읽어(`ReleaseRequestConsumer`) `ReceiveRelease`에 넘긴다. 본문은 `releaseRequestId`(`rel_`)와 `snapshot`(승인된 심사 요청의 스냅샷)이다. `POST /internal/releases`는 없어졌다.
 - 결과는 이벤트로 알린다. 상품, 출시 이력과 같은 transaction에 table `outbox`의 한 행을 넣고, 커밋한 직후 한 번 발행한다. 실패하면 relay가 `CATALOG_OUTBOX_INTERVAL`(기본 1초)마다 다시 발행한다. key는 출시 요청 id다.
   - 반영했으면 topic `catalog.release-completed`에 `releaseRequestId`, `releasedAt`을 발행한다. `releasedAt`은 출시 이력을 저장한 시각이다.
-  - 받을 수 없으면 topic `catalog.release-rejected`에 `releaseRequestId`, `rejectedAt`, `reason`을 발행한다. `reason`은 `INVALID_RELEASE`(값이 빠졌거나 틀림) 또는 `PRODUCT_CODE_TAKEN`(다른 프로젝트가 출시한 상품 코드)이다. 이때 상품과 출시 이력은 건드리지 않는다. HTTP일 때 `400`(`CATALOG-003`), `409`(`CATALOG-004`)로 답하던 경우이고 그 코드는 쓰지 않는다.
+  - 받을 수 없으면 topic `catalog.release-rejected`에 `releaseRequestId`, `rejectedAt`, `reason`을 발행한다. `reason`은 `INVALID_RELEASE`(값이 빠졌거나 틀림) 또는 `PRODUCT_CODE_TAKEN`(다른 프로젝트가 출시한 상품 코드)이다. 이때 상품과 출시 이력은 남지 않는다. `PRODUCT_CODE_TAKEN`은 출시 이력을 먼저 넣어 그 id를 차지한 뒤에 알게 되므로, 같은 트랜잭션에서 방금 넣은 그 이력 행을 지우고 거절한다(`ReleaseRejector.rejectProductCodeTaken`). 커밋된 행을 지우는 것이 아니고, 이 저장소에서 `delete` 문은 이것 하나다([#497][issue-497]). HTTP일 때 `400`(`CATALOG-003`), `409`(`CATALOG-004`)로 답하던 경우이고 그 코드는 쓰지 않는다.
   - 출시 요청 id를 읽을 수 없으면 알릴 대상이 없어 error 로그만 남긴다. JSON이 아니거나 출시 요청 id의 type이 틀린 메시지는 넘긴다(dead letter topic). `snapshot` 안의 type이 틀린 요청은 넘기지 않고 `INVALID_RELEASE`로 거절한다([#466][issue-466]).
 - 멱등 키는 출시 요청 id다. 이미 출시 이력이 있는 id를 다시 받으면 상품을 건드리지 않고 결과도 다시 발행하지 않는다.
 - 상품은 upsert 한 문장으로 반영한다. 상품 코드가 없으면 만들고, 같은 프로젝트의 더 높은 `contentVersion`이면 내용을 교체한다. 같거나 낮은 버전이면 이력만 남기고 상품은 그대로 둔다(완료는 발행한다). `first_released_at`은 처음 값을 유지한다.
@@ -477,7 +477,7 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
   - 이미 결제한 주문을 다시 요청해도 그 요청은 결과를 다시 발행하지 않는다. 발행하지 못한 `PAID`는 relay가 발행한다.
 - 결제의 상태는 `PROCESSING`, `PAID`, `CANCELED`다. 멱등 키는 계정과 `orderId`다. 한 계정이 한 주문에 만든 취소되지 않은 결제는 하나다(partial unique index, [#463][issue-463]). 결제 수단(`method`)은 `WALLET`뿐이다.
   - 결제 행은 구매자를 확인하기(admission) 전에 만들어진다. 그래서 unique를 주문이 아니라 주문과 계정에 건다. 다른 계정이 남의 주문 id로 만든 결제는 admission에서 `404`로 거절돼 취소되고, 처리 중에 끊겨 남더라도 실제 구매자의 결제를 막지 않는다. 주문이 두 번 결제되지는 않는다. `order`가 주문 하나에 결제 id 하나만 받아들인다.
-- 처리하다 끊겨 `PROCESSING`으로 남은 결제는 scheduler가 취소한다([#463][issue-463]). `StalePaymentScheduler`(`api`, stale = 오래 방치된)가 `PAYMENT_STALE_INTERVAL`(기본 1분)마다 `CancelStalePayments`(`application`)를 호출하고, `StalePaymentCanceler`(`domain`, cancel = 취소하다)가 만든 지 `PAYMENT_STALE_AFTER`(기본 5분)가 지난 결제를 한 건씩 취소한다.
+- 처리하다 끊겨 `PROCESSING`으로 남은 결제는 scheduler가 취소한다([#463][issue-463]). `StalePaymentScheduler`(`api`, stale = 오래 방치된)가 `PAYMENT_STALE_INTERVAL`(기본 1분)마다 `CancelStalePayments`(`application`)를 호출하고, `StalePaymentCanceler`(`domain`, cancel = 취소하다)가 만든 지 `PAYMENT_STALE_AFTER`(기본 5분)가 지난 결제를 한 건씩 취소한다. 한 회차의 반복과 상한(100건)은 `StalePaymentSweeper`(`domain`, sweep = 남은 것을 차례로 치우다)가 맡는다([#497][issue-497]).
   - 한 건이 transaction 하나다. 행을 `for update skip locked`로 잠그고 `CANCELED`로 바꾼 뒤 결과를 outbox에 넣는다. 지금 처리 중인 결제는 2단계가 행을 잠그고 있어 잡히지 않는다.
   - 차감과 `PAID`는 한 transaction이라 잠근 뒤에도 `PROCESSING`인 결제는 차감되지 않은 결제다. 돌려줄 돈이 없다.
   - admission을 받은 뒤에 끊긴 결제면 주문이 `PAYMENT_PROCESSING`으로 묶여 있다. `CANCELED`를 받은 `order`가 `PENDING`으로 되돌린다. admission 전에 끊긴 결제와는 `payment`의 DB로 가를 수 없어서 기준 시간은 하나고 결과는 항상 알린다.
@@ -559,6 +559,7 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
   - 한 기능이 커밋을 여러 번 해야 하면 Business에는 열지 않고, 단계를 맡은 Implement의 메서드에 `@Transactional`을 둔다. Business에는 단계의 순서만 남는다. `TransactionTemplate`은 Business에 쓰지 않는다. 예: `payment`의 `PayOrder`는 `PaymentStarter.startIfAbsent`와 `PaymentProcessor.process`가 각자 커밋한다.
   - 이런 Business에는 `@Transactional`을 붙이면 안 되는 이유를 주석으로 적는다. 붙이면 Implement의 트랜잭션이 거기에 합쳐져 커밋이 한 번이 된다.
   - Data Access에는 `@Transactional`을 두지 않는다. 예외는 하나다. 트랜잭션 밖에서 실행하는 SQL 한 문장(`@Modifying`)은 그 문장이 트랜잭션이어야 실행되므로 JPA repository의 그 메서드에 붙인다. `store`의 `ProductJpaRepository.upsertIfNewer`가 그렇다. 동기화는 `catalog` 호출 사이에 트랜잭션을 열지 않는다.
+  - Business의 `TransactionTemplate`과 Data Access의 `@Transactional`은 `LayerRulesTest`가 검사한다([#497][issue-497]).
 - 참조 규칙과 패키지 배치는 테스트(`LayerRulesTest`, ArchUnit)가 검사한다.
 
 (근거: [#4][issue-4], [#306][issue-306])
@@ -800,4 +801,5 @@ CI는 `e2e/`, `payment/`, `order/`, `libs/outbox/`가 바뀌면 이 테스트를
 [issue-467]: https://github.com/tlswltjq/esd-platform/issues/467
 [issue-493]: https://github.com/tlswltjq/esd-platform/issues/493
 [issue-495]: https://github.com/tlswltjq/esd-platform/issues/495
+[issue-497]: https://github.com/tlswltjq/esd-platform/issues/497
 [issues]: https://github.com/tlswltjq/esd/issues?q=is%3Aissue

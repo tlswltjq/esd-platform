@@ -11,13 +11,9 @@ class ReleaseRequestChecker(
 ) {
     // 이 버전에 이미 있는 출시 요청(REQUESTED, COMPLETED)을 찾는다. 있으면 새로 만들지 않고 그것을 돌려주면 된다.
     // 없거나 FAILED만 있으면 null이다. catalog가 거절한 버전은 같은 버전으로 다시 출시를 요청할 수 있다.
-    //   요청이 본 버전이 지금 버전과 다르다 -> StaleContentVersionException
-    fun findSameRequest(project: Project, contentVersion: Long): ReleaseRequest? {
-        if (project.contentVersion != contentVersion) {
-            throw StaleContentVersionException()
-        }
-        return releaseRequestReader.findActive(project.id, project.contentVersion)
-    }
+    // 요청이 본 버전이 지금 버전인지는 호출하기 전에 ContentVersionChecker가 확인한다.
+    fun findSameRequest(project: Project): ReleaseRequest? =
+        releaseRequestReader.findActive(project.id, project.contentVersion)
 
     // 지금 버전을 승인한 심사 요청과 그 스냅샷을 돌려준다. 승인되지 않았으면 NotApprovedException이다.
     fun getApprovedReview(project: Project): ApprovedReview =
