@@ -23,7 +23,7 @@ data class OutboxMessage(
     // 지금까지 전달을 시도한 횟수와 다음에 시도할 시각.
     val attempts: Int,
     val nextAttemptAt: Instant,
-    // 전달에 성공한 시각.
+    // 전달에 성공한 시각. 보내기 시작한 때가 아니라 broker의 답을 받은 때다.
     val publishedAt: Instant?,
 )
 
