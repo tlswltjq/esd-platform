@@ -666,9 +666,9 @@ Kafka 발행([#422][issue-422], [#445][issue-445]):
 
 (근거: [#4][issue-4])
 
-## 관찰과 재처리
+## 서비스 사이의 상태 기준
 
-서비스 사이의 전달은 비동기라 한쪽이 끝낸 일이 다른 쪽에 반영되기까지 틈이 있다. 그 틈이 정상인지 사람이 봐야 하는지를 가르는 기준과, 봐야 할 때의 절차다([#473][issue-473]).
+서비스 사이의 전달은 비동기라 한쪽이 끝낸 일이 다른 쪽에 반영되기까지 틈이 있다. 그 틈이 정상인지 사람이 봐야 하는지를 가르는 기준이다([#473][issue-473]).
 
 ### 결제와 주문의 조합
 
@@ -685,36 +685,7 @@ Kafka 발행([#422][issue-422], [#445][issue-445]):
 | `PROCESSING` | `PENDING`, 그 결제로 `PAYMENT_PROCESSING` | 진행 중. `PAYMENT_STALE_AFTER`(기본 5분) 뒤에 자동으로 취소된다 |
 
 - broker에 닿지 못하는 동안에는 반영 대기가 기준 시간을 넘는다. relay의 재시도 간격이 5분까지 늘기 때문이다. 그때는 불일치로 잡히는 것이 맞다. 원인이 broker라는 것은 미발행 outbox 행의 `attempts`로 안다.
-- 두 서비스의 상태를 주기적으로 비교하는 코드는 아직 없다. 지표(Micrometer)와 `/actuator/prometheus`, 알림 조건도 아직 없고 백로그다([#491][issue-491]). 지금은 error 로그와 아래 절차로 본다.
-
-### 재처리 절차
-
-1. 어디서 멈췄는지 확인한다.
-   - 발행 전: 보낸 서비스의 DB에서 미발행 행을 본다. `attempts`가 계속 오르면 broker에 닿지 못하는 것이다.
-
-     ```sql
-     select id, type, key, attempts, next_attempt_at, created_at
-     from outbox where published_at is null order by seq;
-     ```
-
-   - 받는 쪽이 넘김: dead letter topic에서 그 key의 메시지를 찾는다. header `kafka_dlt-exception-fqcn`이 이유고, 받는 서비스의 error 로그("메시지를 넘긴다")에 같은 topic, partition, offset이 있다.
-
-     ```bash
-     docker compose exec kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 \
-       --topic payment.payment-result.dlt --from-beginning --property print.key=true --property print.headers=true
-     ```
-
-2. 원인을 고친다.
-   - 미발행 행은 broker가 돌아오면 relay가 발행한다. 사람이 할 일은 없다. 행을 고치거나 지우지 않는다.
-   - 넘긴 메시지는 받는 서비스의 버그나 메시지 형식 차이를 고쳐 배포한 뒤, 본문과 key 그대로 원래 topic에 다시 발행한다. 본문을 고쳐서 발행하지 않는다([Kafka 발행](#코드-규칙)의 dead letter 규칙).
-3. 최종 상태를 확인한다. 결제와 주문이면 위 조합 표에서 "정상"인지 두 DB로 본다.
-
-   ```sql
-   -- payment
-   select id, order_id, status, paid_at from payment where order_id = :orderId order by created_at;
-   -- order
-   select id, status, payment_id from orders where id = :orderId;
-   ```
+- 두 서비스의 상태를 주기적으로 비교하는 코드는 아직 없다. 지표(Micrometer)와 `/actuator/prometheus`, 알림 조건도 아직 없고 백로그다([#491][issue-491]). 재처리 절차의 문서도 백로그다. 지금은 error 로그로 본다.
 
 ### 따로 본 것
 
