@@ -19,12 +19,12 @@ class InternalProductController(
     private val listProducts: ListProducts,
     private val getProduct: GetProduct,
 ) {
-    // 상품 목록. 최근 출시 순이다. 스냅샷은 싣지 않는다.
+    // 상품 목록. 상품 코드 순이다. after 뒤의 상품부터 size개를 싣는다. 스냅샷은 싣지 않는다.
     @GetMapping("/internal/products")
     fun list(
-        @RequestParam(defaultValue = "0") page: Int,
+        @RequestParam(required = false) after: String?,
         @RequestParam(defaultValue = "20") size: Int,
-    ): ProductListResponse = ProductListResponse.from(listProducts.execute(page, size))
+    ): ProductListResponse = ProductListResponse.from(listProducts.execute(after, size))
 
     @GetMapping("/internal/products/{productCode}")
     fun get(@PathVariable productCode: String): ProductDetailResponse = ProductDetailResponse.from(getProduct.execute(productCode))
@@ -32,14 +32,13 @@ class InternalProductController(
 
 data class ProductListResponse(
     val items: List<ProductSummaryResponse>,
-    val page: Int,
     val size: Int,
-    // 상품의 전체 수.
-    val total: Long,
+    // 다음 페이지를 읽을 때 after에 넣을 값. 더 읽을 것이 없으면 null이다.
+    val next: String?,
 ) {
     companion object {
         fun from(page: ProductPage): ProductListResponse =
-            ProductListResponse(page.items.map { ProductSummaryResponse.from(it) }, page.page, page.size, page.total)
+            ProductListResponse(page.items.map { ProductSummaryResponse.from(it) }, page.size, page.next)
     }
 }
 

@@ -5,8 +5,8 @@ import java.time.Instant
 // catalog 목록의 한 페이지에서 store가 쓰는 값. 상품마다 코드와 버전이다.
 data class CatalogProductPage(
     val versions: List<CatalogProductVersion>,
-    // catalog 상품의 전체 수.
-    val total: Long,
+    // 다음 페이지를 읽을 때 넘길 값. 더 읽을 것이 없으면 null이다.
+    val next: String?,
 )
 
 data class CatalogProductVersion(

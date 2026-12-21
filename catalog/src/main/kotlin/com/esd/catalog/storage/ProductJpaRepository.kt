@@ -1,8 +1,7 @@
 package com.esd.catalog.storage
 
 import java.time.Instant
-import org.springframework.data.domain.Page
-import org.springframework.data.domain.Pageable
+import org.springframework.data.domain.Limit
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
@@ -10,7 +9,8 @@ import org.springframework.data.repository.query.Param
 
 interface ProductJpaRepository : JpaRepository<ProductEntity, String> {
     // 목록용. ProductSummaryRow의 컬럼만 읽어 스냅샷(큰 text)을 가져오지 않는다.
-    fun findSummariesBy(pageable: Pageable): Page<ProductSummaryRow>
+    // 그 상품 코드 뒤의 상품을 상품 코드 순으로 limit개까지 읽는다. offset을 쓰지 않아 상품이 많아도 뒤쪽을 읽는 비용이 같다.
+    fun findSummariesByProductCodeGreaterThanOrderByProductCode(productCode: String, limit: Limit): List<ProductSummaryRow>
 
     // 상품 코드가 없으면 넣는다. 있으면 같은 프로젝트의 더 높은 버전일 때만 내용을 교체한다.
     // 넣거나 바꾼 행의 수(1 또는 0)를 돌려준다. first_released_at은 처음 값을 유지한다.

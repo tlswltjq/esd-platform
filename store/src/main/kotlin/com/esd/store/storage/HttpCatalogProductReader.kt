@@ -30,15 +30,15 @@ class HttpCatalogProductReader(
     private val tokenSigner = ServiceTokenSigner(audience = "catalog", kid = catalog.internalToken.kid, base64Key = catalog.internalToken.key, clock = clock)
 
     // GET /internal/products
-    override fun readPage(page: Int, size: Int): CatalogProductPage {
+    override fun readPage(after: String?, size: Int): CatalogProductPage {
         val body = call("목록") {
             restClient.get()
-                .uri("/internal/products?page={page}&size={size}", page, size)
+                .uri("/internal/products?after={after}&size={size}", after.orEmpty(), size)
                 .header(ServiceTokenSigner.HEADER, tokenSigner.sign())
                 .retrieve()
                 .body(ProductListBody::class.java)
         } ?: throw CatalogUnavailableException(null)
-        return CatalogProductPage(body.items.map { CatalogProductVersion(it.productCode, it.contentVersion) }, body.total)
+        return CatalogProductPage(body.items.map { CatalogProductVersion(it.productCode, it.contentVersion) }, body.next)
     }
 
     // GET /internal/products/{productCode}
@@ -93,7 +93,7 @@ class HttpCatalogProductReader(
     @JsonIgnoreProperties(ignoreUnknown = true)
     private class ProductListBody(
         val items: List<Item>,
-        val total: Long,
+        val next: String?,
     ) {
         @JsonIgnoreProperties(ignoreUnknown = true)
         class Item(

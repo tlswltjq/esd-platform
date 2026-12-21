@@ -20,17 +20,17 @@ data class ProductDetail(
     val snapshot: ReleaseSnapshot,
 )
 
-// 목록의 한 페이지. total은 전체 수다.
+// 목록의 한 페이지. next는 다음 페이지를 읽을 때 after에 넣을 상품 코드다. 더 읽을 것이 없으면 null이다.
 data class ProductPage(
     val items: List<Product>,
-    val page: Int,
     val size: Int,
-    val total: Long,
+    val next: String?,
 )
 
 // 검증을 거친 목록 조회 조건(PageValidator).
+// after는 이 상품 코드 뒤부터 읽는다는 뜻이다. 빈 문자열이면 처음부터다.
 data class PageQuery(
-    val page: Int,
+    val after: String,
     val size: Int,
 )
 

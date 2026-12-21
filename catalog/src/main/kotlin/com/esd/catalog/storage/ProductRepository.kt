@@ -6,8 +6,7 @@ import com.esd.catalog.domain.ProductDetail
 import com.esd.catalog.domain.ProductPage
 import com.esd.catalog.domain.ReleaseSnapshot
 import java.time.Instant
-import org.springframework.data.domain.PageRequest
-import org.springframework.data.domain.Sort
+import org.springframework.data.domain.Limit
 import org.springframework.stereotype.Repository
 import tools.jackson.databind.json.JsonMapper
 
@@ -27,27 +26,23 @@ class ProductRepository(
         ProductDetail(it.toProduct(), jsonMapper.readValue(it.snapshot, ReleaseSnapshot::class.java))
     }
 
-    // 최근 출시 순으로 한 페이지 읽는다. 출시 시각이 같으면 상품 코드 순이라 페이지 사이에 순서가 흔들리지 않는다.
-    // 스냅샷 컬럼은 읽지 않는다(projection).
+    // 상품 코드 순으로 query.after 뒤의 한 페이지를 읽는다. 스냅샷 컬럼은 읽지 않는다(projection).
+    // offset 대신 앞 페이지의 마지막 상품 코드를 조건으로 쓴다(keyset). 읽는 도중 상품이 늘어도 겹치거나 빠지지 않는다.
+    // 하나 더 읽어 뒤에 더 있는지 본다.
     fun findPage(query: PageQuery): ProductPage {
-        val sort = Sort.by(Sort.Order.desc("releasedAt"), Sort.Order.asc("productCode"))
-        val page = productJpaRepository.findSummariesBy(PageRequest.of(query.page, query.size, sort))
-        return ProductPage(
-            items = page.content.map {
-                Product(
-                    productCode = it.productCode,
-                    projectId = it.projectId,
-                    ownerId = it.ownerId,
-                    title = it.title,
-                    contentVersion = it.contentVersion,
-                    firstReleasedAt = it.firstReleasedAt,
-                    releasedAt = it.releasedAt,
-                )
-            },
-            page = query.page,
-            size = query.size,
-            total = page.totalElements,
-        )
+        val rows = productJpaRepository.findSummariesByProductCodeGreaterThanOrderByProductCode(query.after, Limit.of(query.size + 1))
+        val items = rows.take(query.size).map {
+            Product(
+                productCode = it.productCode,
+                projectId = it.projectId,
+                ownerId = it.ownerId,
+                title = it.title,
+                contentVersion = it.contentVersion,
+                firstReleasedAt = it.firstReleasedAt,
+                releasedAt = it.releasedAt,
+            )
+        }
+        return ProductPage(items = items, size = query.size, next = if (rows.size > query.size) items.last().productCode else null)
     }
 
     // 상품 코드가 없으면 넣는다. 있으면 같은 프로젝트의 더 높은 버전일 때만 내용을 교체한다. 넣거나 바꿨으면 true다.
