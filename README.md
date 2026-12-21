@@ -595,7 +595,7 @@ Kafka 발행([#422][issue-422], [#445][issue-445]):
     - 본문을 고쳐서 다시 발행하지 않는다. 같은 요청 id로 내용이 다른 메시지가 가면 이미 거절한 요청이 뒤늦게 처리돼 두 서비스의 상태가 갈린다([#467][issue-467]). 고쳐야 하면 보낸 서비스에서 새 id로 다시 요청한다.
     - dead letter topic에 쌓이는 것을 알리는 수단은 아직 없다. error 로그로 찾는다.
   - 받을 수 없는 메시지에 답해야 하면(HTTP의 `4xx` 자리) 그것은 업무 흐름이라 Business에 둔다. 메시지의 필드를 null 가능으로 받아 Business까지 보내고, Business가 거절을 발행한다(`review`의 `ReceiveReviewRequest`, `catalog`의 `ReceiveRelease`).
-    - 빠진 값만이 아니라 틀린 type도 거절하려면, 답할 대상을 가리키는 필드(요청 id) 밖의 묶음에 deserializer를 둔다([#466][issue-466]). JSON tree로 먼저 읽고, 변환하지 못하면 null로 넘긴다(`ReviewSnapshotMessageDeserializer`, `ReleaseSnapshotMessageDeserializer`; deserializer = JSON을 객체로 바꾸는 것). 변환은 여전히 message converter 안에서 일어나고 `consume()`은 바뀌지 않는다.
+    - 빠진 값만이 아니라 틀린 type도 거절하려면, 답할 대상을 가리키는 필드(요청 id) 밖의 묶음에 deserializer를 둔다([#466][issue-466]). JSON tree로 먼저 읽어 필드마다 JSON의 type을 확인하고, 다르면 null로 넘긴다. type은 엄격하게 본다. Jackson이 기본으로 바꿔 주는 값(숫자 자리의 `"3"`, 문자열 자리의 `1`)도 받지 않는다(`ReviewSnapshotMessageDeserializer`, `ReleaseSnapshotMessageDeserializer`; deserializer = JSON을 객체로 바꾸는 것). 변환은 여전히 message converter 안에서 일어나고 `consume()`은 바뀌지 않는다.
   - 처리는 자연 키에 멱등해야 한다.
 - 테스트는 테스트 JVM에 띄운 embedded broker를 쓴다(`TestKafka`).
 - 서비스는 `build.gradle.kts`에 `spring-kafka`를 더하고, `OutboxSender` 구현에서 종류(type)에 맞는 topic을 골라 `KafkaOutboxPublisher.publish(topic, message)`를 호출한다. broker 주소는 `spring.kafka.bootstrap-servers`다.

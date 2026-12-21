@@ -7,6 +7,7 @@ import org.springframework.stereotype.Component
 import tools.jackson.core.JacksonException
 import tools.jackson.core.JsonParser
 import tools.jackson.databind.DeserializationContext
+import tools.jackson.databind.JsonNode
 import tools.jackson.databind.ValueDeserializer
 import tools.jackson.databind.annotation.JsonDeserialize
 
@@ -87,16 +88,41 @@ class ReviewSnapshotMessage(
 }
 
 // 본문의 snapshot을 읽는다(deserializer = JSON을 객체로 바꾸는 것). message converter가 본문을 바꿀 때 이 필드에만 쓴다.
-// 먼저 type을 정하지 않은 JSON tree로 읽고, 그것을 ReviewSnapshotMessage로 바꿔 본다.
-// 바꾸지 못하면(문자열이 올 자리에 객체, 숫자가 올 자리에 글자 등) 예외를 내지 않고 null을 돌려준다.
-// 그러면 빠진 snapshot과 같아져서 ReceiveReviewRequest가 그 요청을 거절한다.
+// 먼저 type을 정하지 않은 JSON tree로 읽고, 필드마다 JSON의 type을 확인한 뒤 ReviewSnapshotMessage로 바꾼다.
+// type이 다른 필드가 하나라도 있으면 예외를 내지 않고 null을 돌려준다. 그러면 빠진 snapshot과 같아져서 Business가 그 요청을 거절한다.
+// type은 엄격하게 본다. Jackson은 기본으로 "3"을 숫자 3으로, 숫자 1을 문자열 "1"로 바꿔 주는데, 여기서는 받지 않는다.
+// 보낸 쪽의 형식이 어긋난 것을 조용히 받아들이지 않으려는 것이다.
 class ReviewSnapshotMessageDeserializer : ValueDeserializer<ReviewSnapshotMessage?>() {
     override fun deserialize(parser: JsonParser, context: DeserializationContext): ReviewSnapshotMessage? {
         val tree = context.readTree(parser)
+        if (!tree.isObject || !hasExpectedTypes(tree)) {
+            return null
+        }
         return try {
             context.readTreeAsValue(tree, ReviewSnapshotMessage::class.java)
         } catch (e: JacksonException) {
             null
         }
+    }
+
+    // 있는 필드의 type이 맞는가. 없거나 null인 필드는 여기서 보지 않는다(빠진 값은 toSnapshot이 가른다).
+    private fun hasExpectedTypes(tree: JsonNode): Boolean =
+        tree.properties().all { (name, value) ->
+            when {
+                value.isNull -> true
+                name in INTEGERS -> value.isIntegralNumber
+                name == "genres" -> value.isArray && value.all { it.isString }
+                name in STRINGS -> value.isString
+                // 모르는 필드는 읽지 않으므로 무엇이 와도 된다.
+                else -> true
+            }
+        }
+
+    private companion object {
+        val INTEGERS = setOf("contentVersion", "price", "buildFileSize")
+        val STRINGS = setOf(
+            "projectId", "productCode", "ownerId", "title", "shortDescription", "thumbnailUrl", "videoUrl", "content",
+            "currency", "buildId", "buildVersion", "buildFileName", "buildChecksum",
+        )
     }
 }
