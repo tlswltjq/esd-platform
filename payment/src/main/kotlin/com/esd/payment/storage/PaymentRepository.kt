@@ -7,6 +7,7 @@ import com.esd.payment.domain.PaymentId
 import com.esd.payment.domain.PaymentMethod
 import com.esd.payment.domain.PaymentStatus
 import java.time.Instant
+import org.springframework.data.domain.Limit
 import org.springframework.stereotype.Repository
 
 // Data Access 레이어. 결제의 저장소다(store = 저장소). table payment를 읽고 쓴다.
@@ -26,7 +27,9 @@ class PaymentRepository(
 
     // 그 계정이 그 주문에 만든 취소된 결제 가운데 가장 최근에 만든 것.
     fun findLastCanceled(orderId: OrderId, accountId: AccountId): Payment? =
-        paymentJpaRepository.findLastCanceled(orderId.value, accountId.value)?.toPayment()
+        paymentJpaRepository.findFirstByOrderIdAndAccountIdAndStatusOrderByCreatedAtDescPaymentIdDesc(
+            orderId.value, accountId.value, PaymentStatus.CANCELED.name,
+        )?.toPayment()
 
     fun findByIdAndAccountId(id: PaymentId, accountId: AccountId): Payment? =
         paymentJpaRepository.findByPaymentIdAndAccountId(id.value, accountId.value)?.toPayment()
@@ -35,7 +38,7 @@ class PaymentRepository(
     fun lock(id: PaymentId): Payment? = paymentJpaRepository.findForUpdate(id.value)?.toPayment()
 
     // before 이전에 만든 PROCESSING 결제 가운데 가장 오래된 하나를 잠그고 읽는다. 다른 트랜잭션이 잠근 결제는 건너뛴다.
-    fun lockStale(before: Instant): Payment? = paymentJpaRepository.findStaleForUpdate(before)?.toPayment()
+    fun lockStale(before: Instant): Payment? = paymentJpaRepository.findStaleForUpdate(before, Limit.of(1)).firstOrNull()?.toPayment()
 
     // 바뀔 수 있는 값(금액, 통화, 상태, 결제 시각)을 저장한다. 트랜잭션 안에서, lock으로 잠근 결제에 쓴다.
     fun update(payment: Payment) {

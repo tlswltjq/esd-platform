@@ -40,12 +40,11 @@ interface ReviewJpaRepository : JpaRepository<ReviewEntity, String> {
     // 늦은 쪽은 앞의 트랜잭션이 끝날 때까지 기다렸다가 0을 받는다.
     @Modifying
     @Query(
-        value = """
-            update review
-            set status = :status, decided_by = :decidedBy, decided_at = :decidedAt, rejection_reason = :rejectionReason
-            where id = :id and status = 'REQUESTED'
+        """
+            update ReviewEntity r
+            set r.status = :status, r.decidedBy = :decidedBy, r.decidedAt = :decidedAt, r.rejectionReason = :rejectionReason
+            where r.reviewId = :id and r.status = 'REQUESTED'
         """,
-        nativeQuery = true,
     )
     fun decideIfRequested(
         @Param("id") id: String,

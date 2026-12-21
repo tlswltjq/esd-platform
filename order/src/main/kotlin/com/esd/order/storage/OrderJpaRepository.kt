@@ -21,12 +21,11 @@ interface OrderJpaRepository : JpaRepository<OrderEntity, String> {
     // 그 구매자의 PENDING이고 만료 전인 주문을 결제 중으로 바꾼다.
     @Modifying
     @Query(
-        value = """
-            update orders
-            set status = 'PAYMENT_PROCESSING', payment_id = :paymentId
-            where id = :id and buyer_id = :buyerId and status = 'PENDING' and expires_at > :now
+        """
+            update OrderEntity o
+            set o.status = 'PAYMENT_PROCESSING', o.paymentId = :paymentId
+            where o.orderId = :id and o.buyerId = :buyerId and o.status = 'PENDING' and o.expiresAt > :now
         """,
-        nativeQuery = true,
     )
     fun admitIfPending(
         @Param("id") id: String,
@@ -38,12 +37,12 @@ interface OrderJpaRepository : JpaRepository<OrderEntity, String> {
     // 그 구매자의 주문이 앞 결제(replaces)로 결제 중이고 만료 전이면 결제 id를 새 결제로 바꾼다.
     @Modifying
     @Query(
-        value = """
-            update orders
-            set payment_id = :paymentId
-            where id = :id and buyer_id = :buyerId and status = 'PAYMENT_PROCESSING' and payment_id = :replaces and expires_at > :now
+        """
+            update OrderEntity o
+            set o.paymentId = :paymentId
+            where o.orderId = :id and o.buyerId = :buyerId and o.status = 'PAYMENT_PROCESSING'
+              and o.paymentId = :replaces and o.expiresAt > :now
         """,
-        nativeQuery = true,
     )
     fun replacePayment(
         @Param("id") id: String,
@@ -55,26 +54,22 @@ interface OrderJpaRepository : JpaRepository<OrderEntity, String> {
 
     // 그 결제로 결제 중인 주문을 PAID나 FAILED로 끝낸다.
     @Modifying
-    @Query(
-        value = "update orders set status = :status where id = :id and status = 'PAYMENT_PROCESSING' and payment_id = :paymentId",
-        nativeQuery = true,
-    )
+    @Query("update OrderEntity o set o.status = :status where o.orderId = :id and o.status = 'PAYMENT_PROCESSING' and o.paymentId = :paymentId")
     fun closeIfProcessing(@Param("id") id: String, @Param("paymentId") paymentId: String, @Param("status") status: String): Int
 
     // 그 결제로 결제 중인 주문을 PENDING으로 되돌린다. 결제 id를 비운다.
     @Modifying
     @Query(
-        value = """
-            update orders
-            set status = 'PENDING', payment_id = null
-            where id = :id and status = 'PAYMENT_PROCESSING' and payment_id = :paymentId
+        """
+            update OrderEntity o
+            set o.status = 'PENDING', o.paymentId = null
+            where o.orderId = :id and o.status = 'PAYMENT_PROCESSING' and o.paymentId = :paymentId
         """,
-        nativeQuery = true,
     )
     fun reopenIfProcessing(@Param("id") id: String, @Param("paymentId") paymentId: String): Int
 
     // 만료 시각이 지난 PENDING 주문을 모두 EXPIRED로 바꾼다. 바꾼 행의 수를 돌려준다.
     @Modifying
-    @Query(value = "update orders set status = 'EXPIRED' where status = 'PENDING' and expires_at <= :now", nativeQuery = true)
+    @Query("update OrderEntity o set o.status = 'EXPIRED' where o.status = 'PENDING' and o.expiresAt <= :now")
     fun expirePending(@Param("now") now: Instant): Int
 }
