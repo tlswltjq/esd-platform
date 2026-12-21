@@ -33,30 +33,22 @@ class AccountRepository(
             accountJpaRepository.saveAndFlush(entity)
         } catch (e: DataIntegrityViolationException) {
             // 중복 확인을 동시에 통과한 요청은 여기서 걸린다. 중복 확인이 던지는 것과 같은 예외로 바꾼다.
-            throw translate(e)
+            val violated = (e.cause as? ConstraintViolationException)?.constraintName.orEmpty()
+            when {
+                violated.contains(AccountEntity.UNIQUE_LOGIN_ID_CONSTRAINT) -> throw DuplicateLoginIdException()
+                violated.contains(AccountEntity.UNIQUE_TYPE_EMAIL_CONSTRAINT) -> throw DuplicateEmailException()
+                else -> throw e
+            }
         }
     }
 
-    // 그 로그인 아이디의 계정이 없으면 저장하고 true를 돌려준다. 있으면 아무것도 하지 않고 false다(#465).
-    // 같은 아이디의 저장이 동시에 와도 하나만 true를 받는다. 타입과 이메일이 겹치면 DuplicateEmailException이다.
-    fun appendIfLoginIdAbsent(accountId: AccountId, account: NewAccount, createdAt: Instant): Boolean =
-        try {
-            accountJpaRepository.insertIfLoginIdAbsent(
-                accountId.value, account.loginId, account.type.name, account.email, account.passwordHash, createdAt,
-            ) == 1
-        } catch (e: DataIntegrityViolationException) {
-            throw translate(e)
-        }
-
-    // 유일 제약 위반을 어느 중복인지에 따라 domain 예외로 바꾼다. 다른 위반이면 그대로 돌려준다.
-    private fun translate(e: DataIntegrityViolationException): RuntimeException {
-        val violated = (e.cause as? ConstraintViolationException)?.constraintName.orEmpty()
-        return when {
-            violated.contains(AccountEntity.UNIQUE_LOGIN_ID_CONSTRAINT) -> DuplicateLoginIdException()
-            violated.contains(AccountEntity.UNIQUE_TYPE_EMAIL_CONSTRAINT) -> DuplicateEmailException()
-            else -> e
-        }
-    }
+    // 유일 제약(로그인 아이디, 타입과 이메일)에 걸리지 않으면 저장하고 true를 돌려준다. 걸리면 아무것도 하지 않고 false다(#465).
+    // 같은 계정의 저장이 동시에 와도 하나만 true를 받고, 나머지는 예외 없이 false를 받는다.
+    // 어느 것이 겹쳤는지는 알려 주지 않는다. false를 받은 쪽이 읽어서 가른다.
+    fun appendIfAbsent(accountId: AccountId, account: NewAccount, createdAt: Instant): Boolean =
+        accountJpaRepository.insertIfAbsent(
+            accountId.value, account.loginId, account.type.name, account.email, account.passwordHash, createdAt,
+        ) == 1
 
     fun existsByLoginId(loginId: String): Boolean = accountJpaRepository.existsByLoginId(loginId)
 
