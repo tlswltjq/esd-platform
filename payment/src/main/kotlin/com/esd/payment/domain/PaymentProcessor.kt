@@ -23,7 +23,12 @@ class PaymentProcessor(
     private val clock: Clock,
 ) {
     @Transactional
-    fun process(started: Payment): PayAttempt = attempt(started).also { outboxAppender.appendPaymentResult(it) }
+    fun process(started: Payment): PayAttempt {
+        val attempt = attempt(started)
+        // order에 전달할 것이 없는 시도면 넣지 않는다.
+        attempt.paymentToDeliver()?.let { outboxAppender.appendPaymentResult(it) }
+        return attempt
+    }
 
     private fun attempt(started: Payment): PayAttempt {
         val payment = paymentUpdater.lock(started.id)

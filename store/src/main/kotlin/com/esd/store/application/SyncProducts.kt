@@ -17,12 +17,7 @@ class SyncProducts(
     // catalog 호출이 실패하면 CatalogUnavailableException으로 회차를 중단한다. 그때까지 반영한 사본은 남는다.
     // 회차 도중 catalog에 출시가 생기면 목록이 밀려 같은 상품을 두 번 읽을 수 있다. 버전 비교라 결과는 같다.
     fun execute(): SyncResult {
-        var scanned = 0
-        var applied = 0
-        for (listed in catalogScanner.pages()) {
-            scanned += listed.versions.size
-            applied += productRefresher.refresh(listed.versions)
-        }
-        return SyncResult(scanned, applied)
+        val pages = catalogScanner.pages()
+        return productRefresher.refreshAll(pages)
     }
 }

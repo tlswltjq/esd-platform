@@ -8,8 +8,6 @@ import org.springframework.stereotype.Component
 class ProjectReader(
     private val projectRepository: ProjectRepository,
 ) {
-    fun existsByProductCode(productCode: String): Boolean = projectRepository.existsByProductCode(productCode)
-
     // 내 프로젝트를 읽는다. 없으면(id의 모양이 틀린 경우 포함) ProjectNotFoundException, 남의 것이면 NotProjectOwnerException이다.
     fun getOwned(rawProjectId: String, ownerId: AccountId): Project {
         val projectId = ProjectId.parse(rawProjectId) ?: throw ProjectNotFoundException()

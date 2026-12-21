@@ -33,4 +33,11 @@ class ReleaseRejector(
         log.error("출시 요청을 거절한다. release={} reason={}", releaseId.value, reason)
         return true
     }
+
+    // 이력을 넣고 보니 다른 프로젝트가 쓰는 상품 코드인 출시를 거절한다(taken = 이미 쓰이는).
+    // 방금 넣은 이력을 지우고 거절을 넣는다. 같은 트랜잭션 안이라 그 이력은 밖에서 보인 적이 없다.
+    fun rejectProductCodeTaken(releaseId: ReleaseId): Boolean {
+        releaseRepository.delete(releaseId)
+        return reject(releaseId.value, ReleaseRejection.PRODUCT_CODE_TAKEN)
+    }
 }

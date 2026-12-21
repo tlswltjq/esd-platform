@@ -1,7 +1,7 @@
 package com.esd.auth.storage
 
 import com.esd.auth.domain.AccountId
-import com.esd.auth.domain.StoredToken
+import com.esd.auth.domain.AccessToken
 import java.time.Instant
 import org.springframework.stereotype.Repository
 
@@ -18,6 +18,6 @@ class AccessTokenRepository(
     }
 
     // 그 해시의 토큰. 없으면 null이다. 만료됐는지는 보지 않는다.
-    fun findByTokenHash(tokenHash: String): StoredToken? =
-        accessTokenJpaRepository.findByTokenHash(tokenHash)?.let { StoredToken(AccountId(it.accountId), it.expiresAt) }
+    fun findByTokenHash(tokenHash: String): AccessToken? =
+        accessTokenJpaRepository.findByTokenHash(tokenHash)?.let { AccessToken(AccountId(it.accountId), it.expiresAt) }
 }

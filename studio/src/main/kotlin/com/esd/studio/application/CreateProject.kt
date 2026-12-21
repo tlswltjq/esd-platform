@@ -1,13 +1,12 @@
 package com.esd.studio.application
 
 import com.esd.studio.domain.AccountId
-import com.esd.studio.domain.DuplicateProductCodeException
+import com.esd.studio.domain.DuplicateProductCodeChecker
 import com.esd.studio.domain.Project
 import com.esd.studio.domain.ProjectAppender
 import com.esd.studio.domain.ProjectDetail
 import com.esd.studio.domain.ProjectDetailReader
 import com.esd.studio.domain.ProjectInputValidator
-import com.esd.studio.domain.ProjectReader
 import com.esd.studio.domain.StorePageValidator
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -17,7 +16,7 @@ import org.springframework.transaction.annotation.Transactional
 class CreateProject(
     private val projectInputValidator: ProjectInputValidator,
     private val storePageValidator: StorePageValidator,
-    private val projectReader: ProjectReader,
+    private val duplicateProductCodeChecker: DuplicateProductCodeChecker,
     private val projectAppender: ProjectAppender,
     private val projectDetailReader: ProjectDetailReader,
 ) {
@@ -27,9 +26,7 @@ class CreateProject(
         val productCode = projectInputValidator.validateProductCode(rawProductCode)
         val title = storePageValidator.validateTitle(rawTitle)
 
-        if (projectReader.existsByProductCode(productCode)) {
-            throw DuplicateProductCodeException()
-        }
+        duplicateProductCodeChecker.check(productCode)
 
         val project = projectAppender.append(Project.create(productCode, title, creatorId))
         return projectDetailReader.read(project)

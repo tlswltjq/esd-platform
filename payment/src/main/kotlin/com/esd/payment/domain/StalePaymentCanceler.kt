@@ -30,7 +30,7 @@ class StalePaymentCanceler(
         val stale = paymentRepository.lockStale(Instant.now(clock).minus(after)) ?: return false
         val canceled = stale.canceled()
         paymentRepository.update(canceled)
-        outboxAppender.appendCanceled(canceled)
+        outboxAppender.appendPaymentResult(canceled)
         return true
     }
 }

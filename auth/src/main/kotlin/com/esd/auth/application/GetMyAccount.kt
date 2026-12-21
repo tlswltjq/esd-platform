@@ -1,7 +1,6 @@
 package com.esd.auth.application
 
 import com.esd.auth.domain.AccountId
-import com.esd.auth.domain.AccountNotFoundException
 import com.esd.auth.domain.AccountProfile
 import com.esd.auth.domain.AccountReader
 import org.springframework.stereotype.Service
@@ -12,6 +11,5 @@ import org.springframework.stereotype.Service
 class GetMyAccount(
     private val accountReader: AccountReader,
 ) {
-    fun execute(accountId: AccountId): AccountProfile =
-        accountReader.findProfile(accountId) ?: throw AccountNotFoundException()
+    fun execute(accountId: AccountId): AccountProfile = accountReader.getProfile(accountId)
 }

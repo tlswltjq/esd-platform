@@ -2,14 +2,13 @@ package com.esd.studio.application
 
 import com.esd.studio.domain.AccountId
 import com.esd.studio.domain.BuildAppender
-import com.esd.studio.domain.BuildReader
-import com.esd.studio.domain.DuplicateBuildVersionException
 import com.esd.studio.domain.BuildInput
 import com.esd.studio.domain.BuildInputValidator
+import com.esd.studio.domain.DuplicateBuildVersionChecker
 import com.esd.studio.domain.ProjectDetail
 import com.esd.studio.domain.ProjectDetailReader
 import com.esd.studio.domain.ProjectReader
-import com.esd.studio.domain.ProjectUpdater
+import com.esd.studio.domain.ProjectChangeSaver
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 
@@ -19,9 +18,9 @@ import org.springframework.transaction.annotation.Transactional
 class RegisterBuild(
     private val buildInputValidator: BuildInputValidator,
     private val projectReader: ProjectReader,
-    private val buildReader: BuildReader,
+    private val duplicateBuildVersionChecker: DuplicateBuildVersionChecker,
     private val buildAppender: BuildAppender,
-    private val projectUpdater: ProjectUpdater,
+    private val projectChangeSaver: ProjectChangeSaver,
     private val projectDetailReader: ProjectDetailReader,
 ) {
     // 프로젝트를 잠그고 "버전 중복 확인, 빌드 저장, 현재 빌드 바꾸기"를 한 트랜잭션으로 묶는다.
@@ -30,13 +29,11 @@ class RegisterBuild(
         val newBuild = buildInputValidator.validate(input)
 
         val project = projectReader.getOwnedForUpdate(rawProjectId, creatorId)
-        if (buildReader.existsByVersion(project.id, newBuild.version)) {
-            throw DuplicateBuildVersionException()
-        }
+        duplicateBuildVersionChecker.check(project.id, newBuild.version)
 
         val build = buildAppender.append(project.id, newBuild)
         val updated = project.withCurrentBuild(build.id)
-        projectUpdater.update(updated)
+        projectChangeSaver.saveIfChanged(updated)
         return projectDetailReader.read(updated)
     }
 }
