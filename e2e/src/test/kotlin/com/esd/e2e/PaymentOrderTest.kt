@@ -72,6 +72,38 @@ class PaymentOrderTest {
     }
 
     @Test
+    @DisplayName("잔액 부족으로 취소된 뒤 주문이 PENDING으로 돌아오기를 기다리지 않고 바로 다시 결제해도 결제된다")
+    fun paysAgainWithoutWaitingForCancel() {
+        val buyer = Buyer()
+        // 취소의 반영과 재결제가 엇갈리는 때를 여러 번 만든다. 주문이 아직 앞 결제의 몫이면 order가 새 결제로 바꿔 잡는다(#493).
+        val orderIds = (1..REPAID_ORDERS).map { buyer.order() }
+
+        orderIds.forEach { orderId ->
+            val refused = buyer.pay(orderId)
+            assertThat(refused.status).isEqualTo(409)
+            assertThat(refused.body["code"].asString()).isEqualTo("PAYMENT-010")
+
+            buyer.charge(FakeCatalog.PRICE)
+            val paid = buyer.pay(orderId, instance = 1)
+
+            assertThat(paid.status).isEqualTo(201)
+        }
+
+        orderIds.forEach { orderId ->
+            eventually({ stateOf(buyer, orderId) }) {
+                assertThat(buyer.orderStatus(orderId)).isEqualTo("PAID")
+            }
+            awaitOrderConsumed(buyer, orderId)
+            assertThat(buyer.orderStatus(orderId)).isEqualTo("PAID")
+            assertThat(paymentStatuses(orderId)).containsExactly("CANCELED", "PAID")
+            assertThat(outcomes(orderId)).containsExactly("CANCELED", "PAID")
+            assertThat(deadLetters(orderId)).isEmpty()
+        }
+        assertThat(debits(buyer)).isEqualTo(REPAID_ORDERS.toLong())
+        assertThat(buyer.balance()).isEqualTo(0)
+    }
+
+    @Test
     @DisplayName("order의 답을 못 받아 끊긴 결제는 차감 없이 취소되고, 주문은 PENDING으로 돌아온 뒤 기한이 지나면 EXPIRED가 된다")
     fun cancelsStalePayment() {
         val buyer = Buyer()
@@ -189,5 +221,6 @@ class PaymentOrderTest {
 
     companion object {
         private const val STALE_PAYMENTS = 8
+        private const val REPAID_ORDERS = 5
     }
 }

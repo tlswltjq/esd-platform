@@ -32,6 +32,18 @@ interface PaymentJpaRepository : JpaRepository<PaymentEntity, String> {
     @Query("select p from PaymentEntity p where p.orderId = :orderId and p.accountId = :accountId and p.status <> 'CANCELED'")
     fun findActive(@Param("orderId") orderId: String, @Param("accountId") accountId: String): PaymentEntity?
 
+    // 그 계정이 그 주문에 만든 취소된 결제 가운데 가장 최근에 만든 것.
+    @Query(
+        value = """
+            select * from payment
+            where order_id = :orderId and account_id = :accountId and status = 'CANCELED'
+            order by created_at desc, id desc
+            limit 1
+        """,
+        nativeQuery = true,
+    )
+    fun findLastCanceled(@Param("orderId") orderId: String, @Param("accountId") accountId: String): PaymentEntity?
+
     // createdAt이 before 이전인 PROCESSING 결제 가운데 가장 오래된 하나를 잠그고 읽는다.
     // 다른 트랜잭션이 잠근 행은 건너뛴다(skip locked). 지금 처리 중인 결제는 PaymentProcessor가 잠그고 있어 여기에 잡히지 않는다.
     @Query(

@@ -35,13 +35,13 @@ class HttpOrderPaymentSender(
     private val tokenSigner = ServiceTokenSigner(audience = "order", kid = order.internalToken.kid, base64Key = order.internalToken.key, clock = clock)
 
     // POST /internal/orders/{orderId}/payment-admission
-    override fun admit(paymentId: PaymentId, orderId: OrderId, buyerId: AccountId): OrderAdmission {
+    override fun admit(paymentId: PaymentId, orderId: OrderId, buyerId: AccountId, replaces: PaymentId?): OrderAdmission {
         val body = try {
             restClient.post()
                 .uri("/internal/orders/{orderId}/payment-admission", orderId.value)
                 .header(ServiceTokenSigner.HEADER, tokenSigner.sign())
                 .contentType(MediaType.APPLICATION_JSON)
-                .body(mapOf("paymentId" to paymentId.value, "buyerId" to buyerId.value))
+                .body(listOfNotNull("paymentId" to paymentId.value, "buyerId" to buyerId.value, replaces?.let { "replaces" to it.value }).toMap())
                 .retrieve()
                 .body(AdmissionBody::class.java)
         } catch (e: RestClientResponseException) {

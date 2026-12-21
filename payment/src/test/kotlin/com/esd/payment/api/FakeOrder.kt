@@ -127,10 +127,10 @@ object FakeOrder {
         }
         val order = orders[match.groupValues[1]]
         val paymentId = text(body, "paymentId")
-        admit(exchange, order, paymentId, text(body, "buyerId"))
+        admit(exchange, order, paymentId, text(body, "buyerId"), text(body, "replaces"))
     }
 
-    private fun admit(exchange: HttpExchange, order: Order?, paymentId: String, buyerId: String) {
+    private fun admit(exchange: HttpExchange, order: Order?, paymentId: String, buyerId: String, replaces: String) {
         if (failAdmissionWith != 0) {
             respond(exchange, failAdmissionWith, problem("ORDER-999"))
             return
@@ -146,6 +146,8 @@ object FakeOrder {
                     order.paymentId = paymentId
                 }
                 order.status == "PAYMENT_PROCESSING" && order.paymentId == paymentId -> Unit
+                // 취소된 앞 결제의 몫으로 아직 잡혀 있다. 새 결제로 바꿔 잡는다.
+                order.status == "PAYMENT_PROCESSING" && order.paymentId == replaces -> order.paymentId = paymentId
                 order.status == "EXPIRED" -> {
                     respond(exchange, 409, problem("ORDER-011"))
                     return

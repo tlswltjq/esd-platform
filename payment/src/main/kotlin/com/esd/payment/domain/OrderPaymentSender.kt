@@ -8,5 +8,6 @@ interface OrderPaymentSender {
     //   만료된 주문          -> OrderExpiredException
     //   그 밖의 거절         -> OrderNotPayableException
     //   호출 실패            -> OrderUnavailableException
-    fun admit(paymentId: PaymentId, orderId: OrderId, buyerId: AccountId): OrderAdmission
+    // replaces는 이 결제가 대신하는 취소된 앞 결제다. 주문이 아직 그 결제의 몫이면 order가 이 결제로 바꿔 잡는다. 없으면 null이다.
+    fun admit(paymentId: PaymentId, orderId: OrderId, buyerId: AccountId, replaces: PaymentId?): OrderAdmission
 }

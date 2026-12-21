@@ -1,6 +1,5 @@
 package com.esd.payment.domain
 
-import com.esd.outbox.OutboxDeliverer
 import java.time.Clock
 import java.time.Instant
 import org.springframework.stereotype.Component
@@ -18,7 +17,6 @@ class PaymentProcessor(
     private val paymentUpdater: PaymentUpdater,
     private val walletBalanceChanger: WalletBalanceChanger,
     private val orderAdmissionRequester: OrderAdmissionRequester,
-    private val outboxDeliverer: OutboxDeliverer,
     private val outboxAppender: OutboxAppender,
     private val clock: Clock,
 ) {
@@ -38,12 +36,6 @@ class PaymentProcessor(
         }
         if (payment.isCanceled()) {
             return PayAttempt.CanceledMeanwhile
-        }
-        // 전에 취소된 결제의 CANCELED가 아직 발행되지 않았다. 주문이 그 결제의 몫으로 잡혀 있어 admission이 거절된다.
-        // 거절로 처리하지 않고 502로 끝낸다. 결제는 PROCESSING으로 남고, 발행된 뒤 같은 요청을 다시 보내면 이어서 한다.
-        // 발행됐어도 order가 아직 읽지 않았으면 admission은 거절된다(Kafka는 발행과 반영이 따로다). 이 경우는 여기서 걸러지지 않는다.
-        if (outboxDeliverer.hasPending(payment.orderId.value)) {
-            throw OrderUnavailableException(null)
         }
         return when (val admission = orderAdmissionRequester.admit(payment)) {
             is Admission.Refused -> {
