@@ -292,7 +292,7 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 - 심사자는 누구나 모든 심사를 본다. 담당자를 나누지 않는다. 목록은 `REQUESTED`인 것만 싣고, 스냅샷은 싣지 않는다(DB에서도 읽지 않는다)([#332][issue-332]).
 - 판정은 한 번이다. `REQUESTED`에서 `APPROVED`나 `REJECTED`로 바뀌고, 누가 언제 했는지와 반려 사유가 남는다. 확정된 판정은 바꿀 수 없다. 같은 판정을 다시 보내면 처음 것(사람, 시각, 사유)을 그대로 둔 채 `200`으로 답한다([#333][issue-333]).
 - 두 심사자가 동시에 판정해도 하나만 남는다. "판정 전일 때만 적는다"를 DB의 한 문장(`update ... where status = 'REQUESTED'`)으로 한다.
-- 심사 요청은 Kafka로 받는다([#449][issue-449]). topic `studio.review-requested`를 group `review`로 읽어(`ReviewRequestConsumer`) 심사로 저장한다. 같은 요청이 다시 와도 심사는 하나고 처음 것이 그대로다. `POST /internal/review-requests`는 없어졌고 `REVIEW-003`은 쓰지 않는다. 받을 수 없는 요청(빠진 필드, 틀린 값)은 저장하지 않고 거절을 outbox로 topic `review.review-request-rejected`에 발행한다(key는 심사 요청 id, 본문은 `reviewRequestId`, `rejectedAt`). 심사 요청 id를 읽을 수 없으면 알릴 대상이 없어 error 로그만 남기고, 이미 심사로 저장된 id면 거절하지 않는다.
+- 심사 요청은 Kafka로 받는다([#449][issue-449]). topic `studio.review-requested`를 group `review`로 읽어(`ReviewRequestConsumer`) 심사로 저장한다. 같은 요청이 다시 와도 심사는 하나고 처음 것이 그대로다. `POST /internal/review-requests`는 없어졌고 `REVIEW-003`은 쓰지 않는다. 받을 수 없는 요청(빠진 필드, 틀린 값, `snapshot` 안의 틀린 type, [#466][issue-466])은 저장하지 않고 거절을 outbox로 topic `review.review-request-rejected`에 발행한다(key는 심사 요청 id, 본문은 `reviewRequestId`, `rejectedAt`). 심사 요청 id를 읽을 수 없으면 알릴 대상이 없어 error 로그만 남기고, 이미 심사로 저장된 id면 거절하지 않는다.
 - 판정 결과의 전달은 outbox와 Kafka다([#408][issue-408], [#448][issue-448]). 판정과 같은 transaction에 table `outbox`의 한 행을 넣고, 커밋한 직후 topic `review.review-decided`에 한 번 발행한다(key는 심사 요청 id). 실패하면 relay(scheduler)가 `REVIEW_OUTBOX_INTERVAL`(기본 1초)마다 다시 발행한다. `studio`가 그 topic을 읽는다. 그래서 broker나 `studio`가 꺼져 있어도 판정은 저장되고 응답은 `200`이다. `review`는 이제 `studio`를 HTTP로 호출하지 않아 `STUDIO_URL`, `STUDIO_INTERNAL_TOKEN_*`가 없다. 이전의 `502`(`REVIEW-008`)는 없어졌다.
   - 심사 행의 잠금을 쥔 채 `studio`를 호출하지 않는다. `studio`만 결과를 갖고 `review`에는 판정이 없는 경우도 생기지 않는다.
   - outbox의 key는 심사 요청 id다. 판정은 심사마다 한 번이라 key마다 행이 하나다. 이미 같은 판정이 있어 그대로 답하는 `200`에서는 행을 넣지 않는다.
@@ -321,7 +321,7 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 - 결과는 이벤트로 알린다. 상품, 출시 이력과 같은 transaction에 table `outbox`의 한 행을 넣고, 커밋한 직후 한 번 발행한다. 실패하면 relay가 `CATALOG_OUTBOX_INTERVAL`(기본 1초)마다 다시 발행한다. key는 출시 요청 id다.
   - 반영했으면 topic `catalog.release-completed`에 `releaseRequestId`, `releasedAt`을 발행한다. `releasedAt`은 출시 이력을 저장한 시각이다.
   - 받을 수 없으면 topic `catalog.release-rejected`에 `releaseRequestId`, `rejectedAt`, `reason`을 발행한다. `reason`은 `INVALID_RELEASE`(값이 빠졌거나 틀림) 또는 `PRODUCT_CODE_TAKEN`(다른 프로젝트가 출시한 상품 코드)이다. 이때 상품과 출시 이력은 건드리지 않는다. HTTP일 때 `400`(`CATALOG-003`), `409`(`CATALOG-004`)로 답하던 경우이고 그 코드는 쓰지 않는다.
-  - 출시 요청 id를 읽을 수 없으면 알릴 대상이 없어 error 로그만 남긴다. JSON이 아니거나 type이 틀린 메시지도 넘긴다.
+  - 출시 요청 id를 읽을 수 없으면 알릴 대상이 없어 error 로그만 남긴다. JSON이 아니거나 출시 요청 id의 type이 틀린 메시지는 넘긴다(dead letter topic). `snapshot` 안의 type이 틀린 요청은 넘기지 않고 `INVALID_RELEASE`로 거절한다([#466][issue-466]).
 - 멱등 키는 출시 요청 id다. 이미 출시 이력이 있는 id를 다시 받으면 상품을 건드리지 않고 결과도 다시 발행하지 않는다.
 - 상품은 upsert 한 문장으로 반영한다. 상품 코드가 없으면 만들고, 같은 프로젝트의 더 높은 `contentVersion`이면 내용을 교체한다. 같거나 낮은 버전이면 이력만 남기고 상품은 그대로 둔다(완료는 발행한다). `first_released_at`은 처음 값을 유지한다.
 - 스냅샷은 받은 그대로 JSON으로 저장한다. 내용의 규칙은 `studio`가 검증한 것을 믿고, 키로 쓰는 값의 모양만 본다.
@@ -595,6 +595,7 @@ Kafka 발행([#422][issue-422], [#445][issue-445]):
     - 본문을 고쳐서 다시 발행하지 않는다. 같은 요청 id로 내용이 다른 메시지가 가면 이미 거절한 요청이 뒤늦게 처리돼 두 서비스의 상태가 갈린다([#467][issue-467]). 고쳐야 하면 보낸 서비스에서 새 id로 다시 요청한다.
     - dead letter topic에 쌓이는 것을 알리는 수단은 아직 없다. error 로그로 찾는다.
   - 받을 수 없는 메시지에 답해야 하면(HTTP의 `4xx` 자리) 그것은 업무 흐름이라 Business에 둔다. 메시지의 필드를 null 가능으로 받아 Business까지 보내고, Business가 거절을 발행한다(`review`의 `ReceiveReviewRequest`, `catalog`의 `ReceiveRelease`).
+    - 빠진 값만이 아니라 틀린 type도 거절하려면, 답할 대상을 가리키는 필드(요청 id) 밖의 묶음에 deserializer를 둔다([#466][issue-466]). JSON tree로 먼저 읽고, 변환하지 못하면 null로 넘긴다(`ReviewSnapshotMessageDeserializer`, `ReleaseSnapshotMessageDeserializer`; deserializer = JSON을 객체로 바꾸는 것). 변환은 여전히 message converter 안에서 일어나고 `consume()`은 바뀌지 않는다.
   - 처리는 자연 키에 멱등해야 한다.
 - 테스트는 테스트 JVM에 띄운 embedded broker를 쓴다(`TestKafka`).
 - 서비스는 `build.gradle.kts`에 `spring-kafka`를 더하고, `OutboxSender` 구현에서 종류(type)에 맞는 topic을 골라 `KafkaOutboxPublisher.publish(topic, message)`를 호출한다. broker 주소는 `spring.kafka.bootstrap-servers`다.
@@ -710,5 +711,6 @@ Kafka 발행([#422][issue-422], [#445][issue-445]):
 [issue-461]: https://github.com/tlswltjq/esd-platform/issues/461
 [issue-463]: https://github.com/tlswltjq/esd-platform/issues/463
 [issue-464]: https://github.com/tlswltjq/esd-platform/issues/464
+[issue-466]: https://github.com/tlswltjq/esd-platform/issues/466
 [issue-467]: https://github.com/tlswltjq/esd-platform/issues/467
 [issues]: https://github.com/tlswltjq/esd/issues?q=is%3Aissue

@@ -4,6 +4,11 @@ import com.esd.review.application.ReceiveReviewRequest
 import com.esd.review.domain.ReviewSnapshot
 import org.springframework.kafka.annotation.KafkaListener
 import org.springframework.stereotype.Component
+import tools.jackson.core.JacksonException
+import tools.jackson.core.JsonParser
+import tools.jackson.databind.DeserializationContext
+import tools.jackson.databind.ValueDeserializer
+import tools.jackson.databind.annotation.JsonDeserialize
 
 // Presentation 레이어. studio가 발행한 심사 요청을 Kafka에서 읽어 Business에 넘긴다(consume = 받아서 처리하다).
 // HTTP 요청 대신 Kafka 메시지가 들어오는 입구다. 컨트롤러처럼 Business를 한 번 호출하기만 한다.
@@ -27,12 +32,15 @@ class ReviewRequestConsumer(
 }
 
 // studio가 발행하는 본문. 필드를 모두 null 가능으로 받는다. 빠진 필드가 있어도 변환에 실패하지 않게 해서,
-// "받을 수 없는 요청"을 넘기지 않고 Business가 거절할 수 있게 한다. JSON이 아니거나 type이 틀리면 변환에 실패하고 그 메시지는 넘긴다.
+// "받을 수 없는 요청"을 넘기지 않고 Business가 거절할 수 있게 한다.
+// snapshot은 안의 type이 틀려도 변환에 실패하지 않는다(ReviewSnapshotMessageDeserializer). 요청 id를 읽을 수 있으면 거절할 수 있어야 하기 때문이다(#466).
+// 본문이 JSON이 아니거나 요청 id의 type이 틀리면 변환에 실패하고 그 메시지는 넘긴다(dead letter topic).
 class ReviewRequestMessage(
     // studio가 만든 심사 요청 id(rvw_). review도 이 값을 심사의 id로 쓴다.
     val reviewRequestId: String?,
     // studio가 요청을 저장한 시각(ISO-8601). 읽을 수 있는지는 Business 쪽에서 확인한다.
     val requestedAt: String?,
+    @param:JsonDeserialize(using = ReviewSnapshotMessageDeserializer::class)
     val snapshot: ReviewSnapshotMessage?,
 )
 
@@ -76,4 +84,19 @@ class ReviewSnapshotMessage(
         buildFileSize = buildFileSize ?: return null,
         buildChecksum = buildChecksum ?: return null,
     )
+}
+
+// 본문의 snapshot을 읽는다(deserializer = JSON을 객체로 바꾸는 것). message converter가 본문을 바꿀 때 이 필드에만 쓴다.
+// 먼저 type을 정하지 않은 JSON tree로 읽고, 그것을 ReviewSnapshotMessage로 바꿔 본다.
+// 바꾸지 못하면(문자열이 올 자리에 객체, 숫자가 올 자리에 글자 등) 예외를 내지 않고 null을 돌려준다.
+// 그러면 빠진 snapshot과 같아져서 ReceiveReviewRequest가 그 요청을 거절한다.
+class ReviewSnapshotMessageDeserializer : ValueDeserializer<ReviewSnapshotMessage?>() {
+    override fun deserialize(parser: JsonParser, context: DeserializationContext): ReviewSnapshotMessage? {
+        val tree = context.readTree(parser)
+        return try {
+            context.readTreeAsValue(tree, ReviewSnapshotMessage::class.java)
+        } catch (e: JacksonException) {
+            null
+        }
+    }
 }
