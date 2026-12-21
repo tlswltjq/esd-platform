@@ -1,12 +1,12 @@
 package com.esd.studio.application
 
 import com.esd.studio.domain.AccountId
+import com.esd.studio.domain.ContentVersionChecker
 import com.esd.studio.domain.ProjectChangeSaver
 import com.esd.studio.domain.ProjectDetail
 import com.esd.studio.domain.ProjectDetailReader
 import com.esd.studio.domain.ProjectReader
 import com.esd.studio.domain.StorePageInput
-import com.esd.studio.domain.StorePageUpdateChecker
 import com.esd.studio.domain.StorePageValidator
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -17,7 +17,7 @@ import org.springframework.transaction.annotation.Transactional
 class UpdateStorePage(
     private val storePageValidator: StorePageValidator,
     private val projectReader: ProjectReader,
-    private val storePageUpdateChecker: StorePageUpdateChecker,
+    private val contentVersionChecker: ContentVersionChecker,
     private val projectChangeSaver: ProjectChangeSaver,
     private val projectDetailReader: ProjectDetailReader,
 ) {
@@ -27,7 +27,7 @@ class UpdateStorePage(
         val storePage = storePageValidator.validate(input)
 
         val project = projectReader.getOwnedForUpdate(rawProjectId, creatorId)
-        storePageUpdateChecker.check(project, contentVersion)
+        contentVersionChecker.check(project, contentVersion)
 
         val updated = project.withStorePage(storePage)
         projectChangeSaver.saveIfChanged(updated)

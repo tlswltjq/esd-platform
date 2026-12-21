@@ -11,12 +11,9 @@ class ReviewRequestChecker(
     private val buildRepository: BuildRepository,
 ) {
     // 같은 내용으로 이미 요청해 진행 중인 심사 요청을 찾는다. 있으면 새로 만들지 않고 그것을 돌려주면 된다. 없으면 null이다.
-    //   요청이 본 버전이 지금 버전과 다르다          -> StaleContentVersionException
+    // 요청이 본 버전이 지금 버전인지는 호출하기 전에 ContentVersionChecker가 확인한다.
     //   다른 버전으로 요청한 심사가 진행 중이다       -> ReviewInProgressException
-    fun findSameRequest(project: Project, contentVersion: Long): ReviewRequest? {
-        if (project.contentVersion != contentVersion) {
-            throw StaleContentVersionException()
-        }
+    fun findSameRequest(project: Project): ReviewRequest? {
         val active = reviewRequestReader.findActive(project.id) ?: return null
         if (active.contentVersion != project.contentVersion) {
             throw ReviewInProgressException()

@@ -1,6 +1,7 @@
 package com.esd.studio.application
 
 import com.esd.studio.domain.AccountId
+import com.esd.studio.domain.ContentVersionChecker
 import com.esd.studio.domain.OutboxAppender
 import com.esd.studio.domain.ProjectReader
 import com.esd.studio.domain.RequestedReview
@@ -14,6 +15,7 @@ import org.springframework.transaction.annotation.Transactional
 @Service
 class RequestReview(
     private val projectReader: ProjectReader,
+    private val contentVersionChecker: ContentVersionChecker,
     private val reviewRequestChecker: ReviewRequestChecker,
     private val reviewRequestAppender: ReviewRequestAppender,
     private val outboxAppender: OutboxAppender,
@@ -28,7 +30,8 @@ class RequestReview(
     @Transactional
     fun execute(creatorId: AccountId, rawProjectId: String, contentVersion: Long): RequestedReview {
         val project = projectReader.getOwnedForUpdate(rawProjectId, creatorId)
-        reviewRequestChecker.findSameRequest(project, contentVersion)?.let { return RequestedReview(it, created = false) }
+        contentVersionChecker.check(project, contentVersion)
+        reviewRequestChecker.findSameRequest(project)?.let { return RequestedReview(it, created = false) }
 
         val build = reviewRequestChecker.getReviewableBuild(project)
         val appended = reviewRequestAppender.append(project, build)
