@@ -1,11 +1,11 @@
 package com.esd.payment.application
 
 import com.esd.payment.domain.AccountId
-import com.esd.payment.domain.OrderUnavailableException
 import com.esd.payment.domain.PayResult
 import com.esd.payment.domain.PaymentStarter
 import com.esd.payment.domain.PaymentProcessor
 import com.esd.payment.domain.PaymentRequestValidator
+import com.esd.payment.domain.PaymentRetrier
 import org.springframework.stereotype.Service
 
 // Business 레이어. 구매자가 주문을 재화로 결제한다.
@@ -23,21 +23,18 @@ import org.springframework.stereotype.Service
 @Service
 class PayOrder(
     private val paymentRequestValidator: PaymentRequestValidator,
+    private val paymentRetrier: PaymentRetrier,
     private val paymentStarter: PaymentStarter,
     private val paymentProcessor: PaymentProcessor,
 ) {
     fun execute(accountId: AccountId, rawOrderId: String?): PayResult {
         val orderId = paymentRequestValidator.validate(rawOrderId)
-        // 기다리는 사이 다른 요청이 결제를 취소하면 새 결제로 처음부터 다시 한다. 세 번까지 한다.
-        repeat(3) {
+        // 처리하는 사이 그 결제가 취소되면 새 결제로 1부터 다시 한다(PaymentRetrier).
+        return paymentRetrier.retryWhileCanceled {
             // 1.
             val started = paymentStarter.startIfAbsent(orderId, accountId)
-            if (started != null) {
-                // 2.
-                paymentProcessor.process(started).result()?.let { return it }
-            }
+            // 2.
+            started?.let { paymentProcessor.process(it).result() }
         }
-        // 같은 주문의 요청이 계속 엇갈렸다. 다시 요청하면 된다.
-        throw OrderUnavailableException(null)
     }
 }
