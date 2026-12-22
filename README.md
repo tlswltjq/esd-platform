@@ -16,6 +16,7 @@
 | `catalog/` | 출시된 상품의 정본 | 8094 | 6단계: `studio`의 출시 요청을 받아 상품으로 저장한다. 외부에 노출하지 않는다 |
 | `store/` | 출시된 상품의 조회 | 8095 | 7단계: `catalog`를 polling해 상품 사본을 동기화하고, 상품 목록·검색, 상세, 장르를 인증 없이 조회한다 |
 | `order/` | 구매자의 주문 | 8096 | 8단계: `catalog`에서 상품을 읽어 주문을 만들고, 구매자가 자기 주문을 조회한다 |
+| `license/` | 구매한 게임의 보관함과 보유권 | 8098 | 뼈대만 있다([#528][issue-528]). 뜨고, 내부 토큰을 확인하고, health에 답한다. 업무 경로는 아직 없다 |
 | `payment/` | 재화(캐시)와 주문 결제 | 8097 | 9단계: 구매자가 재화를 충전하고, 잔액을 조회하고, 주문을 재화로 결제한다 |
 
 `e2e/`는 서비스가 아니다. 서비스를 함께 띄워 검증하는 테스트다([서비스를 함께 띄우는 테스트](#서비스를-함께-띄우는-테스트)).
@@ -27,20 +28,20 @@
 ## 실행
 
 ```bash
-cd auth      # 또는 cd gateway, cd studio, cd review, cd catalog, cd store, cd order, cd payment
+cd auth      # 또는 cd gateway, cd studio, cd review, cd catalog, cd store, cd order, cd payment, cd license
 ./gradlew build      # 컴파일과 전체 테스트
-./gradlew unitTest   # auth, studio, review, catalog, store, order, payment만. DB가 필요 없는 테스트만 돌린다. Docker가 없어도 된다
+./gradlew unitTest   # auth, studio, review, catalog, store, order, payment, license만. DB가 필요 없는 테스트만 돌린다. Docker가 없어도 된다
 ```
 
 맨 위에서 돌릴 때는 서비스 이름을 앞에 붙인다(예: `./gradlew :auth:build`). CI는 서비스 폴더에서 돌린다. library는 `cd libs/outbox && ./gradlew build`로 따로 돌린다. library를 참조하는 서비스를 빌드하면 library도 함께 컴파일된다.
 
-MySQL과 Kafka는 `docker compose up -d`로 띄운다(`docker-compose.yml`). MySQL은 `localhost:3306`이고 서비스별 database 7개와 계정 `esd`/`esd`가 만들어진다(`docker/mysql/init.sql`). 데이터는 volume에 남고 `docker compose down -v`로 지운다. Kafka는 `localhost:9092`다. `payment`, `order`, `review`, `studio`가 Kafka를 쓴다([#447][issue-447], [#448][issue-448], [#449][issue-449]). broker가 없어도 뜨지만 결제 결과, 심사 요청, 심사 결과가 전달되지 않는다. 테스트는 Docker 없이 도는 embedded broker를 쓴다.
+MySQL과 Kafka는 `docker compose up -d`로 띄운다(`docker-compose.yml`). MySQL은 `localhost:3306`이고 서비스별 database 8개와 계정 `esd`/`esd`가 만들어진다(`docker/mysql/init.sql`). 데이터는 volume에 남고 `docker compose down -v`로 지운다. Kafka는 `localhost:9092`다. `payment`, `order`, `review`, `studio`가 Kafka를 쓴다([#447][issue-447], [#448][issue-448], [#449][issue-449]). broker가 없어도 뜨지만 결제 결과, 심사 요청, 심사 결과가 전달되지 않는다. 테스트는 Docker 없이 도는 embedded broker를 쓴다.
 
-JDK 21이 없으면 Gradle이 내려받는다. `auth`, `studio`, `review`, `catalog`, `store`, `order`, `payment`의 DB를 쓰는 테스트는 DB를 Docker 컨테이너로 띄운다. DB는 MySQL 8.4다([#492][issue-492]). `gateway`의 테스트는 Docker가 필요 없다. PR마다 CI가 전체 테스트를 돌린다.
+JDK 21이 없으면 Gradle이 내려받는다. `auth`, `studio`, `review`, `catalog`, `store`, `order`, `payment`, `license`의 DB를 쓰는 테스트는 DB를 Docker 컨테이너로 띄운다. DB는 MySQL 8.4다([#492][issue-492]). `gateway`의 테스트는 Docker가 필요 없다. PR마다 CI가 전체 테스트를 돌린다.
 
 ### 함께 띄우기
 
-`auth`, `studio`, `review`, `catalog`, `store`, `order`, `payment`가 기동하려면 DB가 있어야 한다(MySQL 8.4. [DB](#db)). 서비스마다 데이터베이스를 따로 둔다. 테이블은 기동할 때 Flyway가 만든다. 설정은 환경 변수로 준다.
+`auth`, `studio`, `review`, `catalog`, `store`, `order`, `payment`, `license`가 기동하려면 DB가 있어야 한다(MySQL 8.4. [DB](#db)). 서비스마다 데이터베이스를 따로 둔다. 테이블은 기동할 때 Flyway가 만든다. 설정은 환경 변수로 준다.
 
 | 서비스 | 환경 변수 | 뜻 | 예 |
 |---|---|---|---|
@@ -77,6 +78,8 @@ JDK 21이 없으면 Gradle이 내려받는다. `auth`, `studio`, `review`, `cata
 | `payment` | `ORDER_INTERNAL_TOKEN_KID`, `ORDER_INTERNAL_TOKEN_KEY` | `order`의 결제용 내부 API를 호출할 때 내부 토큰에 서명하는 키. `order`의 `INTERNAL_TOKEN_KEYS`에 `payment:`로 적힌 짝과 같아야 한다. 없으면 뜨지 않는다 | `k8`, `<base64>` |
 | `payment` | `PAYMENT_OUTBOX_INTERVAL`, `PAYMENT_OUTBOX_ENABLED` | outbox relay의 간격(기본 `1s`)과 주기 실행 여부(기본 `true`) | `1s`, `true` |
 | `payment` | `PAYMENT_STALE_INTERVAL`, `PAYMENT_STALE_AFTER`, `PAYMENT_STALE_ENABLED` | 오래된 `PROCESSING` 결제를 취소하는 간격(기본 `1m`), 취소하는 기준 시간(기본 `5m`), 주기 실행 여부(기본 `true`) | `1m`, `5m`, `true` |
+| `license` | `SPRING_DATASOURCE_URL`, `..._USERNAME`, `..._PASSWORD` | `auth`와 같은 뜻. 데이터베이스는 따로 둔다 | `jdbc:mysql://localhost:3306/license` |
+| `license` | `INTERNAL_TOKEN_KEYS` | 내부 토큰을 확인하는 키. 발급자를 적지 않은 항목은 `gateway`의 키다. 없으면 뜨지 않는다. `gateway`의 route는 아직 없다([#531][issue-531]) | `k10:<base64>` |
 | `review` | `REVIEW_OUTBOX_INTERVAL`, `REVIEW_OUTBOX_ENABLED` | outbox relay의 간격(기본 `1s`)과 주기 실행 여부(기본 `true`) | `1s`, `true` |
 | `gateway` | `STUDIO_URL` | `studio`의 주소 | `http://localhost:8092` |
 | `gateway` | `STUDIO_INTERNAL_TOKEN_KID`, `STUDIO_INTERNAL_TOKEN_KEY` | `studio`에게 보낼 내부 토큰에 서명하는 키 | `k1`, `<base64>` |
@@ -835,4 +838,6 @@ CI는 `e2e/`, `payment/`, `order/`, `libs/outbox/`가 바뀌면 이 테스트를
 [issue-526]: https://github.com/tlswltjq/esd-platform/issues/526
 [issue-527]: https://github.com/tlswltjq/esd-platform/issues/527
 [issue-523]: https://github.com/tlswltjq/esd-platform/issues/523
+[issue-528]: https://github.com/tlswltjq/esd-platform/issues/528
+[issue-531]: https://github.com/tlswltjq/esd-platform/issues/531
 [issues]: https://github.com/tlswltjq/esd/issues?q=is%3Aissue
