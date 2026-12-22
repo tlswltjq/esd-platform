@@ -69,7 +69,7 @@ class StorePageValidator {
         return genres.sortedBy { it.name }
     }
 
-    // PostgreSQL의 문자열은 NUL 문자를 담지 못한다.
+    // NUL 문자는 받지 않는다. 화면이나 다른 시스템에서 문자열이 거기서 잘릴 수 있다.
     private fun String.hasNul(): Boolean = contains('\u0000')
 
     companion object {

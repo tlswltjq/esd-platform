@@ -22,7 +22,7 @@ class ReviewRequestCloser(
     //   이미 같은 결과가 있다     -> 그대로 두고 false. 같은 메시지가 두 번 온 경우를 받아 준다(at-least-once).
     //   이미 다른 결과가 있다     -> ReviewAlreadyDecidedException
     fun applyResult(result: ReviewResult): Boolean {
-        // DB(timestamptz)는 마이크로초까지 담는다.
+        // DB(datetime(6))는 마이크로초까지 담는다.
         if (reviewRequestRepository.applyResultIfRequested(result.copy(decidedAt = result.decidedAt.truncatedTo(ChronoUnit.MICROS)))) {
             return true
         }

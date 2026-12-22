@@ -1,6 +1,6 @@
 package com.esd.studio.api
 
-import com.esd.studio.PostgresTestConfiguration
+import com.esd.studio.MySqlTestConfiguration
 import com.esd.studio.api.StudioClient.Companion.assertProblem
 import com.esd.studio.api.StudioClient.Companion.buildBody
 import com.esd.studio.api.StudioClient.Companion.contentVersion
@@ -20,7 +20,7 @@ import org.springframework.context.annotation.Import
 
 // 실제 포트에 서버를 띄우고 HTTP로 스토어 페이지를 고치고 빌드를 올린다.
 @Tag("db")
-@Import(PostgresTestConfiguration::class)
+@Import(MySqlTestConfiguration::class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class StorePageApiTest(
     @param:LocalServerPort private val port: Int,

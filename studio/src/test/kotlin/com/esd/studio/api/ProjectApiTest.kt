@@ -1,6 +1,6 @@
 package com.esd.studio.api
 
-import com.esd.studio.PostgresTestConfiguration
+import com.esd.studio.MySqlTestConfiguration
 import com.esd.studio.api.StudioClient.Companion.CREATOR_B
 import com.esd.studio.api.StudioClient.Companion.assertProblem
 import com.esd.studio.api.StudioClient.Companion.creatorToken
@@ -22,7 +22,7 @@ import org.springframework.context.annotation.Import
 
 // 실제 포트에 서버를 띄우고 HTTP로 프로젝트를 만들고 읽는다.
 @Tag("db")
-@Import(PostgresTestConfiguration::class)
+@Import(MySqlTestConfiguration::class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class ProjectApiTest(
     @param:LocalServerPort private val port: Int,

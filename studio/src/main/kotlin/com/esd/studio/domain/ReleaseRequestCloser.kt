@@ -14,7 +14,7 @@ class ReleaseRequestCloser(
     // catalog가 출시를 상품에 반영했다. releasedAt은 catalog가 정한 값이다.
     fun complete(rawReleaseRequestId: String, releasedAt: Instant): Boolean {
         val releaseRequest = requested(rawReleaseRequestId) ?: return false
-        // DB(timestamptz)는 마이크로초까지 담는다.
+        // DB(datetime(6))는 마이크로초까지 담는다.
         releaseRequestRepository.update(releaseRequest.copy(status = ReleaseStatus.COMPLETED, releasedAt = releasedAt.truncatedTo(ChronoUnit.MICROS)))
         return true
     }

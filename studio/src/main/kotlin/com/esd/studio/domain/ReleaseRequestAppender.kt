@@ -19,7 +19,7 @@ class ReleaseRequestAppender(
             reviewRequestId = approved.reviewRequestId,
             contentVersion = project.contentVersion,
             status = ReleaseStatus.REQUESTED,
-            // DB(timestamptz)는 마이크로초까지 담는다. 처음 돌려주는 값과 다시 읽은 값이 같도록 미리 맞춘다.
+            // DB(datetime(6))는 마이크로초까지 담는다. 처음 돌려주는 값과 다시 읽은 값이 같도록 미리 맞춘다.
             createdAt = Instant.now(clock),
             releasedAt = null,
         )

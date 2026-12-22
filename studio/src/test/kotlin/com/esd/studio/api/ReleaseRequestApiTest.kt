@@ -2,7 +2,7 @@ package com.esd.studio.api
 
 import com.esd.outbox.OutboxRelay
 import com.esd.outbox.OutboxStore
-import com.esd.studio.PostgresTestConfiguration
+import com.esd.studio.MySqlTestConfiguration
 import com.esd.studio.api.StudioClient.Companion.assertProblem
 import com.esd.studio.api.StudioClient.Companion.field
 import com.esd.studio.api.StudioClient.Companion.storePageBody
@@ -27,7 +27,7 @@ import org.springframework.context.annotation.Import
 // 실제 포트에 서버를 띄운다. catalog와 review 자리에는 가짜 consumer(FakeCatalog, FakeReview)를 세운다.
 // 가짜 catalog는 출시 요청을 읽고 실제 catalog처럼 결과 이벤트를 발행한다. 심사 결과는 review 대신 테스트가 발행한다.
 @Tag("db")
-@Import(PostgresTestConfiguration::class)
+@Import(MySqlTestConfiguration::class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class ReleaseRequestApiTest(
     @param:LocalServerPort private val port: Int,
