@@ -77,8 +77,8 @@ class OrderPaymentApiTest(
         val next = newPaymentId()
         admit(placed, canceled)
 
-        val replaced = admit(placed, next, replaces = canceled)
-        val again = admit(placed, next, replaces = canceled)
+        val replaced = admit(placed, next, replaces = listOf(canceled))
+        val again = admit(placed, next, replaces = listOf(canceled))
 
         assertEquals(200, replaced.statusCode(), replaced.body())
         assertEquals(next, field(replaced, "paymentId"))
@@ -98,6 +98,45 @@ class OrderPaymentApiTest(
     }
 
     @Test
+    @DisplayName("주문을 잡은 결제가 replaces의 맨 앞이 아니어도 목록에 있으면 바꿔 잡는다 (#517)")
+    fun replacesAnyCanceledPaymentInTheList() {
+        val placed = place("pay-replace-6")
+        // A가 주문을 잡은 채 취소됐고 그 CANCELED가 늦는다. B는 order에 닿기 전에 끊겨 취소됐다. C가 둘을 대신한다.
+        val a = newPaymentId()
+        val b = newPaymentId()
+        val c = newPaymentId()
+        admit(placed, a)
+
+        // 가장 최근에 취소된 것(B)만 보내면 주문을 잡은 A와 엇갈려 거절된다.
+        assertProblem(admit(placed, c, replaces = listOf(b)), 409, "ORDER-012")
+
+        val replaced = admit(placed, c, replaces = listOf(b, a))
+        assertEquals(200, replaced.statusCode(), replaced.body())
+        assertEquals(c, heldBy(placed))
+
+        // 뒤늦게 온 A, B의 CANCELED는 주문을 바꾸지 않는다.
+        publishResult(placed, a, "CANCELED")
+        publishResult(placed, b, "CANCELED")
+        awaitConsumed()
+        assertEquals("PAYMENT_PROCESSING", status(placed))
+        assertEquals(c, heldBy(placed))
+    }
+
+    @Test
+    @DisplayName("replaces가 아주 많아도 주문을 잡은 결제가 그 안에 있으면 바꿔 잡는다")
+    fun replacesWithManyCanceledPayments() {
+        val placed = place("pay-replace-7")
+        val held = newPaymentId()
+        val next = newPaymentId()
+        admit(placed, held)
+
+        val replaced = admit(placed, next, replaces = (1..1500).map { newPaymentId() } + held)
+
+        assertEquals(200, replaced.statusCode(), replaced.body())
+        assertEquals(next, heldBy(placed))
+    }
+
+    @Test
     @DisplayName("replaces가 지금 주문을 잡은 결제가 아니면 바꿔 잡지 않고 409 ORDER-012다. 늦게 닿은 옛 admission도 그렇다")
     fun keepsPaymentWhenReplacesDoesNotMatch() {
         val placed = place("pay-replace-2")
@@ -105,14 +144,14 @@ class OrderPaymentApiTest(
         val second = newPaymentId()
         admit(placed, first)
 
-        assertProblem(admit(placed, newPaymentId(), replaces = newPaymentId()), 409, "ORDER-012")
+        assertProblem(admit(placed, newPaymentId(), replaces = listOf(newPaymentId())), 409, "ORDER-012")
         assertEquals(first, heldBy(placed))
 
-        admit(placed, second, replaces = first)
+        admit(placed, second, replaces = listOf(first))
         // first의 admission이 뒤늦게 다시 닿는다. first가 대신하는 결제는 없었다.
         assertProblem(admit(placed, first), 409, "ORDER-012")
         // 남의 주문은 replaces가 맞아도 없는 주문이다.
-        assertProblem(admit(placed.copy(buyerId = newBuyer()), newPaymentId(), replaces = second), 404, "ORDER-010")
+        assertProblem(admit(placed.copy(buyerId = newBuyer()), newPaymentId(), replaces = listOf(second)), 404, "ORDER-010")
         assertEquals(second, heldBy(placed))
     }
 
@@ -122,7 +161,7 @@ class OrderPaymentApiTest(
         val placed = place("pay-replace-3")
         val paymentId = newPaymentId()
 
-        val admitted = admit(placed, paymentId, replaces = newPaymentId())
+        val admitted = admit(placed, paymentId, replaces = listOf(newPaymentId()))
 
         assertEquals(200, admitted.statusCode(), admitted.body())
         assertEquals(paymentId, heldBy(placed))
@@ -136,7 +175,7 @@ class OrderPaymentApiTest(
         admit(placed, canceled)
         expire(placed)
 
-        assertProblem(admit(placed, newPaymentId(), replaces = canceled), 409, "ORDER-011")
+        assertProblem(admit(placed, newPaymentId(), replaces = listOf(canceled)), 409, "ORDER-011")
         assertEquals(canceled, heldBy(placed))
 
         publishResult(placed, canceled, "CANCELED")
@@ -152,7 +191,7 @@ class OrderPaymentApiTest(
         val executor = Executors.newFixedThreadPool(6)
 
         val statuses = try {
-            executor.invokeAll((1..6).map { Callable { admit(placed, newPaymentId(), replaces = canceled).statusCode() } }).map { it.get() }
+            executor.invokeAll((1..6).map { Callable { admit(placed, newPaymentId(), replaces = listOf(canceled)).statusCode() } }).map { it.get() }
         } finally {
             executor.shutdown()
         }
@@ -344,7 +383,7 @@ class OrderPaymentApiTest(
             admission to """{"paymentId":"pay_1","buyerId":"${placed.buyerId}"}""",
             admission to """{"paymentId":"$paymentId"}""",
             admission to """{"paymentId":"$paymentId","buyerId":"someone"}""",
-            admission to """{"paymentId":"$paymentId","buyerId":"${placed.buyerId}","replaces":"pay_1"}""",
+            admission to """{"paymentId":"$paymentId","buyerId":"${placed.buyerId}","replaces":["pay_1"]}""",
         )
 
         invalid.forEach { (path, body) -> assertProblem(order.post(path, body, payment), 400, "ORDER-013") }
@@ -396,9 +435,9 @@ class OrderPaymentApiTest(
         return Placed(field(response, "id"), buyerId)
     }
 
-    private fun admit(placed: Placed, paymentId: String, replaces: String? = null): HttpResponse<String> = order.post(
+    private fun admit(placed: Placed, paymentId: String, replaces: List<String> = emptyList()): HttpResponse<String> = order.post(
         "/internal/orders/${placed.orderId}/payment-admission",
-        """{"paymentId":"$paymentId","buyerId":"${placed.buyerId}"${replaces?.let { ""","replaces":"$it"""" } ?: ""}}""",
+        """{"paymentId":"$paymentId","buyerId":"${placed.buyerId}"${if (replaces.isEmpty()) "" else ""","replaces":[${replaces.joinToString(",") { "\"$it\"" }}]"""}}""",
         payment,
     )
 

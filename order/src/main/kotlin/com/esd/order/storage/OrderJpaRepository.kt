@@ -34,20 +34,20 @@ interface OrderJpaRepository : JpaRepository<OrderEntity, String> {
         @Param("now") now: Instant,
     ): Int
 
-    // 그 구매자의 주문이 앞 결제(replaces)로 결제 중이고 만료 전이면 결제 id를 새 결제로 바꾼다.
+    // 그 구매자의 주문이 앞 결제들(replaces) 가운데 하나로 결제 중이고 만료 전이면 결제 id를 새 결제로 바꾼다.
     @Modifying
     @Query(
         """
             update OrderEntity o
             set o.paymentId = :paymentId
             where o.orderId = :id and o.buyerId = :buyerId and o.status = 'PAYMENT_PROCESSING'
-              and o.paymentId = :replaces and o.expiresAt > :now
+              and o.paymentId in :replaces and o.expiresAt > :now
         """,
     )
     fun replacePayment(
         @Param("id") id: String,
         @Param("buyerId") buyerId: String,
-        @Param("replaces") replaces: String,
+        @Param("replaces") replaces: List<String>,
         @Param("paymentId") paymentId: String,
         @Param("now") now: Instant,
     ): Int

@@ -16,7 +16,7 @@ class OrderPaymentController(
     private val admitOrderPayment: AdmitOrderPayment,
 ) {
     // 결제 전. 그 구매자의 PENDING이고 만료 전인 주문이면 PAYMENT_PROCESSING으로 바꾸고 결제할 금액을 응답한다.
-    // 취소된 앞 결제(replaces)의 몫으로 아직 잡혀 있는 주문이면 이 결제로 바꿔 잡는다.
+    // 취소된 앞 결제들(replaces) 가운데 하나의 몫으로 아직 잡혀 있는 주문이면 이 결제로 바꿔 잡는다.
     @PostMapping("/internal/orders/{orderId}/payment-admission")
     fun admit(@PathVariable orderId: String, @RequestBody request: PaymentAdmissionBody): PaymentAdmissionResponse =
         PaymentAdmissionResponse.from(admitOrderPayment.execute(orderId, request.buyerId, request.paymentId, request.replaces))
@@ -27,8 +27,8 @@ class PaymentAdmissionBody(
     val paymentId: String?,
     // 결제를 요청한 계정. 주문의 구매자와 다르면 없는 주문과 같다.
     val buyerId: String?,
-    // 이 결제가 대신하는 취소된 앞 결제. 없으면 보내지 않는다.
-    val replaces: String? = null,
+    // 이 결제가 대신하는 취소된 앞 결제의 id들. 없으면 보내지 않거나 빈 배열이다.
+    val replaces: List<String?>? = null,
 )
 
 data class PaymentAdmissionResponse(

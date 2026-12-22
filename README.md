@@ -386,10 +386,10 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 
   | 요청 | 성공 | 실패 |
   |---|---|---|
-  | `POST /internal/orders/{orderId}/payment-admission` 결제 전. `paymentId`, `buyerId`를 받는다. `replaces`(이 결제가 대신하는 취소된 앞 결제의 id)는 없어도 된다 | `200`. `PENDING → PAYMENT_PROCESSING`. `orderId`, `paymentId`, `amount`, `currency`, `expiresAt` | 없는 주문, 남의 주문은 `404`. 만료됐으면 `409`(`ORDER-011`). 끝난 주문이거나 다른 결제가 진행 중이면 `409`(`ORDER-012`) |
+  | `POST /internal/orders/{orderId}/payment-admission` 결제 전. `paymentId`, `buyerId`를 받는다. `replaces`(이 결제가 대신하는 취소된 앞 결제 id의 배열)는 없거나 비어도 된다 | `200`. `PENDING → PAYMENT_PROCESSING`. `orderId`, `paymentId`, `amount`, `currency`, `expiresAt` | 없는 주문, 남의 주문은 `404`. 만료됐으면 `409`(`ORDER-011`). 끝난 주문이거나 다른 결제가 진행 중이면 `409`(`ORDER-012`) |
 
-  - 주문이 `replaces`의 결제로 `PAYMENT_PROCESSING`이고 만료 전이면 상태는 그대로 두고 결제 id만 새 결제로 바꾼다([#493][issue-493]). 취소된 앞 결제의 `CANCELED`는 Kafka로 와서 늦을 수 있다. 그 반영을 기다리지 않고 다시 결제할 수 있게 한다. `payment`는 앞 결제가 취소된 뒤에만 새 결제를 만들므로, `order`는 `replaces`가 취소됐다는 `payment`의 말을 믿는다.
-  - `replaces`가 지금 주문을 잡은 결제와 다르면 바꾸지 않는다. 늦게 닿은 옛 admission이 새 결제를 밀어내지 못한다. 바꾼 뒤에 도착한 앞 결제의 `CANCELED`는 그 결제가 잡고 있지 않은 주문의 것이라 그대로 둔다.
+  - 주문이 `replaces`에 든 결제 가운데 하나로 `PAYMENT_PROCESSING`이고 만료 전이면 상태는 그대로 두고 결제 id만 새 결제로 바꾼다([#493][issue-493], [#517][issue-517]). 취소된 앞 결제의 `CANCELED`는 Kafka로 와서 늦을 수 있다. 그 반영을 기다리지 않고 다시 결제할 수 있게 한다. `payment`는 앞 결제가 취소된 뒤에만 새 결제를 만들므로, `order`는 `replaces`의 결제가 모두 취소됐다는 `payment`의 말을 믿는다.
+  - 지금 주문을 잡은 결제가 `replaces`에 없으면 바꾸지 않는다. 늦게 닿은 옛 admission이 새 결제를 밀어내지 못한다. 바꾼 뒤에 도착한 앞 결제의 `CANCELED`는 그 결제가 잡고 있지 않은 주문의 것이라 그대로 둔다.
   - 만료 시각이 지났으면 바꾸지 않고 `409`(`ORDER-011`)다. 주문은 앞 결제의 `CANCELED`가 오면 `PENDING`을 거쳐 만료된다.
 
 - 결제 결과는 Kafka로 받는다([#447][issue-447]). topic `payment.payment-result`를 group `order`로 읽어(`PaymentResultConsumer`, consume = 받아서 처리하다) 주문에 적용한다. `PAID`, `FAILED`는 주문을 끝내고 `CANCELED`는 `PENDING`으로 되돌린다. `POST /internal/orders/{orderId}/payment-result`는 없어졌다.
@@ -472,7 +472,7 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
   1. 결제 행(`payment`, `PROCESSING`)을 만든다. 이미 있으면 그것을 쓴다.
   2. 결제 행을 잠그고 `order`에 admission을 요청해 금액을 받은 뒤, 잔액 행을 잠그고 차감하고 원장에 `PAYMENT` 한 줄을 넣는다. 결과(`PAID`, `CANCELED`)는 같은 transaction에 outbox로 넣는다.
   3. 2번이 커밋되면 outbox library가 그 결과를 바로 한 번 전달해 본다([공유 library](#공유-library)). 실패해도 응답은 바뀌지 않는다. 남은 것은 relay가 전달한다.
-- 다시 결제할 때 앞 결제의 `CANCELED`가 `order`에 반영되기를 기다리지 않는다([#493][issue-493]). admission을 요청할 때 그 계정이 그 주문에 만든 결제 가운데 가장 최근에 취소된 것을 `replaces`로 함께 보낸다(`OrderAdmissionRequester`). 주문이 아직 그 결제의 몫으로 잡혀 있으면 `order`가 새 결제로 바꿔 잡는다.
+- 다시 결제할 때 앞 결제의 `CANCELED`가 `order`에 반영되기를 기다리지 않는다([#493][issue-493]). admission을 요청할 때 그 계정이 그 주문에 만든 취소된 결제의 id를 모두 `replaces`로 함께 보낸다(`OrderAdmissionRequester`). 주문이 아직 그 가운데 하나의 몫으로 잡혀 있으면 `order`가 새 결제로 바꿔 잡는다. 가장 최근 것 하나만 보내면 주문을 잡은 결제와 엇갈릴 수 있다([#517][issue-517]). 취소된 결제가 주문을 잡은 채 그 `CANCELED`가 늦고, 다음 결제가 `order`에 닿기 전에 자동 취소된 경우다.
   - 전에는 결제를 시작하기 전에 그 주문의 outbox에 남은 결과를 먼저 발행했다([#418][issue-418]). 주문이 `PENDING`으로 돌아와야 새 결제의 admission이 통과했기 때문이다. 그 순서가 필요 없어져 `PayOrder`의 첫 단계와 "남은 결과가 있으면 `502`"를 없앴다.
   - 이미 결제한 주문을 다시 요청해도 그 요청은 결과를 다시 발행하지 않는다. 발행하지 못한 `PAID`는 relay가 발행한다.
 - 결제의 상태는 `PROCESSING`, `PAID`, `CANCELED`다. 멱등 키는 계정과 `orderId`다. 한 계정이 한 주문에 만든 취소되지 않은 결제는 하나다(generated column `active`를 넣은 유일 제약, [#463][issue-463]). 결제 수단(`method`)은 `WALLET`뿐이다.
@@ -816,6 +816,7 @@ CI는 `e2e/`, `payment/`, `order/`, `libs/outbox/`가 바뀌면 이 테스트를
 [issue-482]: https://github.com/tlswltjq/esd-platform/issues/482
 [issue-467]: https://github.com/tlswltjq/esd-platform/issues/467
 [issue-493]: https://github.com/tlswltjq/esd-platform/issues/493
+[issue-517]: https://github.com/tlswltjq/esd-platform/issues/517
 [issue-495]: https://github.com/tlswltjq/esd-platform/issues/495
 [issue-497]: https://github.com/tlswltjq/esd-platform/issues/497
 [issue-492]: https://github.com/tlswltjq/esd-platform/issues/492

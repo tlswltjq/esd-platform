@@ -35,13 +35,13 @@ class HttpOrderPaymentSender(
     private val tokenSigner = ServiceTokenSigner(audience = "order", kid = order.internalToken.kid, base64Key = order.internalToken.key, clock = clock)
 
     // POST /internal/orders/{orderId}/payment-admission
-    override fun admit(paymentId: PaymentId, orderId: OrderId, buyerId: AccountId, replaces: PaymentId?): OrderAdmission {
+    override fun admit(paymentId: PaymentId, orderId: OrderId, buyerId: AccountId, replaces: List<PaymentId>): OrderAdmission {
         val body = try {
             restClient.post()
                 .uri("/internal/orders/{orderId}/payment-admission", orderId.value)
                 .header(ServiceTokenSigner.HEADER, tokenSigner.sign())
                 .contentType(MediaType.APPLICATION_JSON)
-                .body(listOfNotNull("paymentId" to paymentId.value, "buyerId" to buyerId.value, replaces?.let { "replaces" to it.value }).toMap())
+                .body(AdmissionRequest(paymentId.value, buyerId.value, replaces.map { it.value }))
                 .retrieve()
                 .body(AdmissionBody::class.java)
         } catch (e: RestClientResponseException) {
@@ -85,3 +85,6 @@ class HttpOrderPaymentSender(
         private const val ORDER_EXPIRED_CODE = "\"ORDER-011\""
     }
 }
+
+// admission 요청의 본문. replaces는 이 결제가 대신하는 취소된 앞 결제의 id들이다. 없으면 빈 배열이다.
+private data class AdmissionRequest(val paymentId: String, val buyerId: String, val replaces: List<String>)

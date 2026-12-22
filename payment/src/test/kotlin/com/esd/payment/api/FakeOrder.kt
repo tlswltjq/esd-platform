@@ -127,10 +127,10 @@ object FakeOrder {
         }
         val order = orders[match.groupValues[1]]
         val paymentId = text(body, "paymentId")
-        admit(exchange, order, paymentId, text(body, "buyerId"), text(body, "replaces"))
+        admit(exchange, order, paymentId, text(body, "buyerId"), texts(body, "replaces"))
     }
 
-    private fun admit(exchange: HttpExchange, order: Order?, paymentId: String, buyerId: String, replaces: String) {
+    private fun admit(exchange: HttpExchange, order: Order?, paymentId: String, buyerId: String, replaces: List<String>) {
         if (failAdmissionWith != 0) {
             respond(exchange, failAdmissionWith, problem("ORDER-999"))
             return
@@ -147,7 +147,7 @@ object FakeOrder {
                 }
                 order.status == "PAYMENT_PROCESSING" && order.paymentId == paymentId -> Unit
                 // 취소된 앞 결제의 몫으로 아직 잡혀 있다. 새 결제로 바꿔 잡는다.
-                order.status == "PAYMENT_PROCESSING" && order.paymentId == replaces -> order.paymentId = paymentId
+                order.status == "PAYMENT_PROCESSING" && order.paymentId in replaces -> order.paymentId = paymentId
                 order.status == "EXPIRED" -> {
                     respond(exchange, 409, problem("ORDER-011"))
                     return
@@ -167,6 +167,10 @@ object FakeOrder {
     }
 
     private fun text(body: String, name: String): String = Regex(""""$name":"([^"]*)"""").find(body)?.groupValues?.get(1) ?: ""
+
+    // 문자열 배열 필드의 값들. 없거나 비었으면 빈 목록이다.
+    private fun texts(body: String, name: String): List<String> =
+        Regex(""""$name":\[([^\]]*)]""").find(body)?.groupValues?.get(1)?.let { Regex(""""([^"]*)"""").findAll(it).map { m -> m.groupValues[1] }.toList() } ?: emptyList()
 
     private fun problem(code: String): String = """{"type":"about:blank","title":"x","status":0,"code":"$code"}"""
 

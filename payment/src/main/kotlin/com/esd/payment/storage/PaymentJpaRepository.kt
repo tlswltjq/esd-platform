@@ -41,12 +41,15 @@ interface PaymentJpaRepository : JpaRepository<PaymentEntity, String> {
     @Query("select p from PaymentEntity p where p.orderId = :orderId and p.accountId = :accountId and p.status <> 'CANCELED'")
     fun findActive(@Param("orderId") orderId: String, @Param("accountId") accountId: String): PaymentEntity?
 
-    // 그 계정이 그 주문에 만든 그 상태의 결제 가운데 가장 최근에 만든 것.
-    fun findFirstByOrderIdAndAccountIdAndStatusOrderByCreatedAtDescPaymentIdDesc(
-        orderId: String,
-        accountId: String,
-        status: String,
-    ): PaymentEntity?
+    // 그 계정이 그 주문에 만든 취소된 결제의 id. 최근에 만든 것부터다.
+    @Query(
+        """
+        select p.paymentId from PaymentEntity p
+        where p.orderId = :orderId and p.accountId = :accountId and p.status = 'CANCELED'
+        order by p.createdAt desc, p.paymentId desc
+        """,
+    )
+    fun findCanceledIds(@Param("orderId") orderId: String, @Param("accountId") accountId: String): List<String>
 
     // createdAt이 before 이전인 PROCESSING 결제를 오래된 순으로 읽는다. 잠그지 않는다. 몇 건을 읽을지는 limit으로 준다.
     // (afterCreatedAt, afterId) 뒤의 것만 읽는다(keyset). 앞에서 읽은 후보의 다음 후보를 이어서 읽을 때 쓴다.

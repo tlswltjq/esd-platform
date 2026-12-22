@@ -15,10 +15,10 @@ class OrderPaymentAdmitter(
     // PENDING이고 만료 전인 그 구매자의 주문을 PAYMENT_PROCESSING으로 바꾼다.
     //   없는 주문, 남의 주문                       -> OrderNotFoundException
     //   같은 결제로 이미 PAYMENT_PROCESSING이다     -> 그대로 둔다. 응답을 못 받아 다시 보낸 요청을 받아 준다.
-    //   취소된 앞 결제(replaces)로 PAYMENT_PROCESSING이다 -> 만료 전이면 이 결제로 바꿔 잡는다(#493).
+    //   취소된 앞 결제들(replaces) 가운데 하나로 PAYMENT_PROCESSING이다 -> 만료 전이면 이 결제로 바꿔 잡는다(#493, #517).
     //     앞 결제의 CANCELED는 Kafka로 와서 늦을 수 있다. 그 반영을 기다리지 않고 다시 결제할 수 있게 한다.
     //     payment는 앞 결제가 취소된 뒤에만 새 결제를 만든다. 그래서 order는 replaces가 취소됐다는 payment의 말을 믿는다.
-    //     늦게 닿은 옛 admission은 replaces가 지금 결제와 달라 바꾸지 못한다. 뒤늦게 온 앞 결제의 CANCELED는 그대로 둔다(OrderPaymentResultApplier).
+    //     늦게 닿은 옛 admission은 지금 결제가 그 replaces에 없어 바꾸지 못한다. 취소되지 않은 결제는 어떤 replaces에도 들지 않는다. 뒤늦게 온 앞 결제의 CANCELED는 그대로 둔다(OrderPaymentResultApplier).
     //   만료됐다(EXPIRED, 또는 시각이 지난 PENDING, 시각이 지나 바꿔 잡지 못했다) -> OrderExpiredException
     //   그 밖의 상태, 다른 결제가 진행 중            -> OrderNotPayableException
     // 받아들였으면 결제할 금액과 만료 시각을 돌려준다. 호출한 쪽의 트랜잭션 안에서 전환한 그 주문의 값이다.
@@ -39,7 +39,7 @@ class OrderPaymentAdmitter(
             if (orderRepository.admitIfPending(request.orderId, request.buyerId, request.paymentId, now)) {
                 return
             }
-            if (request.replaces != null && orderRepository.replacePayment(request.orderId, request.buyerId, request.replaces, request.paymentId, now)) {
+            if (request.replaces.isNotEmpty() && orderRepository.replacePayment(request.orderId, request.buyerId, request.replaces, request.paymentId, now)) {
                 return
             }
             val existing = orderRepository.findPaymentState(request.orderId, request.buyerId) ?: throw OrderNotFoundException()
@@ -47,7 +47,7 @@ class OrderPaymentAdmitter(
                 OrderStatus.PAYMENT_PROCESSING -> when (existing.paymentId) {
                     request.paymentId -> return
                     // 바꿔 잡을 결제인데 바꾸지 못했다. 만료 시각이 지난 것이다. 앞 결제의 CANCELED가 오면 PENDING을 거쳐 만료된다.
-                    request.replaces -> throw OrderExpiredException()
+                    in request.replaces -> throw OrderExpiredException()
                     else -> throw OrderNotPayableException()
                 }
                 OrderStatus.EXPIRED -> throw OrderExpiredException()
