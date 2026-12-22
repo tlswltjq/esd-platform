@@ -1,5 +1,8 @@
 package com.esd.license.api
 
+import com.esd.license.domain.AlreadyOwnedException
+import com.esd.license.domain.InvalidPageException
+import com.esd.license.domain.LicenseNotFoundException
 import org.slf4j.LoggerFactory
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatusCode
@@ -19,6 +22,15 @@ class ApiExceptionHandler(
     private val problems: Problems,
 ) : ResponseEntityExceptionHandler() {
     private val log = LoggerFactory.getLogger(javaClass)
+
+    @ExceptionHandler(InvalidPageException::class)
+    fun invalidPage(e: InvalidPageException): ResponseEntity<Any> = respond(ErrorCode.INVALID_PAGE)
+
+    @ExceptionHandler(LicenseNotFoundException::class)
+    fun licenseNotFound(e: LicenseNotFoundException): ResponseEntity<Any> = respond(ErrorCode.LICENSE_NOT_FOUND)
+
+    @ExceptionHandler(AlreadyOwnedException::class)
+    fun alreadyOwned(e: AlreadyOwnedException): ResponseEntity<Any> = respond(ErrorCode.ALREADY_OWNED)
 
     // 위에서 잡지 않은 모든 예외. 원인은 로그에만 남기고, 응답과는 traceId로 잇는다.
     @ExceptionHandler(Exception::class)

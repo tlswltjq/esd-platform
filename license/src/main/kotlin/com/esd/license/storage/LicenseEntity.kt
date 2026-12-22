@@ -43,5 +43,8 @@ class LicenseEntity(
     companion object {
         // V1__create_license.sql의 유일 제약 이름. 제약 위반이 같은 주문의 중복인지 알아보는 데 쓴다.
         const val UNIQUE_ORDER_CONSTRAINT = "uq_license_order"
+
+        // 같은 파일의 유일 제약 이름. 제약 위반이 "같은 게임을 이미 등록했다"인지 알아보는 데 쓴다.
+        const val UNIQUE_REGISTERED_CONSTRAINT = "uq_license_registered"
     }
 }

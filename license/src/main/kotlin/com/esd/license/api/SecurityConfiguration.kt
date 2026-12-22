@@ -38,6 +38,8 @@ class SecurityConfiguration {
                 it.dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                 // 기동 확인. 토큰 없이 답한다.
                 it.requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
+                // 보관함의 모든 경로는 구매자(MEMBER)만 쓴다. 누구의 구매분인지는 Business가 따로 확인한다.
+                it.requestMatchers("/storage", "/storage/**").hasRole(MEMBER)
                 // 여기에 적지 않은 경로는 아무도 쓰지 못한다. 경로를 더하고 규칙을 빠뜨리면 열리는 것이 아니라 막힌다.
                 it.anyRequest().denyAll()
             }
@@ -46,5 +48,10 @@ class SecurityConfiguration {
                 it.accessDeniedHandler(securityProblemHandler)
             }
         return http.build()
+    }
+
+    companion object {
+        // auth의 계정 타입 이름.
+        private const val MEMBER = "MEMBER"
     }
 }
