@@ -17,9 +17,9 @@ data class PaymentAdmissionRequest(
     val orderId: OrderId,
     val buyerId: AccountId,
     val paymentId: PaymentId,
-    // 이 결제가 대신하는 앞 결제. 그 계정이 그 주문에 만든 결제 가운데 가장 최근에 취소된 것이다. 없으면 null이다.
-    // 주문이 아직 그 결제의 몫으로 잡혀 있으면(취소의 반영이 늦었다) 이 결제로 바꿔 잡는다.
-    val replaces: PaymentId?,
+    // 이 결제가 대신하는 앞 결제들. 그 계정이 그 주문에 만든 취소된 결제 전부다(#517). 없으면 빈 목록이다.
+    // 주문이 아직 그 가운데 하나의 몫으로 잡혀 있으면(취소의 반영이 늦었다) 이 결제로 바꿔 잡는다.
+    val replaces: List<PaymentId>,
 )
 
 // 검증을 거친 결제 결과(OrderPaymentValidator).

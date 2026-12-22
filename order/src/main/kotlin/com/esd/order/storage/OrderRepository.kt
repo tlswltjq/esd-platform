@@ -79,9 +79,9 @@ class OrderRepository(
     fun admitIfPending(orderId: OrderId, buyerId: AccountId, paymentId: PaymentId, now: Instant): Boolean =
         orderJpaRepository.admitIfPending(orderId.value, buyerId.value, paymentId.value, now) == 1
 
-    // 그 구매자의 주문이 앞 결제(replaces)로 결제 중이고 만료 전이면 새 결제의 몫으로 바꿔 잡는다. 상태는 그대로 PAYMENT_PROCESSING이다.
-    fun replacePayment(orderId: OrderId, buyerId: AccountId, replaces: PaymentId, paymentId: PaymentId, now: Instant): Boolean =
-        orderJpaRepository.replacePayment(orderId.value, buyerId.value, replaces.value, paymentId.value, now) == 1
+    // 그 구매자의 주문이 앞 결제들(replaces) 가운데 하나로 결제 중이고 만료 전이면 새 결제의 몫으로 바꿔 잡는다. 상태는 그대로 PAYMENT_PROCESSING이다.
+    fun replacePayment(orderId: OrderId, buyerId: AccountId, replaces: List<PaymentId>, paymentId: PaymentId, now: Instant): Boolean =
+        orderJpaRepository.replacePayment(orderId.value, buyerId.value, replaces.map { it.value }, paymentId.value, now) == 1
 
     // 그 결제로 결제 중인 주문을 PAID나 FAILED로 끝낸다.
     fun closeIfProcessing(orderId: OrderId, paymentId: PaymentId, status: OrderStatus): Boolean =

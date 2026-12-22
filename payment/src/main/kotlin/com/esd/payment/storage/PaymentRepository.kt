@@ -38,11 +38,9 @@ class PaymentRepository(
     fun findActive(orderId: OrderId, accountId: AccountId): Payment? =
         paymentJpaRepository.findActive(orderId.value, accountId.value)?.toPayment()
 
-    // 그 계정이 그 주문에 만든 취소된 결제 가운데 가장 최근에 만든 것.
-    fun findLastCanceled(orderId: OrderId, accountId: AccountId): Payment? =
-        paymentJpaRepository.findFirstByOrderIdAndAccountIdAndStatusOrderByCreatedAtDescPaymentIdDesc(
-            orderId.value, accountId.value, PaymentStatus.CANCELED.name,
-        )?.toPayment()
+    // 그 계정이 그 주문에 만든 취소된 결제의 id 전부. 최근에 만든 것부터다.
+    fun findCanceledIds(orderId: OrderId, accountId: AccountId): List<PaymentId> =
+        paymentJpaRepository.findCanceledIds(orderId.value, accountId.value).map { PaymentId(it) }
 
     fun findByIdAndAccountId(id: PaymentId, accountId: AccountId): Payment? =
         paymentJpaRepository.findByPaymentIdAndAccountId(id.value, accountId.value)?.toPayment()

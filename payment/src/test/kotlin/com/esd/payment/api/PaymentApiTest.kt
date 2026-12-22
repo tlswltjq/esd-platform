@@ -430,7 +430,7 @@ class PaymentApiTest(
         assertEquals("PAYMENT_PROCESSING", order.status)
         assertEquals(canceled, order.paymentId)
         // 첫 결제는 대신할 앞 결제가 없다.
-        assertTrue(!FakeOrder.requestsFor(order.orderId, "payment-admission").single().body.contains("replaces"))
+        assertTrue(FakeOrder.requestsFor(order.orderId, "payment-admission").single().body.contains("\"replaces\":[]"))
 
         payment.charge(10000, token = buyer)
         val paid = payment.pay(order.orderId, buyer)
@@ -438,7 +438,7 @@ class PaymentApiTest(
         // 취소의 전달을 기다리지 않는다. 새 결제의 admission이 앞 결제를 대신한다고 알린다.
         assertEquals(201, paid.statusCode(), paid.body())
         assertNotEquals(canceled, field(paid, "id"))
-        assertTrue(FakeOrder.requestsFor(order.orderId, "payment-admission").last().body.contains("\"replaces\":\"$canceled\""))
+        assertTrue(FakeOrder.requestsFor(order.orderId, "payment-admission").last().body.contains("\"replaces\":[\"$canceled\"]"))
         assertEquals(3000, balance(buyer))
         assertEquals(field(paid, "id"), order.paymentId)
         assertEquals(listOf("CANCELED", "PAID"), outbox(order.orderId).map { Regex("\"outcome\":\"(\\w+)\"").find(it.payload)!!.groupValues[1] })
@@ -455,8 +455,8 @@ class PaymentApiTest(
     }
 
     @Test
-    @DisplayName("결제를 두 번 취소한 뒤에는 가장 최근에 취소된 결제를 대신한다고 알린다")
-    fun replacesLastCanceledPayment() {
+    @DisplayName("결제를 두 번 취소한 뒤에는 취소된 결제를 모두 대신한다고 알린다. 최근 것부터다")
+    fun replacesAllCanceledPayments() {
         val buyerId = newBuyer()
         val buyer = memberToken(buyerId)
         payment.charge(5000, token = buyer)
@@ -472,9 +472,40 @@ class PaymentApiTest(
         val admissions = FakeOrder.requestsFor(order.orderId, "payment-admission").map { it.body }
         assertEquals(2, canceled.size)
         assertEquals(3, admissions.size)
-        assertTrue(admissions[1].contains("\"replaces\":\"${canceled[0].paymentId}\""), admissions[1])
-        assertTrue(admissions[2].contains("\"replaces\":\"${canceled[1].paymentId}\""), admissions[2])
+        assertTrue(admissions[1].contains("\"replaces\":[\"${canceled[0].paymentId}\"]"), admissions[1])
+        assertTrue(admissions[2].contains("\"replaces\":[\"${canceled[1].paymentId}\",\"${canceled[0].paymentId}\"]"), admissions[2])
         assertEquals("PAID", order.status)
+    }
+
+    @Test
+    @DisplayName("앞 결제의 취소가 order에 반영되기 전에, 다음 결제가 order에 닿지 못하고 자동 취소돼도 그다음 결제는 된다 (#517)")
+    fun paysAfterAnUnadmittedPaymentWasCanceledMeanwhile() {
+        val buyerId = newBuyer()
+        val buyer = memberToken(buyerId)
+        payment.charge(5000, token = buyer)
+        val order = FakeOrder.put(buyerId, 12000)
+        FakeOrder.failResultWith = 500
+
+        // A: 잔액 부족으로 취소. 취소가 발행되지 못해 주문은 A의 몫으로 남는다.
+        assertProblem(payment.pay(order.orderId, buyer), 409, "PAYMENT-010")
+        val a = paymentJpaRepository.findAll().single { it.orderId == order.orderId }.paymentId
+        assertEquals(a, order.paymentId)
+
+        // B: 만들기만 하고 order에 닿기 전에 끊겼다. 오래 PROCESSING으로 남아 자동 취소된다.
+        val b = "pay_" + UUID.randomUUID().toString().replace("-", "")
+        insertProcessing(b, order.orderId, buyerId, Instant.now().minusSeconds(600))
+        cancelStalePayments.execute()
+        assertEquals("CANCELED", paymentJpaRepository.findById(b).orElseThrow().status)
+        assertEquals(a, order.paymentId)
+
+        // C: 가장 최근에 취소된 것은 B지만 주문을 잡은 것은 A다. 둘 다 보내므로 order가 바꿔 잡는다.
+        payment.charge(10000, token = buyer)
+        val paid = payment.pay(order.orderId, buyer)
+
+        assertEquals(201, paid.statusCode(), paid.body())
+        assertEquals(field(paid, "id"), order.paymentId)
+        val last = FakeOrder.requestsFor(order.orderId, "payment-admission").last().body
+        assertTrue(last.contains(a) && last.contains(b), last)
     }
 
     @Test
