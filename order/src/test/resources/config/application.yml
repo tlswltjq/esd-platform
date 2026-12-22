@@ -16,3 +16,9 @@ order:
   expiry:
     # 테스트는 만료 처리를 직접 호출한다. 주기 실행이 다른 테스트의 주문을 바꾸지 않게 끈다.
     enabled: false
+
+# outbox library(libs/outbox)의 설정.
+esd:
+  outbox:
+    # 테스트는 relay를 직접 호출한다. 주기 실행이 다른 테스트의 발행을 가로채지 않게 끈다.
+    enabled: false

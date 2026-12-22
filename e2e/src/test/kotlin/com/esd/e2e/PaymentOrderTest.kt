@@ -11,7 +11,7 @@ import java.util.concurrent.Executors
 // 제한 시간 안의 최종 상태를 본다(eventually).
 class PaymentOrderTest {
     @Test
-    @DisplayName("결제하면 결제와 주문이 모두 PAID가 되고, 같은 결과를 다시 받아도 차감은 한 건이다")
+    @DisplayName("결제하면 결제와 주문이 모두 PAID가 되고, 같은 결과를 다시 받아도 차감과 order.order-paid는 한 건이다")
     fun paysOnce() {
         val buyer = Buyer()
         buyer.charge(10_000)
@@ -39,6 +39,12 @@ class PaymentOrderTest {
         assertThat(buyer.balance()).isEqualTo(10_000 - FakeCatalog.PRICE)
         assertThat(debits(buyer)).isEqualTo(1)
         assertThat(deadLetters(orderId)).isEmpty()
+        // order는 주문이 PAID가 됐다고 한 번만 발행한다. 같은 결제 결과를 두 번 받았어도 그렇다.
+        eventually({ stateOf(buyer, orderId) }) {
+            val orderPaid = Kafka.read(Kafka.ORDER_PAID).filter { it.key() == orderId }
+            assertThat(orderPaid).hasSize(1)
+            assertThat(Buyer.MAPPER.readTree(orderPaid.single().value())["buyerId"].asString()).isEqualTo(buyer.accountId)
+        }
     }
 
     @Test

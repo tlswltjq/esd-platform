@@ -70,6 +70,7 @@ JDK 21이 없으면 Gradle이 내려받는다. `auth`, `studio`, `review`, `cata
 | `order` | `CATALOG_INTERNAL_TOKEN_KID`, `CATALOG_INTERNAL_TOKEN_KEY` | `catalog`에서 상품을 읽을 때 내부 토큰에 서명하는 키. `catalog`의 `INTERNAL_TOKEN_KEYS`에 `order:`로 적힌 짝과 같아야 한다. 없으면 뜨지 않는다 | `k6`, `<base64>` |
 | `catalog`, `order`, `payment`, `review`, `studio` | `KAFKA_BOOTSTRAP_SERVERS` | Kafka broker의 주소(기본 `localhost:9092`) | `localhost:9092` |
 | `order` | `ORDER_EXPIRY_INTERVAL`, `ORDER_EXPIRY_ENABLED` | 만료 처리 간격(기본 `1m`)과 주기 만료 처리 여부(기본 `true`) | `1m`, `true` |
+| `order` | `ORDER_OUTBOX_INTERVAL`, `ORDER_OUTBOX_ENABLED` | outbox relay의 간격(기본 `1s`)과 주기 실행 여부(기본 `true`) | `1s`, `true` |
 | `payment` | `SPRING_DATASOURCE_URL`, `..._USERNAME`, `..._PASSWORD` | `auth`와 같은 뜻. 데이터베이스는 따로 둔다 | `jdbc:mysql://localhost:3306/payment` |
 | `payment` | `INTERNAL_TOKEN_KEYS` | 내부 토큰을 확인하는 키. 발급자를 적지 않은 항목은 `gateway`의 키다. 없으면 뜨지 않는다 | `k9:<base64>` |
 | `payment` | `ORDER_URL` | `order`의 주소. 없으면 뜨지 않는다 | `http://localhost:8096` |
@@ -397,6 +398,10 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
   - 받아들일 수 없는 결과(읽을 수 없는 본문, 규칙에 맞지 않는 입력, 없는 주문, 그 결제로 진행 중이 아닌 주문)는 error 로그를 남기고 `payment.payment-result.dlt`에 보관한 뒤 넘긴다([#464][issue-464]). `payment`에 되돌려 보내지 않는다.
   - `CANCELED`는 다르다. 그 결제가 잡고 있지 않은 주문이면 되돌릴 것이 없으므로 그대로 둔다([#463][issue-463]). 없는 주문의 `CANCELED`도 같아서 dead letter topic에 남기지 않는다([#471][issue-471]). `payment`는 admission을 받기 전에 끊긴 결제도 취소하고 알리기 때문이다. 그 결제로 이미 끝난 주문(`PAID`, `FAILED`)의 `CANCELED`만 넘긴다.
   - 그 밖의 예외(DB에 닿지 못함 등)는 같은 메시지를 다시 읽는다. 간격은 1초에서 시작해 두 배씩 늘고 30초를 넘지 않는다. 횟수 제한은 없다. 그동안 그 partition의 뒤 메시지는 기다린다(`api/ConsumerConfiguration`).
+- 주문이 `PAID`가 되면 그 사실을 Kafka에 발행한다([#527][issue-527]). topic은 `order.order-paid`, key는 주문 id다. "누가 무엇을 샀는지"를 읽는 쪽이 `order`를 다시 조회하지 않게 한다. `license`가 읽을 예정이다([#526][issue-526]).
+  - 본문은 `orderId`, `buyerId`, `productCode`, `title`, `contentVersion`, `paidAt`이다. `title`과 `contentVersion`은 주문에 저장된 구매 시점의 값이다. `paidAt`은 `order`가 결제 결과를 적용한 시각이고 `orders.paid_at`에 저장한다.
+  - 주문을 `PAID`로 바꾸는 transaction에서 table `outbox`에 한 행을 넣는다(`ApplyPaymentResult`). 커밋한 직후 한 번 발행하고, 실패하면 relay가 `ORDER_OUTBOX_INTERVAL`(기본 1초)마다 다시 발행한다. `payment`의 `PAID`가 아니라 `order`가 받아들인 `PAID`만 발행된다. 넘긴 결과는 발행하지 않는다.
+  - 주문 하나에 한 행만 넣는다. 같은 `PAID` 결과를 다시 받으면 주문이 이미 `PAID`라 넣지 않는다. 발행은 at-least-once라 같은 메시지가 topic에 두 번 들어갈 수 있다. 읽는 쪽이 `orderId`에 멱등해야 한다.
 - admission과 결제 결과는 둘 다 `paymentId`에 멱등하다. 같은 것을 다시 받으면 그대로다. 전환은 주문 행을 잠그고 읽은 뒤(`select ... for update`) 코드에서 판단하고 바꾼다([#522][issue-522]). 같은 주문에 동시에 온 것은 하나씩 순서대로 처리된다. 규칙은 `Order`의 메서드에 있다.
 - 응답에 구매자 id는 없다. table 이름은 `orders`다(`order`가 SQL 예약어다).
 - 오류 코드의 목록은 `order`의 `api/ErrorCode.kt`에 있다.
@@ -613,7 +618,7 @@ DB는 MySQL 8.4(InnoDB)다([#492][issue-492]). DB를 쓰는 서비스는 모두 
 
 - table `outbox`를 만드는 migration(MySQL은 `review`의 `V2__create_outbox.sql`을 따른다. 순서를 지킬 단위의 column은 `message_key`다. `key`는 MySQL의 예약어다). migration은 서비스마다 버전 번호가 달라 library에 두지 않는다.
 - `OutboxSender`를 구현한 bean 하나(`storage/KafkaOutboxSender`).
-- 설정 `esd.outbox.enabled`, `esd.outbox.interval`. 환경 변수 이름은 서비스의 `application.yml`이 정한다(`PAYMENT_OUTBOX_*`, `REVIEW_OUTBOX_*`, `STUDIO_OUTBOX_*`, `CATALOG_OUTBOX_*`).
+- 설정 `esd.outbox.enabled`, `esd.outbox.interval`. 환경 변수 이름은 서비스의 `application.yml`이 정한다(`PAYMENT_OUTBOX_*`, `REVIEW_OUTBOX_*`, `STUDIO_OUTBOX_*`, `CATALOG_OUTBOX_*`, `ORDER_OUTBOX_*`).
 
 commit 직후의 즉시 전달([#417][issue-417]):
 
@@ -827,5 +832,7 @@ CI는 `e2e/`, `payment/`, `order/`, `libs/outbox/`가 바뀌면 이 테스트를
 [issue-492]: https://github.com/tlswltjq/esd-platform/issues/492
 [issue-509]: https://github.com/tlswltjq/esd-platform/issues/509
 [issue-522]: https://github.com/tlswltjq/esd-platform/issues/522
+[issue-526]: https://github.com/tlswltjq/esd-platform/issues/526
+[issue-527]: https://github.com/tlswltjq/esd-platform/issues/527
 [issue-523]: https://github.com/tlswltjq/esd-platform/issues/523
 [issues]: https://github.com/tlswltjq/esd/issues?q=is%3Aissue

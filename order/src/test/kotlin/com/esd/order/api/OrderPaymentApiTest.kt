@@ -5,7 +5,10 @@ import com.esd.order.TestKafka
 import com.esd.order.api.OrderClient.Companion.assertProblem
 import com.esd.order.api.OrderClient.Companion.field
 import com.esd.order.api.OrderClient.Companion.memberToken
+import com.esd.order.storage.KafkaOutboxSender
+import com.esd.outbox.OutboxStore
 import java.net.http.HttpResponse
+import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
@@ -14,6 +17,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Assertions.fail
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Tag
@@ -22,6 +26,7 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.test.web.server.LocalServerPort
 import org.springframework.context.annotation.Import
+import tools.jackson.databind.json.JsonMapper
 
 // payment가 호출하는 결제용 내부 API(admission)와 Kafka로 받는 결제 결과.
 // admission은 테스트가 payment의 키로 서명한 서비스 토큰을 싣는다. 결제 결과는 테스트가 embedded broker에 발행한다.
@@ -31,6 +36,8 @@ import org.springframework.context.annotation.Import
 class OrderPaymentApiTest(
     @param:LocalServerPort private val port: Int,
     @param:Autowired private val dataSource: DataSource,
+    @param:Autowired private val outboxStore: OutboxStore,
+    @param:Autowired private val jsonMapper: JsonMapper,
 ) {
     private val order = OrderClient(port)
     private val payment = InternalTokens.signPayment()
@@ -256,6 +263,73 @@ class OrderPaymentApiTest(
     }
 
     @Test
+    @DisplayName("주문이 PAID가 되면 order.order-paid에 구매자와 상품을 실어 발행한다. key는 주문 id다")
+    fun publishesOrderPaid() {
+        // 제목에 따옴표와 역슬래시가 있어도 본문은 올바른 JSON이다. 가짜 catalog에는 JSON으로 적은 글자를 준다.
+        val placed = place("paid-event-1", title = """우주 \"달리기\" \\ 1""")
+        val paymentId = newPaymentId()
+        admit(placed, paymentId)
+        val before = Instant.now()
+
+        publishResult(placed, paymentId, "PAID")
+
+        val record = awaitOrderPaid(placed) ?: fail("order.order-paid가 발행되지 않았다")
+        val body = jsonMapper.readTree(record.value())
+        assertEquals(listOf("orderId", "buyerId", "productCode", "title", "contentVersion", "paidAt"), body.propertyNames().toList())
+        assertEquals(placed.orderId, body.get("orderId").asString())
+        assertEquals(placed.buyerId, body.get("buyerId").asString())
+        assertEquals("paid-event-1", body.get("productCode").asString())
+        assertEquals("""우주 "달리기" \ 1""", body.get("title").asString())
+        assertEquals(3, body.get("contentVersion").asLong())
+        val paidAt = Instant.parse(body.get("paidAt").asString())
+        assertTrue(!paidAt.isBefore(before.minusSeconds(1)) && !paidAt.isAfter(Instant.now()), "paidAt=$paidAt")
+        assertEquals(paidAt, paidAt(placed))
+        val row = outboxStore.findByKey(placed.orderId).single()
+        assertEquals("ORDER_PAID", row.type)
+        assertEquals(record.value(), row.payload)
+        assertEquals(row.id, String(record.headers().lastHeader("event-id").value()))
+    }
+
+    @Test
+    @DisplayName("같은 PAID 결과를 다시 받아도 order.order-paid는 한 번만 발행한다")
+    fun publishesOrderPaidOnce() {
+        val placed = place("paid-event-2")
+        val paymentId = newPaymentId()
+        admit(placed, paymentId)
+
+        publishResult(placed, paymentId, "PAID")
+        publishResult(placed, paymentId, "PAID")
+        awaitConsumed()
+
+        assertEquals(1, outboxStore.findByKey(placed.orderId).size)
+    }
+
+    @Test
+    @DisplayName("FAILED, CANCELED 결과와 넘긴 PAID 결과는 order.order-paid를 발행하지 않는다")
+    fun publishesNothingUnlessPaid() {
+        val failed = place("paid-event-3")
+        val canceled = place("paid-event-4")
+        val notHeld = place("paid-event-5")
+        val failedPayment = newPaymentId()
+        val canceledPayment = newPaymentId()
+        admit(failed, failedPayment)
+        admit(canceled, canceledPayment)
+        admit(notHeld, newPaymentId())
+
+        publishResult(failed, failedPayment, "FAILED")
+        publishResult(canceled, canceledPayment, "CANCELED")
+        // 주문을 잡지 않은 결제의 PAID는 넘긴다. 주문은 PAID가 되지 않는다.
+        publishResult(notHeld, newPaymentId(), "PAID")
+        awaitConsumed()
+
+        assertEquals("FAILED", status(failed))
+        assertEquals("PENDING", status(canceled))
+        assertEquals("PAYMENT_PROCESSING", status(notHeld))
+        listOf(failed, canceled, notHeld).forEach { assertTrue(outboxStore.findByKey(it.orderId).isEmpty(), it.orderId) }
+        assertNull(paidAt(failed))
+    }
+
+    @Test
     @DisplayName("FAILED 결과를 받으면 주문을 FAILED로 끝낸다")
     fun appliesFailed() {
         val placed = place("pay-result-2")
@@ -426,10 +500,10 @@ class OrderPaymentApiTest(
 
     private fun newPaymentId(): String = "pay_" + UUID.randomUUID().toString().replace("-", "")
 
-    // 새 구매자로 주문을 만든다.
-    private fun place(productCode: String): Placed {
+    // 새 구매자로 주문을 만든다. title은 가짜 catalog의 응답(JSON)에 그대로 들어간다.
+    private fun place(productCode: String, title: String = "$productCode 제목"): Placed {
         val buyerId = newBuyer()
-        FakeCatalog.put(FakeCatalog.Product(productCode))
+        FakeCatalog.put(FakeCatalog.Product(productCode, title = title))
         val response = order.createOrder(productCode, token = memberToken(buyerId))
         assertEquals(201, response.statusCode(), response.body())
         return Placed(field(response, "id"), buyerId)
@@ -486,6 +560,28 @@ class OrderPaymentApiTest(
                 rows.getString(1)
             }
         }
+    }
+
+    // 그 주문이 PAID가 된 시각. 없으면 null이다.
+    private fun paidAt(placed: Placed): Instant? = dataSource.connection.use { connection ->
+        connection.prepareStatement("select paid_at from orders where id = ?").use { statement ->
+            statement.setString(1, placed.orderId)
+            statement.executeQuery().use { rows ->
+                rows.next()
+                rows.getObject(1, java.time.LocalDateTime::class.java)?.toInstant(java.time.ZoneOffset.UTC)
+            }
+        }
+    }
+
+    // 그 주문의 order.order-paid가 topic에 들어올 때까지 기다린다(10초까지). 없으면 null이다.
+    // 발행은 commit 뒤에 다른 thread가 한다. 그래서 주문이 PAID로 보인 직후에는 아직 없을 수 있다.
+    private fun awaitOrderPaid(placed: Placed): org.apache.kafka.clients.consumer.ConsumerRecord<String, String>? {
+        val deadline = System.nanoTime() + 10_000_000_000
+        while (System.nanoTime() < deadline) {
+            TestKafka.read(KafkaOutboxSender.ORDER_PAID_TOPIC).firstOrNull { it.key() == placed.orderId }?.let { return it }
+            Thread.sleep(50)
+        }
+        return null
     }
 
     // 결제 가능 시간을 지난 시각으로 바꾼다.
