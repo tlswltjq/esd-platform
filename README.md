@@ -506,7 +506,7 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
   - 주문 조회를 반복할 때는 간격을 두고(예: 1초) 상한을 둔다(예: 30초). 상한을 넘으면 "결제는 끝났고 주문 반영이 늦어지고 있다"로 안내한다. 결과는 outbox에 남아 있어 broker가 돌아오면 발행된다.
   - 이 표의 동작은 두 서비스를 실제로 띄운 테스트가 확인한다([서비스를 함께 띄우는 테스트](#서비스를-함께-띄우는-테스트)).
 - `PayOrder`(`application`)에는 단계의 순서만 있다([#415][issue-415]). 단계마다 따로 커밋해야 해서 `execute`에 `@Transactional`을 붙이지 않고, transaction은 단계를 맡은 Implement가 연다([코드 규칙](#코드-규칙)). 1단계는 `PaymentStarter.startIfAbsent`, 2단계는 `PaymentProcessor.process`(`domain`, process = 처리하다)다. `process`는 잠금, admission, 차감, 상태 변경과 outbox 추가(`OutboxAppender`)를 한 transaction으로 한다. 입력 검사는 `PaymentRequestValidator`다. 처리하는 사이 결제가 취소됐을 때 새 결제로 다시 하는 횟수(세 번)와 끝내 안 됐을 때의 `502`는 `PaymentRetrier`(`domain`, retry = 다시 시도하다)가 정한다([#495][issue-495]).
-- 1단계의 결제 생성은 `insert` 하나뿐인 transaction이다(`PaymentAppender`). 취소되지 않은 결제가 이미 있으면 유일 제약 위반을 받고 있는 결제를 쓴다. `on duplicate key update`를 쓰지 않는 까닭은 [DB 규칙](#코드-규칙)에 있다.
+- 1단계의 결제 생성은 `insert` 하나뿐인 transaction이다(`PaymentAppender`). 취소되지 않은 결제가 이미 있으면 유일 제약 위반을 받고 있는 결제를 쓴다. `on duplicate key update`를 쓰지 않는 까닭은 [DB 규칙](#코드-규칙)에 있다. 앞 결제의 취소가 커밋되기를 함께 기다리던 생성 둘은 deadlock이 될 수 있다([#518][issue-518]). 되돌려진 쪽은 오류로 끝내지 않고 상대가 만든 결제를 읽는다(`ConcurrentPaymentStartException`). 아직 없으면 `PaymentRetrier`가 처음부터 다시 한다.
 - 2단계는 `order`의 답을 기다리는 동안(타임아웃 1초/5초) 결제 행의 잠금과 DB 연결을 쥔다. 같은 주문의 요청이 엇갈려 취소된 결제로 주문을 다시 잡아 두는 일을 막기 위해서다. 잔액 행은 `order`의 답을 받은 뒤에 잠그므로 그동안 충전은 막히지 않는다.
 - admission 호출은 port `OrderPaymentSender`(`domain`)와 구현 `HttpOrderPaymentSender`(`storage`)다. `KRW`가 아닌 금액을 받으면 차감하지 않고 `502`다.
 - 오류 코드의 목록은 `payment`의 `api/ErrorCode.kt`에 있다.
@@ -817,6 +817,7 @@ CI는 `e2e/`, `payment/`, `order/`, `libs/outbox/`가 바뀌면 이 테스트를
 [issue-467]: https://github.com/tlswltjq/esd-platform/issues/467
 [issue-493]: https://github.com/tlswltjq/esd-platform/issues/493
 [issue-517]: https://github.com/tlswltjq/esd-platform/issues/517
+[issue-518]: https://github.com/tlswltjq/esd-platform/issues/518
 [issue-495]: https://github.com/tlswltjq/esd-platform/issues/495
 [issue-497]: https://github.com/tlswltjq/esd-platform/issues/497
 [issue-492]: https://github.com/tlswltjq/esd-platform/issues/492

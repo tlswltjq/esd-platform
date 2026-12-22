@@ -8,6 +8,7 @@ import com.esd.payment.domain.PaymentAppender
 import com.esd.payment.domain.OrderId
 import com.esd.payment.domain.PaymentId
 import com.esd.payment.domain.PaymentMethod
+import com.esd.payment.domain.PaymentStarter
 import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.Callable
@@ -40,6 +41,7 @@ class DatabaseSettingsTest(
     @param:Autowired private val paymentJpaRepository: PaymentJpaRepository,
     @param:Autowired private val paymentRepository: PaymentRepository,
     @param:Autowired private val paymentAppender: PaymentAppender,
+    @param:Autowired private val paymentStarter: PaymentStarter,
     @param:Autowired private val walletJpaRepository: WalletJpaRepository,
     @param:Autowired private val jdbcClient: JdbcClient,
     @param:Autowired private val transactionTemplate: TransactionTemplate,
@@ -182,6 +184,36 @@ class DatabaseSettingsTest(
                 // deadlock이나 lock wait timeout이면 여기서 예외가 난다.
                 assertEquals(16, tasks.sumOf { it.get(20, TimeUnit.SECONDS) })
                 accounts.forEach { assertNotNull(paymentJpaRepository.findActive(sharedOrder, it)) }
+            }
+        } finally {
+            pool.shutdown()
+        }
+    }
+
+    @Test
+    @DisplayName("취소가 커밋되기를 함께 기다리던 결제 시작 둘은 오류 없이 끝나고 결제는 하나만 생긴다 (#518)")
+    fun startsWaitingForCancelDoNotFail() {
+        val pool = Executors.newFixedThreadPool(2)
+        try {
+            // 둘이 deadlock이 되는 것은 매번이 아니라서 여러 번 돌린다.
+            repeat(15) {
+                val order = "ord_" + suffix()
+                val account = "usr_" + suffix()
+                val id = paymentId()
+                insertPayment(id, order, account)
+                val starts = transactionTemplate.execute {
+                    // 취소가 유일 index의 항목을 바꾸고 아직 커밋하지 않았다.
+                    cancel(id)
+                    // 같은 계정이 같은 주문을 동시에 두 번 다시 요청한다. 둘 다 취소의 커밋을 기다린다.
+                    val waiting = (1..2).map { pool.submit(Callable { paymentStarter.startIfAbsent(OrderId(order), AccountId(account)) }) }
+                    Thread.sleep(300)
+                    waiting
+                }!!
+                // deadlock으로 한쪽이 되돌려져도 예외로 끝나지 않는다. 못 만들었으면 null이고 다시 부르면 된다.
+                val started = starts.map { it.get(10, TimeUnit.SECONDS) }
+                val active = paymentJpaRepository.findActive(order, account)
+                assertNotNull(active)
+                assertTrue(started.all { it == null || it.id.value == active!!.paymentId }, started.toString())
             }
         } finally {
             pool.shutdown()

@@ -35,3 +35,7 @@ class OrderUnavailableException(cause: Throwable?) : RuntimeException("ORDER_UNA
 
 // 그 계정이 그 주문에 만든 취소되지 않은 결제가 이미 있어 새 결제를 만들지 못했다. 응답으로 나가지 않는다. PaymentStarter가 받아 있는 결제를 쓴다.
 class ActivePaymentExistsException : RuntimeException("ACTIVE_PAYMENT_EXISTS")
+
+// 같은 주문의 다른 결제 생성과 DB에서 서로 기다리게 되어(deadlock) 이 생성이 되돌려졌다(#518).
+// 응답으로 나가지 않는다. PaymentStarter가 받아, 상대가 만든 결제를 읽는다.
+class ConcurrentPaymentStartException : RuntimeException("CONCURRENT_PAYMENT_START")
