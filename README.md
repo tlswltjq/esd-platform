@@ -211,7 +211,7 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 오류 코드의 목록은 `auth`의 `api/ErrorCode.kt`에 있다.
 
 - 계정에는 타입이 하나 있고 바꿀 수 없다. 가입할 때는 `MEMBER`(구매자)와 `CREATOR`(창작자) 중에서 고른다. 둘을 겸하려면 계정을 둘 만든다.
-- `REVIEWER`(심사자) 타입도 있지만 가입으로는 고를 수 없다. 가입 요청에 적으면 없는 타입과 똑같이 `400`이다. 심사자 계정은 `auth`가 기동할 때 환경 변수(`REVIEWER_LOGIN_ID`, `REVIEWER_EMAIL`, `REVIEWER_PASSWORD`)에 적힌 값으로 만든다. 값의 규칙은 가입과 같다. 이미 있는 아이디면 그대로 두고 비밀번호도 바꾸지 않는다. 있는지 확인하고 만드는 일은 DB의 한 문장(`insert ... on duplicate key update`)이라 인스턴스 둘이 동시에 처음 기동해도 하나만 만들고 둘 다 뜬다([#465][issue-465]). 그 아이디를 다른 타입의 계정이 쓰고 있으면 뜨지 않는다([#326][issue-326]). 운영자 타입은 없다.
+- `REVIEWER`(심사자) 타입도 있지만 가입으로는 고를 수 없다. 가입 요청에 적으면 없는 타입과 똑같이 `400`이다. 심사자 계정은 `auth`가 기동할 때 환경 변수(`REVIEWER_LOGIN_ID`, `REVIEWER_EMAIL`, `REVIEWER_PASSWORD`)에 적힌 값으로 만든다. 값의 규칙은 가입과 같다. 이미 있는 아이디면 그대로 두고 비밀번호도 바꾸지 않는다. 저장이 겹치면 유일 제약이 하나만 통과시키고, 늦은 쪽은 그 위반을 받아 있는 계정을 읽는다. 그래서 인스턴스 둘이 동시에 처음 기동해도 하나만 만들고 둘 다 뜬다([#465][issue-465], [#523][issue-523]). 그 아이디를 다른 타입의 계정이 쓰고 있으면 뜨지 않는다([#326][issue-326]). 운영자 타입은 없다.
 - 로그인 아이디는 사람이 로그인할 때 치는 값이다. 영문 소문자, 숫자, 밑줄로 4~20자이고 전체에서 유일하다. 대문자로 보내면 소문자로 바꿔 저장한다.
 - 이메일은 로그인에 쓰지 않는다. 같은 타입 안에서만 유일해서, 한 이메일로 구매자 계정과 창작자 계정을 따로 가질 수 있다. 이메일이 본인 것인지 확인하는 절차는 아직 없다.
 - 비밀번호는 12자 이상이고 UTF-8로 72바이트 이하다. 하한은 원본과 같고, 상한은 BCrypt가 앞 72바이트만 쓰기 때문이다.
@@ -289,7 +289,7 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 심사자의 경로에 공통으로, 내부 토큰이 없거나 확인에 실패하면 `401`, `REVIEWER` 계정이 아니면(다른 서비스 포함) `403`이다.
 
 - 심사의 id는 `studio`가 만든 심사 요청 id(`rvw_`)를 그대로 쓴다. 두 서비스가 같은 값으로 같은 심사를 가리킨다.
-- 같은 요청을 다시 받아도 심사는 하나다. 다시 받은 내용이 처음과 달라도 처음 저장한 것을 그대로 둔다. 동시에 와도 하나만 저장한다(`insert ... on duplicate key update`).
+- 같은 요청을 다시 받아도 심사는 하나다. 다시 받은 내용이 처음과 달라도 처음 저장한 것을 그대로 둔다. 동시에 와도 하나만 저장한다. 중복은 접수 기록(`review_receipt`)의 "없으면 넣기"가 막고, 심사는 그 id를 차지한 처리만 저장한다.
 - 스냅샷은 받은 그대로 JSON으로 저장한다. 목록에서 쓸 값(프로젝트 id, 상품 코드, 소유자, 버전, 제목)만 컬럼으로 꺼내 둔다.
 - 심사자는 누구나 모든 심사를 본다. 담당자를 나누지 않는다. 목록은 `REQUESTED`인 것만 싣고, 스냅샷은 싣지 않는다(DB에서도 읽지 않는다)([#332][issue-332]).
 - 판정은 한 번이다. `REQUESTED`에서 `APPROVED`나 `REJECTED`로 바뀌고, 누가 언제 했는지와 반려 사유가 남는다. 확정된 판정은 바꿀 수 없다. 같은 판정을 다시 보내면 처음 것(사람, 시각, 사유)을 그대로 둔 채 `200`으로 답한다([#333][issue-333]).
@@ -465,7 +465,8 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 - PG가 없다([#387][issue-387]). 충전은 요청한 금액을 그대로 잔액에 더한다. PG가 붙으면 충전 앞에 승인이 들어간다.
 - 한 번의 충전은 1,000 이상 1,000,000 이하이고, 잔액의 상한은 10,000,000이다.
 - table은 `wallet`(계정당 잔액 한 행)과 `wallet_entry`(원장)다. 잔액이 바뀔 때마다 원장에 한 줄을 넣고, 원장은 고치거나 지우지 않는다. 원장의 한 줄에는 그때의 잔액(`balance_after`)이 남는다.
-- 충전은 transaction 하나다. 잔액 행을 잠그고(`select ... for update`), 멱등 키를 확인하고, 잔액을 바꾸고, 원장에 기록한다. 잠금을 먼저 잡아서 같은 계정의 요청은 하나씩 순서대로 처리된다.
+- 충전과 결제는 먼저 잔액 행이 없으면 잔액 0으로 만들어 따로 commit한다(`WalletOpener`, [#523][issue-523]). 같은 계정의 첫 요청이 겹치면 늦은 쪽은 유일 제약 위반을 받고 넘어간다.
+- 충전의 나머지는 transaction 하나다. 잔액 행을 잠그고(`select ... for update`), 멱등 키를 확인하고, 잔액을 바꾸고, 원장에 기록한다. 잠금을 먼저 잡아서 같은 계정의 요청은 하나씩 순서대로 처리된다.
 - 멱등 키는 본문의 `requestId`다. unique는 (계정, `requestId`)다. 같은 키의 재요청은 잔액을 바꾸지 않고 저장된 충전을 응답한다. `balanceAfter`도 그때의 값이다. 대소문자만 다른 UUID는 같은 키다.
 - 응답에 계정 id는 없다. 누구의 잔액인지는 내부 토큰의 계정으로 정한다.
 - 결제는 세 단계다([#393][issue-393], [#493][issue-493]). 단계마다 따로 커밋해서, 어디서 끊겨도 같은 요청을 다시 보내면 이어서 처리하고 두 번 차감하지 않는다.
@@ -535,7 +536,7 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 - 그래서 규칙 2에 예외가 하나 있다. Data Access는 port와 `domain`의 값, 예외를 참조할 수 있다. Presentation, Business, Implement class(`@Component`)는 참조하지 않는다.
 - DB, 파일 저장소, 메일에는 인터페이스를 따로 만들지 않는다.
 - DB 접근은 `storage`의 `<이름>Repository`가 맡는다([#419][issue-419]). Repository는 Spring Data JPA interface(`<이름>JpaRepository`)를 감싼 class고 `domain` 값을 받고 돌려준다. Entity와 `domain` 값의 변환, Spring Data type(`PageRequest`, `Sort`), DB 예외를 `domain` 예외로 바꾸는 일을 Repository가 한다. Implement는 Entity, `...JpaRepository`, Spring Data, JPA, Hibernate, DB 예외를 참조하지 않는다. Repository를 그대로 호출만 하는 Implement는 만들지 않는다. 다른 Implement가 Repository를 직접 쓴다. Business가 쓰는 Implement만 얇게 남는다(Business는 Repository를 직접 쓰지 못한다). 이 규칙은 `LayerRulesTest`가 검사한다(모든 서비스).
-- 쿼리는 JPA로 쓴다(메서드 이름 쿼리, JPQL `@Query`, `@Lock`). native query는 JPA로 쓸 수 없을 때만 쓴다([#509][issue-509]). 지금 native인 것은 "없으면 넣기"와 "버전이 높을 때만 덮어쓰기"(한 문장 upsert)뿐이다. `libs/outbox`의 `OutboxStore`와 `store`의 `ProductSearchRepository`는 JPA 대신 `JdbcClient`를 쓴다. library는 Entity에 기대지 않으려는 것이고, 검색은 조건에 따라 where 절이 달라져서다.
+- 쿼리는 JPA로 쓴다(메서드 이름 쿼리, JPQL `@Query`, `@Lock`). native query는 JPA로 쓸 수 없을 때만 쓴다([#509][issue-509]). 지금 native인 것은 업무 변경과 함께 commit하는 "없으면 넣기" 둘(`review_receipt`, `product_release`), "버전이 높을 때만 덮어쓰기"(한 문장 upsert), 결제 생성의 `insert`뿐이다. `libs/outbox`의 `OutboxStore`와 `store`의 `ProductSearchRepository`는 JPA 대신 `JdbcClient`를 쓴다. library는 Entity에 기대지 않으려는 것이고, 검색은 조건에 따라 where 절이 달라져서다.
 
 (근거: [#1][issue-1])
 
@@ -573,7 +574,10 @@ DB는 MySQL 8.4(InnoDB)다([#492][issue-492]). DB를 쓰는 서비스는 모두 
 - 문자열은 byte 그대로 비교한다. table마다 `default charset = utf8mb4 collate = utf8mb4_0900_bin`을 적는다. MySQL의 기본 collation은 대소문자를 구분하지 않아서, 적지 않으면 유일 제약과 조회의 뜻이 바뀐다.
 - 시각은 `datetime(6)`에 UTC로 저장한다. driver의 `connectionTimeZone`과 Hibernate의 `hibernate.jdbc.time_zone`을 UTC로 둔다(`application.yml`).
 - 격리 수준은 MySQL의 기본값인 REPEATABLE READ다. transaction은 첫 일반 조회(잠금 없는 `select`) 때의 snapshot을 끝까지 본다. 그래서 다른 transaction을 기다린 뒤에 읽는 값이 최신이어야 하면, 그 transaction에서 잠금(`select ... for update`)이나 쓰기를 일반 조회보다 먼저 한다. 순서가 바뀌면 기다리는 동안 상대가 commit한 행이 보이지 않는다.
-- "없으면 넣기"는 `insert ... on duplicate key update <pk> = <pk>`로 쓴다. 넣었으면 1, 이미 있으면 0을 돌려준다. "버전이 높을 때만 덮어쓰기"는 column마다 `if(new.content_version > content_version, new.<column>, <column>)`로 적고 비교에 쓰는 column을 맨 끝에 바꾼다(`store`의 `upsertIfNewer`). 넣었으면 1, 바꿨으면 2, 그대로면 0이다. 이 구분은 driver 설정 `useAffectedRows=true`가 있어야 된다(`application.yml`). `insert ignore`는 쓰지 않는다. 겹침 말고도 길이 초과, `not null` 위반까지 넘어가기 때문이다.
+- "없으면 넣기"는 같은 transaction에 다른 쓰기가 있는지로 가른다([#523][issue-523]).
+  - 저장 하나뿐이면 JPA로 저장하고(`saveAndFlush`) 유일 제약 위반을 Repository가 받는다. 그 위반이 나면 받아도 그 transaction은 rollback으로 표시되므로, 저장만 하는 transaction이어야 한다. `auth`의 심사자 계정, `payment`의 잔액 행(`WalletOpener`)과 결제 생성(`PaymentAppender`)이 그렇다.
+  - "이 id를 차지했다"와 그 뒤의 업무 변경이 함께 commit돼야 하면 native로 쓴다. 예외 없이 0을 돌려줘서 transaction이 살아 있다. `review`의 `review_receipt`, `catalog`의 `product_release`가 그렇다. 따로 commit하면 차지만 하고 끊겼을 때 다시 전달된 요청을 이미 받은 것으로 넘긴다.
+- native "없으면 넣기"는 `insert ... on duplicate key update <pk> = <pk>`로 쓴다. 넣었으면 1, 이미 있으면 0을 돌려준다. "버전이 높을 때만 덮어쓰기"는 column마다 `if(new.content_version > content_version, new.<column>, <column>)`로 적고 비교에 쓰는 column을 맨 끝에 바꾼다(`store`의 `upsertIfNewer`). 넣었으면 1, 바꿨으면 2, 그대로면 0이다. 이 구분은 driver 설정 `useAffectedRows=true`가 있어야 된다(`application.yml`). `insert ignore`는 쓰지 않는다. 겹침 말고도 길이 초과, `not null` 위반까지 넘어가기 때문이다.
   - 예외: 겹치는 행을 다른 transaction이 오래 잠그고 그 유일 index의 값을 바꾸는 table에는 쓰지 않는다. `on duplicate key update`는 겹친 유일 index 항목을 잠근 채 그 행의 잠금을 기다려서, 행을 잠그고 index 값을 바꾸려는 쪽과 deadlock이 된다. 그냥 `insert`를 하고 유일 제약 위반을 받는다. `payment`의 결제 생성이 그렇다(`PaymentAppender`). 결제 행은 `order`의 답을 기다리는 동안 잠겨 있고, 취소되면 `active`가 바뀐다.
 - 잠금 조회(`for update`)는 primary key로 한 행만 잡는다. REPEATABLE READ에서 잠금 조회는 조건에 맞는 행만이 아니라 찾느라 읽은 index 범위를 모두 잠근다(next-key lock). 조건으로 대상을 찾아야 하면 후보의 id를 잠금 없이 먼저 읽고, id마다 `where id = ? and <조건> for update`로 다시 확인하며 잠근다(`libs/outbox`의 `OutboxStore`). 이때 둘을 지킨다. 후보를 고른 조건 가운데 그 사이 바뀔 수 있는 것은 잠글 때 모두 다시 본다(상태, 다음 시도 시각). 읽은 후보를 하나도 잠그지 못했으면 그 뒤의 후보를 이어서 읽는다(keyset). 앞의 몇 건이 잠겼다고 "없다"고 답하지 않는다.
 - 조건이 붙은 유일 제약(partial unique index)은 MySQL에 없다. 조건에 맞으면 1, 아니면 `null`인 generated column을 두고 그 column을 넣어 unique를 건다. `null`은 서로 겹치지 않는다.
@@ -823,4 +827,5 @@ CI는 `e2e/`, `payment/`, `order/`, `libs/outbox/`가 바뀌면 이 테스트를
 [issue-492]: https://github.com/tlswltjq/esd-platform/issues/492
 [issue-509]: https://github.com/tlswltjq/esd-platform/issues/509
 [issue-522]: https://github.com/tlswltjq/esd-platform/issues/522
+[issue-523]: https://github.com/tlswltjq/esd-platform/issues/523
 [issues]: https://github.com/tlswltjq/esd/issues?q=is%3Aissue

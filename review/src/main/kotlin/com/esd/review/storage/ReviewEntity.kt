@@ -3,10 +3,14 @@ package com.esd.review.storage
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
 import jakarta.persistence.Id
+import jakarta.persistence.PostLoad
+import jakarta.persistence.PostPersist
 import jakarta.persistence.Table
+import jakarta.persistence.Transient
 import java.time.Instant
+import org.springframework.data.domain.Persistable
 
-// 읽기에만 쓴다. 저장은 ReviewJpaRepository.insertIfAbsent가, 판정은 decideIfRequested가 한다.
+// 심사 하나. 저장은 ReviewRepository.append가, 판정은 ReviewJpaRepository.decideIfRequested가 한다.
 @Entity
 @Table(name = "review")
 class ReviewEntity(
@@ -50,4 +54,18 @@ class ReviewEntity(
 
     @Column(name = "rejection_reason", length = 2000)
     val rejectionReason: String?,
-)
+) : Persistable<String> {
+    // id를 앱이 정하므로 JPA는 id만 보고 새 행인지 알 수 없다. 알려 주지 않으면 저장 전에 select를 한 번 더 한다.
+    @Transient
+    private var new: Boolean = true
+
+    override fun getId(): String = reviewId
+
+    override fun isNew(): Boolean = new
+
+    @PostPersist
+    @PostLoad
+    protected fun markNotNew() {
+        new = false
+    }
+}
