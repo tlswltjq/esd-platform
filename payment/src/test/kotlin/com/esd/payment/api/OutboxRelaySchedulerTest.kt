@@ -1,6 +1,6 @@
 package com.esd.payment.api
 
-import com.esd.payment.PostgresTestConfiguration
+import com.esd.payment.MySqlTestConfiguration
 import com.esd.payment.api.PaymentClient.Companion.memberToken
 import com.esd.payment.api.PaymentClient.Companion.newBuyer
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -15,7 +15,7 @@ import org.springframework.test.annotation.DirtiesContext
 // relay의 주기 실행을 켠 서버를 띄운다. 다른 테스트의 전달을 가로채지 않게 이 클래스가 끝나면 컨텍스트를 닫는다.
 @Tag("db")
 @DirtiesContext
-@Import(PostgresTestConfiguration::class, FakeOrderConfiguration::class)
+@Import(MySqlTestConfiguration::class, FakeOrderConfiguration::class)
 @SpringBootTest(
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
     properties = ["esd.outbox.enabled=true", "esd.outbox.interval=200ms"],

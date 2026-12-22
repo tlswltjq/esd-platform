@@ -3,7 +3,7 @@ package com.esd.payment.api
 import com.esd.outbox.OutboxInstantDeliverer
 import com.esd.outbox.OutboxRelay
 import com.esd.outbox.OutboxStore
-import com.esd.payment.PostgresTestConfiguration
+import com.esd.payment.MySqlTestConfiguration
 import com.esd.payment.application.CancelStalePayments
 import com.esd.payment.api.PaymentClient.Companion.assertProblem
 import com.esd.payment.api.PaymentClient.Companion.field
@@ -38,7 +38,7 @@ import org.springframework.transaction.support.TransactionTemplate
 
 // 실제 포트에 서버를 띄운다. order 자리에는 가짜 서버(FakeOrder)를 세운다. 테스트마다 새 구매자와 새 주문을 쓴다.
 @Tag("db")
-@Import(PostgresTestConfiguration::class, FakeOrderConfiguration::class)
+@Import(MySqlTestConfiguration::class, FakeOrderConfiguration::class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class PaymentApiTest(
     @param:LocalServerPort private val port: Int,
@@ -273,7 +273,7 @@ class PaymentApiTest(
         payment.charge(50000, token = buyer)
         val paidOrder = FakeOrder.put(buyerId, 12000)
         val paid = field(payment.pay(paidOrder.orderId, buyer), "id")
-        jdbcClient.sql("update payment set created_at = created_at - interval '10 minutes' where id = :id").param("id", paid).update()
+        jdbcClient.sql("update payment set created_at = created_at - interval 10 minute where id = :id").param("id", paid).update()
         val fresh = "pay_" + UUID.randomUUID().toString().replace("-", "")
         insertProcessing(fresh, FakeOrder.put(buyerId, 1000).orderId, buyerId, Instant.now().minusSeconds(60))
         val locked = "pay_" + UUID.randomUUID().toString().replace("-", "")
