@@ -12,6 +12,18 @@ spring:
         # insert, update가 "찾은 행 수"가 아니라 "바뀐 행 수"를 돌려주게 한다.
         # "없으면 넣기"(insert ... on duplicate key update)가 넣었으면 1, 이미 있으면 0을 돌려준다. 기본값에서는 둘 다 1이다.
         useAffectedRows: true
+  kafka:
+    # Kafka broker의 주소. 로컬은 저장소 맨 위의 docker-compose.yml로 띄운다.
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      properties:
+        # broker에 닿지 못할 때 발행이 기다리는 상한. 기본값은 60초다. license는 넘긴 메시지를 dead letter topic에 보관할 때만 발행한다.
+        max.block.ms: 5000
+    consumer:
+      # 같은 group의 인스턴스끼리 partition을 나눠 읽는다. license의 인스턴스는 모두 이 group이다.
+      group-id: license
+      # 처음 붙는 group은 topic의 처음부터 읽는다. 뜨기 전에 발행된 결제 완료를 놓치지 않는다.
+      auto-offset-reset: earliest
   jpa:
     # 응답을 만드는 동안 DB 세션을 열어 두지 않는다. 필요한 값은 트랜잭션 안에서 읽는다.
     open-in-view: false

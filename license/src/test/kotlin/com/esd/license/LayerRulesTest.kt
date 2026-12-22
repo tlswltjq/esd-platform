@@ -36,8 +36,6 @@ import org.springframework.transaction.support.TransactionOperations
 //   Implement    = domain 패키지의 @Component 클래스와 port(다른 서비스 호출의 interface)
 //   Data Access  = storage 패키지 (port의 HTTP 구현 Http...가 여기 있다)
 // domain 패키지의 나머지(값, 예외)는 레이어 사이를 오가는 타입이라 Presentation과 Business가 함께 쓴다.
-// 뼈대에는 application, storage 패키지와 Implement가 아직 없다. 대상이 없는 규칙이 실패하지 않게 allowEmptyShould(true)를 붙였다.
-// 첫 기능(#529)이 세 패키지를 채우면 뗀다.
 class LayerRulesTest {
     private val classes: JavaClasses = ClassFileImporter()
         .withImportOption(ImportOption.DoNotIncludeTests())
@@ -48,7 +46,6 @@ class LayerRulesTest {
     fun presentationDoesNotUseDataAccess() {
         noClasses().that().resideInAPackage(API)
             .should().dependOnClassesThat().resideInAPackage(STORAGE)
-            .allowEmptyShould(true)
             .check(classes)
     }
 
@@ -57,7 +54,6 @@ class LayerRulesTest {
     fun presentationDoesNotUseImplement() {
         noClasses().that().resideInAPackage(API)
             .should().dependOnClassesThat(IMPLEMENT)
-            .allowEmptyShould(true)
             .check(classes)
     }
 
@@ -66,7 +62,6 @@ class LayerRulesTest {
     fun businessDoesNotUseDataAccess() {
         noClasses().that(BUSINESS)
             .should().dependOnClassesThat().resideInAPackage(STORAGE)
-            .allowEmptyShould(true)
             .check(classes)
     }
 
@@ -75,7 +70,6 @@ class LayerRulesTest {
     fun businessDoesNotUseOtherBusiness() {
         noClasses().that(BUSINESS)
             .should().dependOnClassesThat(BUSINESS)
-            .allowEmptyShould(true)
             .check(classes)
     }
 
@@ -84,7 +78,6 @@ class LayerRulesTest {
     fun lowerLayersDoNotUsePresentation() {
         noClasses().that().resideInAnyPackage(APPLICATION, DOMAIN)
             .should().dependOnClassesThat().resideInAPackage(API)
-            .allowEmptyShould(true)
             .check(classes)
     }
 
@@ -93,7 +86,6 @@ class LayerRulesTest {
     fun applicationHoldsOnlyBusiness() {
         classes().that().resideInAPackage(APPLICATION).and().areTopLevelClasses()
             .should().beAnnotatedWith(Service::class.java)
-            .allowEmptyShould(true)
             .check(classes)
     }
 
@@ -103,7 +95,6 @@ class LayerRulesTest {
         methods().that().areDeclaredInClassesThat().resideInAPackage(APPLICATION).and().arePublic()
             // 값 클래스(AccountId)를 받거나 돌려주는 메서드는 바이트코드에서 이름 뒤에 해시가 붙는다(execute-xxxx).
             .should().haveNameMatching("execute(-.+)?")
-            .allowEmptyShould(true)
             .check(classes)
     }
 
@@ -112,7 +103,6 @@ class LayerRulesTest {
     fun domainHoldsNoBusiness() {
         noClasses().that().resideInAPackage(DOMAIN)
             .should().beAnnotatedWith(Service::class.java)
-            .allowEmptyShould(true)
             .check(classes)
     }
 
@@ -121,7 +111,6 @@ class LayerRulesTest {
     fun implementDoesNotUseBusiness() {
         noClasses().that(IMPLEMENT)
             .should().dependOnClassesThat(BUSINESS)
-            .allowEmptyShould(true)
             .check(classes)
     }
 
@@ -130,7 +119,6 @@ class LayerRulesTest {
     fun dataAccessDoesNotUseUpperLayers() {
         noClasses().that().resideInAPackage(STORAGE)
             .should().dependOnClassesThat(resideInAnyPackage(API, APPLICATION).or(IMPLEMENT_CLASS))
-            .allowEmptyShould(true)
             .check(classes)
     }
 
@@ -142,7 +130,6 @@ class LayerRulesTest {
                 resideInAPackage(STORAGE).and(simpleNameEndingWith("Entity").or(simpleNameEndingWith("JpaRepository")))
                     .or(resideInAnyPackage("org.springframework.data..", "org.springframework.dao..", "jakarta.persistence..", "org.hibernate..")),
             )
-            .allowEmptyShould(true)
             .check(classes)
     }
 
@@ -151,7 +138,6 @@ class LayerRulesTest {
     fun serviceCallsAreUsedThroughPorts() {
         noClasses().that().resideOutsideOfPackage(STORAGE)
             .should().dependOnClassesThat(resideInAPackage(STORAGE).and(simpleNameStartingWith("Http")))
-            .allowEmptyShould(true)
             .check(classes)
     }
 
@@ -160,7 +146,6 @@ class LayerRulesTest {
     fun businessDoesNotUseTransactionTemplate() {
         noClasses().that(BUSINESS)
             .should().dependOnClassesThat().areAssignableTo(TransactionOperations::class.java)
-            .allowEmptyShould(true)
             .check(classes)
     }
 
@@ -169,11 +154,9 @@ class LayerRulesTest {
     fun dataAccessOpensNoTransaction() {
         noClasses().that().resideInAPackage(STORAGE)
             .should().beAnnotatedWith(Transactional::class.java)
-            .allowEmptyShould(true)
             .check(classes)
         noMethods().that().areDeclaredInClassesThat().resideInAPackage(STORAGE)
             .should().beAnnotatedWith(Transactional::class.java)
-            .allowEmptyShould(true)
             .check(classes)
     }
 
@@ -188,7 +171,6 @@ class LayerRulesTest {
         noClasses().that().doNotHaveSimpleName("ClockConfiguration")
             .should().callMethod(Clock::class.java, "systemUTC")
             .orShould().callMethod(Clock::class.java, "systemDefaultZone")
-            .allowEmptyShould(true)
             .check(classes)
     }
 
