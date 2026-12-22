@@ -15,7 +15,8 @@ services:
     # 테스트(Testcontainers)와 같은 버전이다.
     image: mysql:8.4
     ports:
-      - "3306:3306"
+      # 이 컴퓨터에서만 붙을 수 있게 한다. 계정과 비밀번호가 공개된 값이라 다른 기기에는 열지 않는다.
+      - "127.0.0.1:3306:3306"
     environment:
       # 로컬 전용 값이다. 서비스는 esd 계정으로 붙는다(docker/mysql/init.sql).
       MYSQL_ROOT_PASSWORD: root
