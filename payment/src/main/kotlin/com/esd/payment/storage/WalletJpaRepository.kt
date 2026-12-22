@@ -13,7 +13,7 @@ interface WalletJpaRepository : JpaRepository<WalletEntity, String> {
     // 같은 계정의 첫 요청이 동시에 와도 행은 하나다. 늦은 쪽은 앞의 트랜잭션이 끝날 때까지 기다린다.
     @Modifying
     @Query(
-        value = "insert into wallet (account_id, balance, updated_at) values (:accountId, 0, :now) on conflict (account_id) do nothing",
+        value = "insert into wallet (account_id, balance, updated_at) values (:accountId, 0, :now) on duplicate key update account_id = account_id",
         nativeQuery = true,
     )
     fun insertIfAbsent(@Param("accountId") accountId: String, @Param("now") now: Instant): Int

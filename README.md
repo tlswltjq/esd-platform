@@ -36,11 +36,11 @@ cd auth      # 또는 cd gateway, cd studio, cd review, cd catalog, cd store, cd
 
 Kafka는 `docker compose up -d`로 띄운다(`docker-compose.yml`, `localhost:9092`). `payment`, `order`, `review`, `studio`가 Kafka를 쓴다([#447][issue-447], [#448][issue-448], [#449][issue-449]). broker가 없어도 뜨지만 결제 결과, 심사 요청, 심사 결과가 전달되지 않는다. 테스트는 Docker 없이 도는 embedded broker를 쓴다.
 
-JDK 21이 없으면 Gradle이 내려받는다. `auth`, `studio`, `review`, `catalog`, `store`, `order`, `payment`의 DB를 쓰는 테스트는 DB를 Docker 컨테이너로 띄운다. DB는 PostgreSQL에서 MySQL 8.4로 옮기는 중이다([#492][issue-492]). 지금 `auth`, `store`, `order`, `review`, `catalog`, `studio`가 MySQL이고 나머지는 PostgreSQL이다. `gateway`의 테스트는 Docker가 필요 없다. PR마다 CI가 전체 테스트를 돌린다.
+JDK 21이 없으면 Gradle이 내려받는다. `auth`, `studio`, `review`, `catalog`, `store`, `order`, `payment`의 DB를 쓰는 테스트는 DB를 Docker 컨테이너로 띄운다. DB는 MySQL 8.4다([#492][issue-492]). `gateway`의 테스트는 Docker가 필요 없다. PR마다 CI가 전체 테스트를 돌린다.
 
 ### 함께 띄우기
 
-`auth`, `studio`, `review`, `catalog`, `store`, `order`, `payment`가 기동하려면 DB가 있어야 한다(`auth`, `store`, `order`, `review`, `catalog`, `studio`는 MySQL 8.4, 나머지는 아직 PostgreSQL이다. [DB](#db)). 서비스마다 데이터베이스를 따로 둔다. 테이블은 기동할 때 Flyway가 만든다. 설정은 환경 변수로 준다.
+`auth`, `studio`, `review`, `catalog`, `store`, `order`, `payment`가 기동하려면 DB가 있어야 한다(MySQL 8.4. [DB](#db)). 서비스마다 데이터베이스를 따로 둔다. 테이블은 기동할 때 Flyway가 만든다. 설정은 환경 변수로 준다.
 
 | 서비스 | 환경 변수 | 뜻 | 예 |
 |---|---|---|---|
@@ -70,7 +70,7 @@ JDK 21이 없으면 Gradle이 내려받는다. `auth`, `studio`, `review`, `cata
 | `order` | `CATALOG_INTERNAL_TOKEN_KID`, `CATALOG_INTERNAL_TOKEN_KEY` | `catalog`에서 상품을 읽을 때 내부 토큰에 서명하는 키. `catalog`의 `INTERNAL_TOKEN_KEYS`에 `order:`로 적힌 짝과 같아야 한다. 없으면 뜨지 않는다 | `k6`, `<base64>` |
 | `catalog`, `order`, `payment`, `review`, `studio` | `KAFKA_BOOTSTRAP_SERVERS` | Kafka broker의 주소(기본 `localhost:9092`) | `localhost:9092` |
 | `order` | `ORDER_EXPIRY_INTERVAL`, `ORDER_EXPIRY_ENABLED` | 만료 처리 간격(기본 `1m`)과 주기 만료 처리 여부(기본 `true`) | `1m`, `true` |
-| `payment` | `SPRING_DATASOURCE_URL`, `..._USERNAME`, `..._PASSWORD` | `auth`와 같은 뜻. 데이터베이스는 따로 둔다 | `jdbc:postgresql://localhost:5432/payment` |
+| `payment` | `SPRING_DATASOURCE_URL`, `..._USERNAME`, `..._PASSWORD` | `auth`와 같은 뜻. 데이터베이스는 따로 둔다 | `jdbc:mysql://localhost:3306/payment` |
 | `payment` | `INTERNAL_TOKEN_KEYS` | 내부 토큰을 확인하는 키. 발급자를 적지 않은 항목은 `gateway`의 키다. 없으면 뜨지 않는다 | `k9:<base64>` |
 | `payment` | `ORDER_URL` | `order`의 주소. 없으면 뜨지 않는다 | `http://localhost:8096` |
 | `payment` | `ORDER_INTERNAL_TOKEN_KID`, `ORDER_INTERNAL_TOKEN_KEY` | `order`의 결제용 내부 API를 호출할 때 내부 토큰에 서명하는 키. `order`의 `INTERNAL_TOKEN_KEYS`에 `payment:`로 적힌 짝과 같아야 한다. 없으면 뜨지 않는다 | `k8`, `<base64>` |
@@ -475,10 +475,10 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 - 다시 결제할 때 앞 결제의 `CANCELED`가 `order`에 반영되기를 기다리지 않는다([#493][issue-493]). admission을 요청할 때 그 계정이 그 주문에 만든 결제 가운데 가장 최근에 취소된 것을 `replaces`로 함께 보낸다(`OrderAdmissionRequester`). 주문이 아직 그 결제의 몫으로 잡혀 있으면 `order`가 새 결제로 바꿔 잡는다.
   - 전에는 결제를 시작하기 전에 그 주문의 outbox에 남은 결과를 먼저 발행했다([#418][issue-418]). 주문이 `PENDING`으로 돌아와야 새 결제의 admission이 통과했기 때문이다. 그 순서가 필요 없어져 `PayOrder`의 첫 단계와 "남은 결과가 있으면 `502`"를 없앴다.
   - 이미 결제한 주문을 다시 요청해도 그 요청은 결과를 다시 발행하지 않는다. 발행하지 못한 `PAID`는 relay가 발행한다.
-- 결제의 상태는 `PROCESSING`, `PAID`, `CANCELED`다. 멱등 키는 계정과 `orderId`다. 한 계정이 한 주문에 만든 취소되지 않은 결제는 하나다(partial unique index, [#463][issue-463]). 결제 수단(`method`)은 `WALLET`뿐이다.
+- 결제의 상태는 `PROCESSING`, `PAID`, `CANCELED`다. 멱등 키는 계정과 `orderId`다. 한 계정이 한 주문에 만든 취소되지 않은 결제는 하나다(generated column `active`를 넣은 유일 제약, [#463][issue-463]). 결제 수단(`method`)은 `WALLET`뿐이다.
   - 결제 행은 구매자를 확인하기(admission) 전에 만들어진다. 그래서 unique를 주문이 아니라 주문과 계정에 건다. 다른 계정이 남의 주문 id로 만든 결제는 admission에서 `404`로 거절돼 취소되고, 처리 중에 끊겨 남더라도 실제 구매자의 결제를 막지 않는다. 주문이 두 번 결제되지는 않는다. `order`가 주문 하나에 결제 id 하나만 받아들인다.
 - 처리하다 끊겨 `PROCESSING`으로 남은 결제는 scheduler가 취소한다([#463][issue-463]). `StalePaymentScheduler`(`api`, stale = 오래 방치된)가 `PAYMENT_STALE_INTERVAL`(기본 1분)마다 `CancelStalePayments`(`application`)를 호출하고, `StalePaymentCanceler`(`domain`, cancel = 취소하다)가 만든 지 `PAYMENT_STALE_AFTER`(기본 5분)가 지난 결제를 한 건씩 취소한다. 한 회차의 반복과 상한(100건)은 `StalePaymentSweeper`(`domain`, sweep = 남은 것을 차례로 치우다)가 맡는다([#497][issue-497]).
-  - 한 건이 transaction 하나다. 행을 `for update skip locked`로 잠그고 `CANCELED`로 바꾼 뒤 결과를 outbox에 넣는다. 지금 처리 중인 결제는 2단계가 행을 잠그고 있어 잡히지 않는다.
+  - 한 건이 transaction 하나다. 후보의 id를 잠금 없이 읽고 그 가운데 하나를 primary key로 `for update skip locked` 잠근 뒤(아직 `PROCESSING`인지 이때 다시 본다) `CANCELED`로 바꾸고 결과를 outbox에 넣는다. 지금 처리 중인 결제는 2단계가 행을 잠그고 있어 잡히지 않는다.
   - 차감과 `PAID`는 한 transaction이라 잠근 뒤에도 `PROCESSING`인 결제는 차감되지 않은 결제다. 돌려줄 돈이 없다.
   - admission을 받은 뒤에 끊긴 결제면 주문이 `PAYMENT_PROCESSING`으로 묶여 있다. `CANCELED`를 받은 `order`가 `PENDING`으로 되돌린다. admission 전에 끊긴 결제와는 `payment`의 DB로 가를 수 없어서 기준 시간은 하나고 결과는 항상 알린다.
   - PG가 붙으면 이 규칙은 `WALLET` 결제에만 쓴다. 외부 결제는 결과를 조회한 뒤에 확정해야 한다([#387][issue-387]). 상태를 나누는 안은 [#461][issue-461]에 있다.
@@ -554,7 +554,7 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
   - 조회·저장으로 보는 것: 없으면 예외를 던진다, id와 시각을 채운다, 소유자 조건으로 조회한다(`OrderReader.get(buyerId, ...)`), 없을 때만 저장하고 결과만 돌려준다(`appendIfAbsent`), 행을 잠근다.
   - 판단: 업무 규칙 때문에 결과가 갈리는 것이다(거절, 무시, 멱등 처리, 충돌). 예: `OrderPaymentAdmitter`(결제해도 되는 주문인지 보고 받아들인다), `WalletBalanceChanger`(한도와 잔액 부족을 보고 잔액을 바꾼다), `CredentialVerifier`(아이디와 비밀번호가 한 계정의 것인지 확인한다), `ProjectChangeSaver`(바뀐 것이 있을 때만 저장한다), `ReviewRequestCloser`(심사 요청을 끝 상태로 바꾼다).
   - class는 한 이름으로 정확히 부를 수 없을 때 나눈다.
-- 지금 시각은 `Clock` bean으로만 얻는다(`Instant.now(clock)`, [#440][issue-440]). bean은 서비스마다 `ClockConfiguration`에 있다. DB에 저장하는 서비스의 bean은 마이크로초 단위다(DB의 timestamptz가 마이크로초까지 담는다). main 코드 어디서도 `Instant.now()`, `LocalDateTime.now()` 같은 인자 없는 `now()`와 `System.currentTimeMillis()`, `Clock.systemUTC()`를 직접 호출하지 않는다. `ClockConfiguration`만 예외다. `LayerRulesTest`(서비스)와 `ClockRulesTest`(`gateway`, `libs/outbox`)가 검사한다. 한 Implement만 쓰면 그 Implement가 얻고, 여러 단계가 같은 시각을 써야 하면 Business가 한 번 얻어 넘긴다(`catalog`의 `ReceiveRelease`). `libs/outbox`는 서비스의 `Clock` bean을 주입받는다.
+- 지금 시각은 `Clock` bean으로만 얻는다(`Instant.now(clock)`, [#440][issue-440]). bean은 서비스마다 `ClockConfiguration`에 있다. DB에 저장하는 서비스의 bean은 마이크로초 단위다(DB의 `datetime(6)`가 마이크로초까지 담는다). main 코드 어디서도 `Instant.now()`, `LocalDateTime.now()` 같은 인자 없는 `now()`와 `System.currentTimeMillis()`, `Clock.systemUTC()`를 직접 호출하지 않는다. `ClockConfiguration`만 예외다. `LayerRulesTest`(서비스)와 `ClockRulesTest`(`gateway`, `libs/outbox`)가 검사한다. 한 Implement만 쓰면 그 Implement가 얻고, 여러 단계가 같은 시각을 써야 하면 Business가 한 번 얻어 넘긴다(`catalog`의 `ReceiveRelease`). `libs/outbox`는 서비스의 `Clock` bean을 주입받는다.
 - Implement 클래스는 `@Component`다. port는 interface이고 구현(`storage`)이 `@Component`다. `domain`의 나머지 타입(값, 예외)은 레이어 사이를 오가는 타입이다.
 - 트랜잭션은 Business에서 연다(`execute`의 `@Transactional`). 여러 DB 작업을 하나로 묶어야 할 때만 연다.
   - 한 기능이 커밋을 여러 번 해야 하면 Business에는 열지 않고, 단계를 맡은 Implement의 메서드에 `@Transactional`을 둔다. Business에는 단계의 순서만 남는다. `TransactionTemplate`은 Business에 쓰지 않는다. 예: `payment`의 `PayOrder`는 `PaymentStarter.startIfAbsent`와 `PaymentProcessor.process`가 각자 커밋한다.
@@ -567,7 +567,7 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 
 ### DB
 
-DB는 MySQL 8.4(InnoDB)다([#492][issue-492]). PostgreSQL에서 서비스 하나씩 옮기고 있고, 옮긴 서비스는 아래를 따른다. 지금은 `auth`, `store`, `order`, `review`, `catalog`, `studio`다.
+DB는 MySQL 8.4(InnoDB)다([#492][issue-492]). DB를 쓰는 서비스는 모두 아래를 따른다.
 
 - 문자열은 byte 그대로 비교한다. table마다 `default charset = utf8mb4 collate = utf8mb4_0900_bin`을 적는다. MySQL의 기본 collation은 대소문자를 구분하지 않아서, 적지 않으면 유일 제약과 조회의 뜻이 바뀐다.
 - 시각은 `datetime(6)`에 UTC로 저장한다. driver의 `connectionTimeZone`과 Hibernate의 `hibernate.jdbc.time_zone`을 UTC로 둔다(`application.yml`).
@@ -717,7 +717,7 @@ Kafka 발행([#422][issue-422], [#445][issue-445]):
 `e2e/`는 서비스 둘 이상을 실제로 띄워 함께 검증하는 테스트의 독립 빌드다(e2e = end to end, 끝에서 끝까지). 서비스의 테스트는 상대 서비스를 가짜로 대신한다. 그래서 두 서비스가 서로 다른 시점에 끝내는 일(결제 확정, Kafka 발행, 주문 반영)이 실제로 맞물리는지는 볼 수 없다([#472][issue-472]).
 
 - 서비스의 코드를 참조하지 않는다. `payment`와 `order`의 실행 jar(`bootJar`)를 만들어 각각 프로세스로 띄우고, 운영과 같이 환경 변수로 설정한다. 두 서비스는 `application.yml`과 `db/migration`의 경로가 같아서 한 JVM에 함께 띄울 수 없다.
-- 띄우는 것: `payment`의 PostgreSQL과 `order`의 MySQL(Docker 컨테이너 하나씩, `payment`도 MySQL로 옮기면 하나가 된다), Kafka broker 하나(embedded), `order` 한 프로세스, `payment` 두 프로세스. `gateway`, `auth`, `catalog`는 띄우지 않는다. 내부 토큰은 테스트가 서명하고, `catalog`는 가짜 서버가 대신한다.
+- 띄우는 것: MySQL 하나(Docker 컨테이너, database는 서비스마다 하나), Kafka broker 하나(embedded), `order` 한 프로세스, `payment` 두 프로세스. `gateway`, `auth`, `catalog`는 띄우지 않는다. 내부 토큰은 테스트가 서명하고, `catalog`는 가짜 서버가 대신한다.
 - `payment`는 `order`를 proxy(`OrderProxy`)를 거쳐 호출한다. proxy가 `order`의 답을 버리거나 늦춰서 "`order`는 처리했는데 `payment`는 답을 못 받았다"를 만든다. 두 서비스의 코드는 바꾸지 않는다.
 - 고정된 시간만큼 기다리지 않는다. 제한 시간(30초) 안에서 최종 상태를 반복해 확인하고(`eventually`), 시간이 지나면 주문, 결제, outbox, 원장, topic의 내용을 함께 출력하고 실패한다. 서비스의 로그는 `e2e/build/service-logs/`에 남는다.
 - 확인하는 것(`PaymentOrderTest`)

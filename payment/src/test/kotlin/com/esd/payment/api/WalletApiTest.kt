@@ -1,6 +1,6 @@
 package com.esd.payment.api
 
-import com.esd.payment.PostgresTestConfiguration
+import com.esd.payment.MySqlTestConfiguration
 import com.esd.payment.api.PaymentClient.Companion.assertProblem
 import com.esd.payment.api.PaymentClient.Companion.field
 import com.esd.payment.api.PaymentClient.Companion.memberToken
@@ -23,7 +23,7 @@ import org.springframework.context.annotation.Import
 
 // 실제 포트에 서버를 띄운다. 테스트마다 새 구매자를 써서 잔액이 섞이지 않게 한다.
 @Tag("db")
-@Import(PostgresTestConfiguration::class)
+@Import(MySqlTestConfiguration::class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class WalletApiTest(
     @param:LocalServerPort private val port: Int,

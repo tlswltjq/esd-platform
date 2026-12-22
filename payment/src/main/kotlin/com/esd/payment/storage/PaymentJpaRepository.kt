@@ -14,12 +14,13 @@ import org.springframework.data.repository.query.Param
 interface PaymentJpaRepository : JpaRepository<PaymentEntity, String> {
     // 그 계정이 그 주문에 만든 취소되지 않은 결제가 없으면 PROCESSING 결제를 만든다. 있으면 아무것도 하지 않는다.
     // 같은 계정의 같은 주문 요청이 동시에 와도 행은 하나다(uq_payment_order_account_active).
+    // 그 유일 제약은 generated column active(취소되지 않았으면 1, 취소면 null)를 넣어 건 것이라, 취소된 결제와는 겹치지 않는다.
     @Modifying
     @Query(
         value = """
             insert into payment (id, order_id, account_id, method, status, created_at)
             values (:paymentId, :orderId, :accountId, :method, 'PROCESSING', :now)
-            on conflict (order_id, account_id) where status <> 'CANCELED' do nothing
+            on duplicate key update id = id
         """,
         nativeQuery = true,
     )
@@ -42,13 +43,17 @@ interface PaymentJpaRepository : JpaRepository<PaymentEntity, String> {
         status: String,
     ): PaymentEntity?
 
-    // createdAt이 before 이전인 PROCESSING 결제를 오래된 순으로 잠그고 읽는다. 몇 건을 읽을지는 limit으로 준다.
-    // 다른 트랜잭션이 잠근 행은 건너뛴다(for update skip locked). lock timeout -2가 skip locked를 뜻한다.
-    // 지금 처리 중인 결제는 PaymentProcessor가 잠그고 있어 여기에 잡히지 않는다.
+    // createdAt이 before 이전인 PROCESSING 결제의 id를 오래된 순으로 읽는다. 잠그지 않는다. 몇 건을 읽을지는 limit으로 준다.
+    @Query("select p.paymentId from PaymentEntity p where p.status = 'PROCESSING' and p.createdAt <= :before order by p.createdAt")
+    fun findStaleIds(@Param("before") before: Instant, limit: Limit): List<String>
+
+    // 그 결제가 아직 PROCESSING이면 잠그고 읽는다. 다른 트랜잭션이 잠갔으면 기다리지 않고 null이다
+    // (for update skip locked. lock timeout -2가 skip locked를 뜻한다).
+    // 잠금 조회라 지금 값을 본다. findStaleIds로 읽은 뒤에 끝난 결제는 여기서 걸러진다.
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @QueryHints(QueryHint(name = "jakarta.persistence.lock.timeout", value = "-2"))
-    @Query("select p from PaymentEntity p where p.status = 'PROCESSING' and p.createdAt <= :before order by p.createdAt")
-    fun findStaleForUpdate(@Param("before") before: Instant, limit: Limit): List<PaymentEntity>
+    @Query("select p from PaymentEntity p where p.paymentId = :paymentId and p.status = 'PROCESSING'")
+    fun findProcessingForUpdateSkipLocked(@Param("paymentId") paymentId: String): PaymentEntity?
 
     // 행을 잠그고 읽는다(select ... for update). 트랜잭션이 끝날 때까지 같은 결제의 다른 요청은 여기서 기다린다.
     @Lock(LockModeType.PESSIMISTIC_WRITE)

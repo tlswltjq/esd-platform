@@ -1,7 +1,7 @@
 -- 주문 결제. 결제 시도 하나에 한 행이다.
 create table payment (
     -- 앱이 만든 값("pay_" + 16진수 32자). order에도 같은 값이 저장된다.
-    id          varchar(36) primary key,
+    id          varchar(36) not null,
     -- order의 주문 id. 다른 서비스의 값이라 외래 키가 없다.
     order_id    varchar(36) not null,
     -- 결제를 요청한 계정(auth의 계정 id).
@@ -12,28 +12,22 @@ create table payment (
     amount      bigint,
     currency    varchar(3),
     status      varchar(20) not null,
-    -- 결과(PAID, CANCELED)를 order에 전달했는가. false로 남은 결제는 다음 요청 때 다시 전달한다.
-    result_sent boolean     not null,
-    created_at  timestamptz not null,
-    paid_at     timestamptz,
+    created_at  datetime(6) not null,
+    paid_at     datetime(6),
+    -- 취소되지 않았으면 1, CANCELED면 null. 아래 유일 제약에 쓴다. 앱은 이 column을 읽거나 쓰지 않는다.
+    active      tinyint generated always as (if(status <> 'CANCELED', 1, null)) virtual,
+    constraint pk_payment primary key (id),
     constraint ck_payment_method check (method in ('WALLET')),
     constraint ck_payment_status check (status in ('PROCESSING', 'PAID', 'CANCELED')),
     constraint ck_payment_amount check (amount is null or amount > 0),
-    constraint ck_payment_paid check (status <> 'PAID' or (amount is not null and currency is not null and paid_at is not null))
-);
-
--- 주문 하나에 취소되지 않은 결제는 하나다. 취소된 결제(잔액 부족 등)는 남기고, 재시도는 새 행으로 한다.
-create unique index uq_payment_order_active on payment (order_id) where status <> 'CANCELED';
--- 전달하지 못한 취소를 주문으로 찾는다.
-create index ix_payment_order_unsent on payment (order_id) where status = 'CANCELED' and not result_sent;
-
--- 원장에 결제(차감)를 더한다. 충전은 멱등 키(request_id)를, 결제는 결제 id(payment_id)를 가진다.
-alter table wallet_entry alter column request_id drop not null;
-alter table wallet_entry add column payment_id varchar(36) references payment (id);
-alter table wallet_entry drop constraint ck_wallet_entry_type;
-alter table wallet_entry add constraint ck_wallet_entry_type check (
-    (type = 'CHARGE' and request_id is not null and payment_id is null)
-    or (type = 'PAYMENT' and payment_id is not null and request_id is null)
-);
--- 결제 하나에 차감은 하나다.
-create unique index uq_wallet_entry_payment on wallet_entry (payment_id);
+    constraint ck_payment_paid check (status <> 'PAID' or (amount is not null and currency is not null and paid_at is not null)),
+    -- 주문과 계정마다 취소되지 않은 결제는 하나다(#463). 취소된 결제(잔액 부족 등)는 남기고, 재시도는 새 행으로 한다.
+    -- 주문마다 하나가 아닌 까닭: 결제 행은 구매자를 확인하기(order의 admission) 전에 만들어져서,
+    -- 다른 계정이 남의 주문 id로 만든 결제가 실제 구매자의 결제를 막으면 안 된다. 주문이 두 번 결제되지는 않는다. order가 주문 하나에 결제 id 하나만 받아들인다.
+    -- MySQL에는 조건이 붙은 유일 제약이 없어 active를 넣어 건다. null은 서로 겹치지 않는다.
+    constraint uq_payment_order_account_active unique (order_id, account_id, active),
+    -- 오래된 PROCESSING 결제를 만든 순서로 찾는다(StalePaymentScheduler).
+    index ix_payment_processing (status, created_at),
+    -- 그 계정이 그 주문에 만든 결제를 만든 순서로 찾는다(#493). 가장 최근에 취소된 결제를 찾는 데 쓴다(OrderAdmissionRequester).
+    index ix_payment_order_account (order_id, account_id, created_at)
+) engine = InnoDB default charset = utf8mb4 collate = utf8mb4_0900_bin;
