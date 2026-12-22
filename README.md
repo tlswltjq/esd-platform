@@ -36,11 +36,11 @@ cd auth      # 또는 cd gateway, cd studio, cd review, cd catalog, cd store, cd
 
 Kafka는 `docker compose up -d`로 띄운다(`docker-compose.yml`, `localhost:9092`). `payment`, `order`, `review`, `studio`가 Kafka를 쓴다([#447][issue-447], [#448][issue-448], [#449][issue-449]). broker가 없어도 뜨지만 결제 결과, 심사 요청, 심사 결과가 전달되지 않는다. 테스트는 Docker 없이 도는 embedded broker를 쓴다.
 
-JDK 21이 없으면 Gradle이 내려받는다. `auth`, `studio`, `review`, `catalog`, `store`, `order`, `payment`의 DB를 쓰는 테스트는 DB를 Docker 컨테이너로 띄운다. DB는 PostgreSQL에서 MySQL 8.4로 옮기는 중이다([#492][issue-492]). 지금 `auth`, `store`, `order`, `review`가 MySQL이고 나머지는 PostgreSQL이다. `gateway`의 테스트는 Docker가 필요 없다. PR마다 CI가 전체 테스트를 돌린다.
+JDK 21이 없으면 Gradle이 내려받는다. `auth`, `studio`, `review`, `catalog`, `store`, `order`, `payment`의 DB를 쓰는 테스트는 DB를 Docker 컨테이너로 띄운다. DB는 PostgreSQL에서 MySQL 8.4로 옮기는 중이다([#492][issue-492]). 지금 `auth`, `store`, `order`, `review`, `catalog`가 MySQL이고 나머지는 PostgreSQL이다. `gateway`의 테스트는 Docker가 필요 없다. PR마다 CI가 전체 테스트를 돌린다.
 
 ### 함께 띄우기
 
-`auth`, `studio`, `review`, `catalog`, `store`, `order`, `payment`가 기동하려면 DB가 있어야 한다(`auth`, `store`, `order`, `review`는 MySQL 8.4, 나머지는 아직 PostgreSQL이다. [DB](#db)). 서비스마다 데이터베이스를 따로 둔다. 테이블은 기동할 때 Flyway가 만든다. 설정은 환경 변수로 준다.
+`auth`, `studio`, `review`, `catalog`, `store`, `order`, `payment`가 기동하려면 DB가 있어야 한다(`auth`, `store`, `order`, `review`, `catalog`는 MySQL 8.4, 나머지는 아직 PostgreSQL이다. [DB](#db)). 서비스마다 데이터베이스를 따로 둔다. 테이블은 기동할 때 Flyway가 만든다. 설정은 환경 변수로 준다.
 
 | 서비스 | 환경 변수 | 뜻 | 예 |
 |---|---|---|---|
@@ -57,7 +57,7 @@ JDK 21이 없으면 Gradle이 내려받는다. `auth`, `studio`, `review`, `cata
 | `studio` | `STUDIO_OUTBOX_INTERVAL`, `STUDIO_OUTBOX_ENABLED` | outbox relay의 간격(기본 `1s`)과 주기 실행 여부(기본 `true`) | `1s`, `true` |
 | `review` | `SPRING_DATASOURCE_URL`, `..._USERNAME`, `..._PASSWORD` | `auth`와 같은 뜻. 데이터베이스는 따로 둔다 | `jdbc:mysql://localhost:3306/review` |
 | `review` | `INTERNAL_TOKEN_KEYS` | 내부 토큰을 확인하는 키. `발급자:키 식별자:비밀 값`을 쉼표로 잇는다. 발급자를 적지 않은 항목은 `gateway`의 키다. 없으면 뜨지 않는다 | `k2:<base64>` |
-| `catalog` | `SPRING_DATASOURCE_URL`, `..._USERNAME`, `..._PASSWORD` | `auth`와 같은 뜻. 데이터베이스는 따로 둔다 | `jdbc:postgresql://localhost:5432/catalog` |
+| `catalog` | `SPRING_DATASOURCE_URL`, `..._USERNAME`, `..._PASSWORD` | `auth`와 같은 뜻. 데이터베이스는 따로 둔다 | `jdbc:mysql://localhost:3306/catalog` |
 | `catalog` | `INTERNAL_TOKEN_KEYS` | 내부 토큰을 확인하는 키. `발급자:키 식별자:비밀 값`을 쉼표로 잇는다. `gateway`의 요청을 받지 않아서 발급자가 없는 항목은 받지 않는다. 없으면 뜨지 않는다. `store`와 `order`가 조회할 때 쓰는 키를 `store:`, `order:`로 적는다. `studio`는 출시를 Kafka로 넘겨서 키가 없다 | `store:k5:<base64>,order:k6:<base64>` |
 | `catalog` | `CATALOG_OUTBOX_INTERVAL`, `CATALOG_OUTBOX_ENABLED` | outbox relay의 간격(기본 `1s`)과 주기 실행 여부(기본 `true`) | `1s`, `true` |
 | `store` | `SPRING_DATASOURCE_URL`, `..._USERNAME`, `..._PASSWORD` | `auth`와 같은 뜻. 데이터베이스는 따로 둔다 | `jdbc:mysql://localhost:3306/store` |
@@ -211,7 +211,7 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 오류 코드의 목록은 `auth`의 `api/ErrorCode.kt`에 있다.
 
 - 계정에는 타입이 하나 있고 바꿀 수 없다. 가입할 때는 `MEMBER`(구매자)와 `CREATOR`(창작자) 중에서 고른다. 둘을 겸하려면 계정을 둘 만든다.
-- `REVIEWER`(심사자) 타입도 있지만 가입으로는 고를 수 없다. 가입 요청에 적으면 없는 타입과 똑같이 `400`이다. 심사자 계정은 `auth`가 기동할 때 환경 변수(`REVIEWER_LOGIN_ID`, `REVIEWER_EMAIL`, `REVIEWER_PASSWORD`)에 적힌 값으로 만든다. 값의 규칙은 가입과 같다. 이미 있는 아이디면 그대로 두고 비밀번호도 바꾸지 않는다. 있는지 확인하고 만드는 일은 DB의 한 문장(`insert ... on conflict do nothing`)이라 인스턴스 둘이 동시에 처음 기동해도 하나만 만들고 둘 다 뜬다([#465][issue-465]). 그 아이디를 다른 타입의 계정이 쓰고 있으면 뜨지 않는다([#326][issue-326]). 운영자 타입은 없다.
+- `REVIEWER`(심사자) 타입도 있지만 가입으로는 고를 수 없다. 가입 요청에 적으면 없는 타입과 똑같이 `400`이다. 심사자 계정은 `auth`가 기동할 때 환경 변수(`REVIEWER_LOGIN_ID`, `REVIEWER_EMAIL`, `REVIEWER_PASSWORD`)에 적힌 값으로 만든다. 값의 규칙은 가입과 같다. 이미 있는 아이디면 그대로 두고 비밀번호도 바꾸지 않는다. 있는지 확인하고 만드는 일은 DB의 한 문장(`insert ... on duplicate key update`)이라 인스턴스 둘이 동시에 처음 기동해도 하나만 만들고 둘 다 뜬다([#465][issue-465]). 그 아이디를 다른 타입의 계정이 쓰고 있으면 뜨지 않는다([#326][issue-326]). 운영자 타입은 없다.
 - 로그인 아이디는 사람이 로그인할 때 치는 값이다. 영문 소문자, 숫자, 밑줄로 4~20자이고 전체에서 유일하다. 대문자로 보내면 소문자로 바꿔 저장한다.
 - 이메일은 로그인에 쓰지 않는다. 같은 타입 안에서만 유일해서, 한 이메일로 구매자 계정과 창작자 계정을 따로 가질 수 있다. 이메일이 본인 것인지 확인하는 절차는 아직 없다.
 - 비밀번호는 12자 이상이고 UTF-8로 72바이트 이하다. 하한은 원본과 같고, 상한은 BCrypt가 앞 72바이트만 쓰기 때문이다.
@@ -289,7 +289,7 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 심사자의 경로에 공통으로, 내부 토큰이 없거나 확인에 실패하면 `401`, `REVIEWER` 계정이 아니면(다른 서비스 포함) `403`이다.
 
 - 심사의 id는 `studio`가 만든 심사 요청 id(`rvw_`)를 그대로 쓴다. 두 서비스가 같은 값으로 같은 심사를 가리킨다.
-- 같은 요청을 다시 받아도 심사는 하나다. 다시 받은 내용이 처음과 달라도 처음 저장한 것을 그대로 둔다. 동시에 와도 하나만 저장한다(`insert ... on conflict do nothing`).
+- 같은 요청을 다시 받아도 심사는 하나다. 다시 받은 내용이 처음과 달라도 처음 저장한 것을 그대로 둔다. 동시에 와도 하나만 저장한다(`insert ... on duplicate key update`).
 - 스냅샷은 받은 그대로 JSON으로 저장한다. 목록에서 쓸 값(프로젝트 id, 상품 코드, 소유자, 버전, 제목)만 컬럼으로 꺼내 둔다.
 - 심사자는 누구나 모든 심사를 본다. 담당자를 나누지 않는다. 목록은 `REQUESTED`인 것만 싣고, 스냅샷은 싣지 않는다(DB에서도 읽지 않는다)([#332][issue-332]).
 - 판정은 한 번이다. `REQUESTED`에서 `APPROVED`나 `REJECTED`로 바뀌고, 누가 언제 했는지와 반려 사유가 남는다. 확정된 판정은 바꿀 수 없다. 같은 판정을 다시 보내면 처음 것(사람, 시각, 사유)을 그대로 둔 채 `200`으로 답한다([#333][issue-333]).
@@ -319,7 +319,7 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 | `GET /internal/products?after=&size=20` 상품 목록. 상품 코드 순이고 `after`(앞 응답의 `next`) 뒤의 상품부터 싣는다. 스냅샷은 싣지 않는다([#476][issue-476]) | 키가 등록된 서비스 | `200`과 `items`, `size`, `next`. 더 읽을 것이 없으면 `next`는 `null`이다 | `size`가 1~100을 벗어나거나 `after`가 50자를 넘으면 `400` |
 | `GET /internal/products/{productCode}` 상품 하나. 지금 출시된 스냅샷을 포함한다 | 키가 등록된 서비스 | `200`과 상품 | 없는 상품 코드면 `404` |
 
-- 테이블은 둘이다. `product`는 상품 코드마다 한 행이고, `release`는 출시 요청마다 한 행인 이력이다.
+- 테이블은 둘이다. `product`는 상품 코드마다 한 행이고, `product_release`는 출시 요청마다 한 행인 이력이다(`release`는 MySQL의 예약어라 쓰지 않는다).
 - 출시는 Kafka로 받는다([#450][issue-450]). topic `studio.release-requested`를 group `catalog`로 읽어(`ReleaseRequestConsumer`) `ReceiveRelease`에 넘긴다. 본문은 `releaseRequestId`(`rel_`)와 `snapshot`(승인된 심사 요청의 스냅샷)이다. `POST /internal/releases`는 없어졌다.
 - 결과는 이벤트로 알린다. 상품, 출시 이력과 같은 transaction에 table `outbox`의 한 행을 넣고, 커밋한 직후 한 번 발행한다. 실패하면 relay가 `CATALOG_OUTBOX_INTERVAL`(기본 1초)마다 다시 발행한다. key는 출시 요청 id다.
   - 반영했으면 topic `catalog.release-completed`에 `releaseRequestId`, `releasedAt`을 발행한다. `releasedAt`은 출시 이력을 저장한 시각이다.
@@ -567,7 +567,7 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 
 ### DB
 
-DB는 MySQL 8.4(InnoDB)다([#492][issue-492]). PostgreSQL에서 서비스 하나씩 옮기고 있고, 옮긴 서비스는 아래를 따른다. 지금은 `auth`, `store`, `order`, `review`다.
+DB는 MySQL 8.4(InnoDB)다([#492][issue-492]). PostgreSQL에서 서비스 하나씩 옮기고 있고, 옮긴 서비스는 아래를 따른다. 지금은 `auth`, `store`, `order`, `review`, `catalog`다.
 
 - 문자열은 byte 그대로 비교한다. table마다 `default charset = utf8mb4 collate = utf8mb4_0900_bin`을 적는다. MySQL의 기본 collation은 대소문자를 구분하지 않아서, 적지 않으면 유일 제약과 조회의 뜻이 바뀐다.
 - 시각은 `datetime(6)`에 UTC로 저장한다. driver의 `connectionTimeZone`과 Hibernate의 `hibernate.jdbc.time_zone`을 UTC로 둔다(`application.yml`).

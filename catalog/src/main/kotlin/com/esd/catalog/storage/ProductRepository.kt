@@ -55,7 +55,7 @@ class ProductRepository(
         title = snapshot.title,
         snapshot = jsonMapper.writeValueAsString(snapshot),
         releasedAt = releasedAt,
-    ) == 1
+    ) > 0
 
     private fun ProductEntity.toProduct(): Product = Product(
         productCode = productCode,

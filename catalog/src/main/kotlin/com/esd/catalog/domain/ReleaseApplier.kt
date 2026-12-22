@@ -16,6 +16,8 @@ class ReleaseApplier(
         if (productRepository.upsertIfNewer(snapshot, releasedAt)) {
             return true
         }
+        // REPEATABLE READ에서도 이 조회는 최신을 본다. 이 transaction의 첫 일반 조회이고(앞은 모두 쓰기다),
+        // 위의 upsert가 겹친 행의 잠금을 얻은 뒤라 먼저 넣은 쪽의 commit이 끝나 있다.
         val existing = productRepository.find(snapshot.productCode) ?: throw IllegalStateException("상품이 없다")
         return existing.projectId == snapshot.projectId
     }

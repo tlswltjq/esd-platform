@@ -1,6 +1,6 @@
 package com.esd.catalog.api
 
-import com.esd.catalog.PostgresTestConfiguration
+import com.esd.catalog.MySqlTestConfiguration
 import com.nimbusds.jose.JWSAlgorithm
 import java.net.URI
 import java.net.http.HttpClient
@@ -18,7 +18,7 @@ import org.springframework.context.annotation.Import
 
 // 실제 포트에 서버를 띄우고 내부 토큰의 확인과 경로 규칙을 본다. 내부 API는 상품 조회뿐이다.
 @Tag("db")
-@Import(PostgresTestConfiguration::class)
+@Import(MySqlTestConfiguration::class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class SecurityApiTest(
     @param:LocalServerPort private val port: Int,
