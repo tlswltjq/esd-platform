@@ -114,7 +114,7 @@ class OutboxStore(
             .param("id", id).param("next", utc(nextAttemptAt)).update()
     }
 
-    // JDBC driver는 Instant를 바로 받지 않는다. PostgreSQL(timestamptz)과 MySQL(datetime) 모두 OffsetDateTime은 받는다.
+    // JDBC driver는 Instant를 바로 받지 않는다. OffsetDateTime은 받는다. column은 datetime(6)이고 UTC로 저장한다.
     private fun utc(instant: Instant): OffsetDateTime = instant.atOffset(ZoneOffset.UTC)
 
     private fun instant(rs: ResultSet, column: String): Instant? = rs.getObject(column, OffsetDateTime::class.java)?.toInstant()

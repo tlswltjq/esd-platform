@@ -34,7 +34,7 @@ cd auth      # 또는 cd gateway, cd studio, cd review, cd catalog, cd store, cd
 
 맨 위에서 돌릴 때는 서비스 이름을 앞에 붙인다(예: `./gradlew :auth:build`). CI는 서비스 폴더에서 돌린다. library는 `cd libs/outbox && ./gradlew build`로 따로 돌린다. library를 참조하는 서비스를 빌드하면 library도 함께 컴파일된다.
 
-Kafka는 `docker compose up -d`로 띄운다(`docker-compose.yml`, `localhost:9092`). `payment`, `order`, `review`, `studio`가 Kafka를 쓴다([#447][issue-447], [#448][issue-448], [#449][issue-449]). broker가 없어도 뜨지만 결제 결과, 심사 요청, 심사 결과가 전달되지 않는다. 테스트는 Docker 없이 도는 embedded broker를 쓴다.
+MySQL과 Kafka는 `docker compose up -d`로 띄운다(`docker-compose.yml`). MySQL은 `localhost:3306`이고 서비스별 database 7개와 계정 `esd`/`esd`가 만들어진다(`docker/mysql/init.sql`). 데이터는 volume에 남고 `docker compose down -v`로 지운다. Kafka는 `localhost:9092`다. `payment`, `order`, `review`, `studio`가 Kafka를 쓴다([#447][issue-447], [#448][issue-448], [#449][issue-449]). broker가 없어도 뜨지만 결제 결과, 심사 요청, 심사 결과가 전달되지 않는다. 테스트는 Docker 없이 도는 embedded broker를 쓴다.
 
 JDK 21이 없으면 Gradle이 내려받는다. `auth`, `studio`, `review`, `catalog`, `store`, `order`, `payment`의 DB를 쓰는 테스트는 DB를 Docker 컨테이너로 띄운다. DB는 MySQL 8.4다([#492][issue-492]). `gateway`의 테스트는 Docker가 필요 없다. PR마다 CI가 전체 테스트를 돌린다.
 
@@ -45,8 +45,8 @@ JDK 21이 없으면 Gradle이 내려받는다. `auth`, `studio`, `review`, `cata
 | 서비스 | 환경 변수 | 뜻 | 예 |
 |---|---|---|---|
 | `auth` | `SPRING_DATASOURCE_URL` | JDBC 주소 | `jdbc:mysql://localhost:3306/auth` |
-| `auth` | `SPRING_DATASOURCE_USERNAME` | DB 사용자 | |
-| `auth` | `SPRING_DATASOURCE_PASSWORD` | DB 비밀번호 | |
+| `auth` | `SPRING_DATASOURCE_USERNAME` | DB 사용자 | `esd` |
+| `auth` | `SPRING_DATASOURCE_PASSWORD` | DB 비밀번호 | `esd` |
 | `auth` | `INTERNAL_TOKEN_KEYS` | 내부 토큰을 확인하는 키. `키 식별자:비밀 값`을 쉼표로 잇는다. 없으면 뜨지 않는다 | `k1:<base64>` |
 | `auth` | `REVIEWER_LOGIN_ID`, `REVIEWER_EMAIL`, `REVIEWER_PASSWORD` | 기동할 때 만들 심사자 계정. 셋 다 비우면 만들지 않는다. 일부만 적거나 가입 규칙에 맞지 않으면 뜨지 않는다 | |
 | `gateway` | `AUTH_URL` | `auth`의 주소 | `http://localhost:8091` |

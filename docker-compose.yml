@@ -1,7 +1,8 @@
-# 로컬 실행용이다. 지금은 Kafka 하나만 띄운다(11단계, #422).
-#   docker compose up -d      # 띄운다. 서비스는 localhost:9092로 붙는다.
-#   docker compose down       # 내린다. 쌓인 이벤트도 함께 사라진다(volume을 두지 않았다).
-# 테스트는 이 파일을 쓰지 않는다. 테스트는 embedded broker로 돈다.
+# 로컬 실행용이다. MySQL과 Kafka를 띄운다(#492, #422).
+#   docker compose up -d      # 띄운다. 서비스는 localhost:3306(MySQL), localhost:9092(Kafka)로 붙는다.
+#   docker compose down       # 내린다. Kafka에 쌓인 이벤트는 함께 사라진다. MySQL의 데이터는 volume에 남는다.
+#   docker compose down -v    # MySQL의 데이터까지 지운다. 다음에 띄우면 database를 처음부터 다시 만든다.
+# 테스트는 이 파일을 쓰지 않는다. 테스트는 Testcontainers의 MySQL과 embedded broker로 돈다.
 services:
   kafka:
     # 버전은 서비스가 쓰는 kafka-clients(Spring Boot BOM)와 맞춘다.
@@ -9,3 +10,19 @@ services:
     image: apache/kafka:4.2.2
     ports:
       - "9092:9092"
+
+  mysql:
+    # 테스트(Testcontainers)와 같은 버전이다.
+    image: mysql:8.4
+    ports:
+      - "3306:3306"
+    environment:
+      # 로컬 전용 값이다. 서비스는 esd 계정으로 붙는다(docker/mysql/init.sql).
+      MYSQL_ROOT_PASSWORD: root
+    volumes:
+      - mysql-data:/var/lib/mysql
+      # 서비스별 database와 esd 계정을 만든다. volume이 비어 있을 때만 실행된다.
+      - ./docker/mysql/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+
+volumes:
+  mysql-data:
