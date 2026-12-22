@@ -2,15 +2,18 @@ package com.esd.payment.storage
 
 import com.esd.payment.domain.AccountId
 import com.esd.payment.domain.ActivePaymentExistsException
+import com.esd.payment.domain.ConcurrentPaymentStartException
 import com.esd.payment.domain.OrderId
 import com.esd.payment.domain.Payment
 import com.esd.payment.domain.PaymentId
 import com.esd.payment.domain.PaymentMethod
 import com.esd.payment.domain.PaymentStatus
+import java.sql.SQLException
 import java.time.Instant
 import org.springframework.data.domain.Limit
 import org.hibernate.exception.ConstraintViolationException
 import org.springframework.dao.DataIntegrityViolationException
+import org.springframework.dao.PessimisticLockingFailureException
 import org.springframework.stereotype.Repository
 
 // Data Access 레이어. 결제의 저장소다(store = 저장소). table payment를 읽고 쓴다.
@@ -20,6 +23,7 @@ class PaymentRepository(
     private val paymentJpaRepository: PaymentJpaRepository,
 ) {
     // PROCESSING 결제를 만든다. 그 계정이 그 주문에 만든 취소되지 않은 결제가 이미 있으면 ActivePaymentExistsException이다.
+    // 같은 주문의 다른 생성과 deadlock이 되어 되돌려졌으면 ConcurrentPaymentStartException이다(#518).
     // 예외가 나면 이 호출을 감싼 트랜잭션은 rollback으로 표시된다. 그래서 이것만 하는 트랜잭션에서 부른다(PaymentAppender).
     fun insert(id: PaymentId, orderId: OrderId, accountId: AccountId, method: PaymentMethod, now: Instant) {
         try {
@@ -31,6 +35,12 @@ class PaymentRepository(
                 throw ActivePaymentExistsException()
             }
             throw e
+        } catch (e: PessimisticLockingFailureException) {
+            // deadlock으로 이 insert가 되돌려졌다(MySQL 1213, SQLSTATE 40001). 잠금 대기 시간 초과 같은 다른 실패는 그대로 던진다.
+            if ((e.rootCause as? SQLException)?.sqlState != DEADLOCK_SQL_STATE) {
+                throw e
+            }
+            throw ConcurrentPaymentStartException()
         }
     }
 
@@ -82,6 +92,9 @@ class PaymentRepository(
 
         // 주문과 계정마다 취소되지 않은 결제는 하나라는 유일 제약의 이름(V2__create_payment.sql).
         const val UNIQUE_ACTIVE_CONSTRAINT = "uq_payment_order_account_active"
+
+        // 직렬화 실패(deadlock으로 되돌림)의 SQLSTATE.
+        const val DEADLOCK_SQL_STATE = "40001"
     }
 
     private fun PaymentEntity.toPayment(): Payment = Payment(
