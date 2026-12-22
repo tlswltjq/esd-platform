@@ -379,7 +379,7 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 - 같은 키의 요청이 동시에 오면 유일 제약이 하나만 통과시키고, 나머지는 저장된 주문을 `200`으로 답한다.
 - `catalog` 호출 동안 DB 트랜잭션을 열지 않는다. DB 쓰기는 주문 저장 하나다. 호출이 실패하면(연결 실패, 타임아웃 1초/5초, `404` 밖의 `4xx`, `5xx`, 읽지 못한 응답) 주문은 저장되지 않고, 같은 키로 다시 요청하면 된다.
 - 상태는 `PENDING`, `PAYMENT_PROCESSING`, `PAID`, `FAILED`, `EXPIRED`다. 주문은 `PENDING`으로 생긴다. `expiresAt`은 생성 30분 뒤이고, 이 시각까지 결제를 시작할 수 있다.
-- 만료 처리는 scheduler다([#391][issue-391]). 기동 직후 한 번, 그 뒤로 회차가 끝나고 `ORDER_EXPIRY_INTERVAL`(기본 1분)마다 `expiresAt`이 지난 `PENDING` 주문을 `EXPIRED`로 바꾼다. `PAYMENT_PROCESSING`은 건드리지 않는다. 조건부 update라 admission과 동시에 와도 하나만 통과하고, 인스턴스가 여럿이어도 된다. 만료 시각부터 `EXPIRED`가 되기까지 최대 한 주기가 걸리지만, 그 사이에도 admission은 만료 시각으로 거절한다.
+- 만료 처리는 scheduler다([#391][issue-391]). 기동 직후 한 번, 그 뒤로 회차가 끝나고 `ORDER_EXPIRY_INTERVAL`(기본 1분)마다 `expiresAt`이 지난 `PENDING` 주문을 `EXPIRED`로 바꾼다. `PAYMENT_PROCESSING`은 건드리지 않는다. 여러 행을 한 문장으로 바꾸는 조건부 update라 인스턴스가 여럿이어도 같은 주문은 한 번만 바뀐다. admission이 잠근 주문은 그 transaction이 끝난 뒤의 상태로 다시 보므로 둘 중 하나만 통과한다. 만료 시각부터 `EXPIRED`가 되기까지 최대 한 주기가 걸리지만, 그 사이에도 admission은 만료 시각으로 거절한다.
 - 같은 상품의 주문이 여러 개 생기는 것은 막지 않는다. 이미 보유한 상품인지는 license 단계에서 확인한다.
 - 조회는 자기 주문만 본다. 남의 주문은 없는 주문과 같은 `404`(`ORDER-010`)다. 목록의 정렬은 `createdAt` 역순이고, 같으면 id 역순이다. 조회는 `catalog`를 호출하지 않는다.
 - 결제 전의 상태 전환(admission)은 `payment`가 내부 API로 요청한다([#390][issue-390]). `payment`가 서명한 서비스 토큰만 받는다.
@@ -397,7 +397,7 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
   - 받아들일 수 없는 결과(읽을 수 없는 본문, 규칙에 맞지 않는 입력, 없는 주문, 그 결제로 진행 중이 아닌 주문)는 error 로그를 남기고 `payment.payment-result.dlt`에 보관한 뒤 넘긴다([#464][issue-464]). `payment`에 되돌려 보내지 않는다.
   - `CANCELED`는 다르다. 그 결제가 잡고 있지 않은 주문이면 되돌릴 것이 없으므로 그대로 둔다([#463][issue-463]). 없는 주문의 `CANCELED`도 같아서 dead letter topic에 남기지 않는다([#471][issue-471]). `payment`는 admission을 받기 전에 끊긴 결제도 취소하고 알리기 때문이다. 그 결제로 이미 끝난 주문(`PAID`, `FAILED`)의 `CANCELED`만 넘긴다.
   - 그 밖의 예외(DB에 닿지 못함 등)는 같은 메시지를 다시 읽는다. 간격은 1초에서 시작해 두 배씩 늘고 30초를 넘지 않는다. 횟수 제한은 없다. 그동안 그 partition의 뒤 메시지는 기다린다(`api/ConsumerConfiguration`).
-- admission과 결제 결과는 둘 다 `paymentId`에 멱등하다. 같은 것을 다시 받으면 그대로다. 전환은 조건부 update라 동시에 온 것은 하나만 통과한다.
+- admission과 결제 결과는 둘 다 `paymentId`에 멱등하다. 같은 것을 다시 받으면 그대로다. 전환은 주문 행을 잠그고 읽은 뒤(`select ... for update`) 코드에서 판단하고 바꾼다([#522][issue-522]). 같은 주문에 동시에 온 것은 하나씩 순서대로 처리된다. 규칙은 `Order`의 메서드에 있다.
 - 응답에 구매자 id는 없다. table 이름은 `orders`다(`order`가 SQL 예약어다).
 - 오류 코드의 목록은 `order`의 `api/ErrorCode.kt`에 있다.
 
@@ -822,4 +822,5 @@ CI는 `e2e/`, `payment/`, `order/`, `libs/outbox/`가 바뀌면 이 테스트를
 [issue-497]: https://github.com/tlswltjq/esd-platform/issues/497
 [issue-492]: https://github.com/tlswltjq/esd-platform/issues/492
 [issue-509]: https://github.com/tlswltjq/esd-platform/issues/509
+[issue-522]: https://github.com/tlswltjq/esd-platform/issues/522
 [issues]: https://github.com/tlswltjq/esd/issues?q=is%3Aissue

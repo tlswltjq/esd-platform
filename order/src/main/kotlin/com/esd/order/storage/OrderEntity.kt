@@ -49,9 +49,9 @@ class OrderEntity(
     @Column(name = "expires_at", nullable = false)
     val expiresAt: Instant,
 
-    // 이 주문을 결제 중이거나 결제를 끝낸 payment의 결제 id. 상태 전환(OrderJpaRepository의 update)이 채우고 비운다.
+    // 이 주문을 결제 중이거나 결제를 끝낸 payment의 결제 id. 상태 전환(OrderRepository.update)이 채우고 비운다.
     @Column(name = "payment_id", length = 36)
-    val paymentId: String? = null,
+    var paymentId: String? = null,
 ) : Persistable<String> {
     // id를 앱이 정하므로 JPA는 id만 보고 새 행인지 알 수 없다. 알려 주지 않으면 저장 전에 select를 한 번 더 한다.
     @Transient
