@@ -12,19 +12,24 @@ import org.springframework.data.jpa.repository.QueryHints
 import org.springframework.data.repository.query.Param
 
 interface PaymentJpaRepository : JpaRepository<PaymentEntity, String> {
-    // 그 계정이 그 주문에 만든 취소되지 않은 결제가 없으면 PROCESSING 결제를 만든다. 있으면 아무것도 하지 않는다.
+    // PROCESSING 결제를 만든다. 그 계정이 그 주문에 만든 취소되지 않은 결제가 이미 있으면 유일 제약 위반 예외다(PaymentRepository가 받는다).
     // 같은 계정의 같은 주문 요청이 동시에 와도 행은 하나다(uq_payment_order_account_active).
     // 그 유일 제약은 generated column active(취소되지 않았으면 1, 취소면 null)를 넣어 건 것이라, 취소된 결제와는 겹치지 않는다.
+    //
+    // 다른 "없으면 넣기"와 달리 on duplicate key update를 쓰지 않는다. deadlock이 난다.
+    //   on duplicate key update는 겹친 유일 index 항목을 X로 잠근 다음 그 행(primary key)의 잠금을 기다린다.
+    //   그 행은 PaymentProcessor가 order의 답을 기다리며 잠그고 있고, 취소로 바꿀 때 그 유일 index 항목(active 1 -> null)을 고쳐야 한다.
+    //   서로 상대가 쥔 것을 기다린다. MySQL은 취소하는 쪽을 되돌렸다.
+    // 그냥 insert는 겹친 것을 알면 그 행을 기다리지 않고 바로 오류로 끝난다.
     @Modifying
     @Query(
         value = """
             insert into payment (id, order_id, account_id, method, status, created_at)
             values (:paymentId, :orderId, :accountId, :method, 'PROCESSING', :now)
-            on duplicate key update id = id
         """,
         nativeQuery = true,
     )
-    fun insertIfAbsent(
+    fun insert(
         @Param("paymentId") paymentId: String,
         @Param("orderId") orderId: String,
         @Param("accountId") accountId: String,

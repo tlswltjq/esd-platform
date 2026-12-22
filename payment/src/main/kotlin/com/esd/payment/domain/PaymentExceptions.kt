@@ -32,3 +32,6 @@ class PaymentNotFoundException : RuntimeException("PAYMENT_NOT_FOUND")
 
 // order를 호출하지 못했거나 쓸 수 없는 응답을 받았다. 원인은 로그에만 남긴다.
 class OrderUnavailableException(cause: Throwable?) : RuntimeException("ORDER_UNAVAILABLE", cause)
+
+// 그 계정이 그 주문에 만든 취소되지 않은 결제가 이미 있어 새 결제를 만들지 못했다. 응답으로 나가지 않는다. PaymentStarter가 받아 있는 결제를 쓴다.
+class ActivePaymentExistsException : RuntimeException("ACTIVE_PAYMENT_EXISTS")

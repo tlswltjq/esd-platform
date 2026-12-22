@@ -1,6 +1,7 @@
 package com.esd.payment.storage
 
 import com.esd.payment.domain.AccountId
+import com.esd.payment.domain.ActivePaymentExistsException
 import com.esd.payment.domain.OrderId
 import com.esd.payment.domain.Payment
 import com.esd.payment.domain.PaymentId
@@ -8,6 +9,8 @@ import com.esd.payment.domain.PaymentMethod
 import com.esd.payment.domain.PaymentStatus
 import java.time.Instant
 import org.springframework.data.domain.Limit
+import org.hibernate.exception.ConstraintViolationException
+import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Repository
 
 // Data Access 레이어. 결제의 저장소다(store = 저장소). table payment를 읽고 쓴다.
@@ -16,9 +19,19 @@ import org.springframework.stereotype.Repository
 class PaymentRepository(
     private val paymentJpaRepository: PaymentJpaRepository,
 ) {
-    // 그 계정이 그 주문에 만든 취소되지 않은 결제가 없으면 PROCESSING 결제를 만든다. 있으면 아무것도 하지 않는다.
-    fun insertIfAbsent(id: PaymentId, orderId: OrderId, accountId: AccountId, method: PaymentMethod, now: Instant) {
-        paymentJpaRepository.insertIfAbsent(id.value, orderId.value, accountId.value, method.name, now)
+    // PROCESSING 결제를 만든다. 그 계정이 그 주문에 만든 취소되지 않은 결제가 이미 있으면 ActivePaymentExistsException이다.
+    // 예외가 나면 이 호출을 감싼 트랜잭션은 rollback으로 표시된다. 그래서 이것만 하는 트랜잭션에서 부른다(PaymentAppender).
+    fun insert(id: PaymentId, orderId: OrderId, accountId: AccountId, method: PaymentMethod, now: Instant) {
+        try {
+            paymentJpaRepository.insert(id.value, orderId.value, accountId.value, method.name, now)
+        } catch (e: DataIntegrityViolationException) {
+            // 다른 제약의 위반은 그대로 던진다.
+            val violated = (e.cause as? ConstraintViolationException)?.constraintName.orEmpty()
+            if (violated.contains(UNIQUE_ACTIVE_CONSTRAINT)) {
+                throw ActivePaymentExistsException()
+            }
+            throw e
+        }
     }
 
     // 그 계정이 그 주문에 만든 취소되지 않은 결제. 많아야 하나다.
@@ -68,6 +81,9 @@ class PaymentRepository(
     private companion object {
         // 한 번에 읽는 후보의 수. 모두 다른 트랜잭션이 잠갔으면 그 뒤의 후보를 같은 수만큼 이어서 읽는다.
         const val STALE_CANDIDATES = 10
+
+        // 주문과 계정마다 취소되지 않은 결제는 하나라는 유일 제약의 이름(V2__create_payment.sql).
+        const val UNIQUE_ACTIVE_CONSTRAINT = "uq_payment_order_account_active"
     }
 
     private fun PaymentEntity.toPayment(): Payment = Payment(

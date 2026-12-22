@@ -2,6 +2,12 @@ package com.esd.payment.storage
 
 import com.esd.payment.MySqlTestConfiguration
 import com.esd.payment.api.FakeOrderConfiguration
+import com.esd.payment.domain.AccountId
+import com.esd.payment.domain.ActivePaymentExistsException
+import com.esd.payment.domain.PaymentAppender
+import com.esd.payment.domain.OrderId
+import com.esd.payment.domain.PaymentId
+import com.esd.payment.domain.PaymentMethod
 import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.Callable
@@ -33,6 +39,7 @@ import org.springframework.transaction.support.TransactionTemplate
 class DatabaseSettingsTest(
     @param:Autowired private val paymentJpaRepository: PaymentJpaRepository,
     @param:Autowired private val paymentRepository: PaymentRepository,
+    @param:Autowired private val paymentAppender: PaymentAppender,
     @param:Autowired private val walletJpaRepository: WalletJpaRepository,
     @param:Autowired private val jdbcClient: JdbcClient,
     @param:Autowired private val transactionTemplate: TransactionTemplate,
@@ -181,14 +188,46 @@ class DatabaseSettingsTest(
         }
     }
 
+    @Test
+    @DisplayName("결제 행을 잠근 채 취소하는 사이에 같은 주문의 결제 생성이 와도 deadlock이 나지 않는다")
+    fun cancelDoesNotDeadlockWithDuplicateStart() {
+        val order = "ord_" + suffix()
+        val account = "usr_" + suffix()
+        val id = paymentId()
+        insertPayment(id, order, account)
+        val pool = Executors.newSingleThreadExecutor()
+        try {
+            val duplicate = transactionTemplate.execute {
+                // PaymentProcessor가 하는 순서다. 결제 행을 primary key로 잠그고, order의 답을 기다린 뒤, 취소로 바꾼다.
+                assertNotNull(paymentRepository.lock(PaymentId(id)))
+                // 그 사이에 같은 계정이 같은 주문을 다시 요청한다. 겹친 것을 알고 바로 돌아와야 한다.
+                val start = pool.submit(Callable { insertPayment(paymentId(), order, account) })
+                runCatching { start.get(1, TimeUnit.SECONDS) }
+                // 취소는 유일 index의 항목을 바꾼다. 생성 쪽이 그 항목을 잠근 채 이 행을 기다리고 있으면 deadlock이다.
+                cancel(id)
+                start
+            }!!
+            assertEquals(0, duplicate.get(5, TimeUnit.SECONDS))
+        } finally {
+            pool.shutdown()
+        }
+        assertNull(paymentJpaRepository.findActive(order, account))
+    }
+
     private fun suffix(): String = UUID.randomUUID().toString().replace("-", "").take(20)
 
     private fun paymentId(): String = "pay_" + UUID.randomUUID().toString().replace("-", "")
 
-    // 수정 쿼리는 transaction 안에서만 실행된다. main 코드에서는 Implement의 transaction이 감싼다.
+    // 만들었으면 1, 취소되지 않은 결제가 이미 있으면 0이다.
     private fun insertPayment(id: String, orderId: String, accountId: String, createdAt: Instant = at): Int =
-        transactionTemplate.execute { paymentJpaRepository.insertIfAbsent(id, orderId, accountId, "WALLET", createdAt) }!!
+        try {
+            paymentAppender.append(PaymentId(id), OrderId(orderId), AccountId(accountId), PaymentMethod.WALLET, createdAt)
+            1
+        } catch (e: ActivePaymentExistsException) {
+            0
+        }
 
+    // 수정 쿼리는 transaction 안에서만 실행된다. main 코드에서는 Implement의 transaction이 감싼다.
     private fun insertWallet(accountId: String): Int = transactionTemplate.execute { walletJpaRepository.insertIfAbsent(accountId, at) }!!
 
     private fun cancel(paymentId: String) {
