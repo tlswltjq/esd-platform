@@ -56,27 +56,24 @@ class DatabaseSettingsTest(
     }
 
     @Test
-    @DisplayName("조건부 update가 0행이어도 그 주문 행의 잠금을 트랜잭션 끝까지 쥔다: 그동안 다른 트랜잭션은 그 주문을 바꾸지 못한다")
-    fun conditionalUpdateKeepsTheRowLocked() {
-        // OrderPaymentAdmitter는 조건부 update가 실패한 뒤 주문을 읽어 이유를 가른다.
-        // 그 조회가 최신 값이려면 실패한 update 뒤에 다른 트랜잭션이 끼어들지 못해야 한다.
-        val expiresAt = Instant.now().plusSeconds(600)
-        insert("ord_lock", "buyer_lock", "request-lock", expiresAt)
-
+    @DisplayName("주문을 잠그고 읽으면 트랜잭션이 끝날 때까지 다른 트랜잭션의 잠금 조회는 기다리고, 끝난 뒤의 값을 읽는다")
+    fun lockedOrderMakesOthersWait() {
+        // OrderPaymentAdmitter와 OrderPaymentResultApplier는 주문을 잠그고 읽은 값으로 판단한다.
+        // 그 판단이 맞으려면 잠근 동안 다른 트랜잭션이 그 주문을 읽어 판단하거나 바꾸지 못해야 한다.
+        insert("ord_lock", "buyer_lock", "request-lock", Instant.now().plusSeconds(600))
         val other = transactionTemplate.execute {
-            // 구매자가 달라 0행이다.
-            assertEquals(0, orderJpaRepository.admitIfPending("ord_lock", "someone_else", "pay_first", Instant.now()))
+            val locked = orderJpaRepository.findForUpdate("ord_lock")!!
             val other = CompletableFuture.supplyAsync {
-                transactionTemplate.execute { orderJpaRepository.admitIfPending("ord_lock", "buyer_lock", "pay_second", Instant.now()) }
+                transactionTemplate.execute { orderJpaRepository.findForUpdate("ord_lock")!!.status }
             }
-            // 이 트랜잭션이 끝나기 전에는 다른 쪽의 update가 끝나지 않는다.
+            // 이 트랜잭션이 끝나기 전에는 다른 쪽의 잠금 조회가 끝나지 않는다.
             Thread.sleep(500)
             assertFalse(other.isDone)
+            locked.status = "PAYMENT_PROCESSING"
+            locked.paymentId = "pay_lock"
             other
         }!!
-
-        assertEquals(1, other.get(5, TimeUnit.SECONDS))
-        assertEquals("pay_second", jdbcClient.sql("select payment_id from orders where id = 'ord_lock'").query(String::class.java).single())
+        assertEquals("PAYMENT_PROCESSING", other.get(5, TimeUnit.SECONDS))
     }
 
     private fun insert(id: String, buyerId: String, requestId: String, expiresAt: Instant = Instant.parse("2026-12-01T00:30:00Z")) {

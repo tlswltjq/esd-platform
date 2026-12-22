@@ -5,7 +5,6 @@ import com.esd.order.domain.DuplicateOrderRequestException
 import com.esd.order.domain.Order
 import com.esd.order.domain.OrderId
 import com.esd.order.domain.OrderPage
-import com.esd.order.domain.OrderPaymentState
 import com.esd.order.domain.OrderStatus
 import com.esd.order.domain.PageQuery
 import com.esd.order.domain.PaymentId
@@ -64,38 +63,19 @@ class OrderRepository(
         return OrderPage(page.content.map { it.toOrder() }, query.page, query.size, page.totalElements)
     }
 
-    // 주문의 지금 상태와 그 주문을 잡은 결제.
-    fun findPaymentState(orderId: OrderId): OrderPaymentState? =
-        orderJpaRepository.findById(orderId.value).map { it.toPaymentState() }.orElse(null)
+    // 행을 잠그고 읽는다(select ... for update). 트랜잭션이 끝날 때까지 같은 주문의 다른 전환과 만료는 여기서 기다린다.
+    // 잠금 조회라 지금 값을 본다. 구매자는 가리지 않는다. 호출한 쪽이 확인한다.
+    fun lock(orderId: OrderId): Order? = orderJpaRepository.findForUpdate(orderId.value)?.toOrder()
 
-    // 그 구매자의 주문일 때만 돌려준다.
-    fun findPaymentState(orderId: OrderId, buyerId: AccountId): OrderPaymentState? =
-        orderJpaRepository.findByOrderIdAndBuyerId(orderId.value, buyerId.value)?.toPaymentState()
-
-    // 아래 다섯은 "지금 상태를 보고 바꾼다"를 DB의 한 문장(조건부 update)으로 한다.
-    // 같은 주문에 동시에 온 전환은 먼저 닿은 하나만 통과한다. 바꿨으면 true다.
-
-    // 그 구매자의 PENDING이고 만료 전인 주문을 그 결제의 몫으로 잡는다(PAYMENT_PROCESSING).
-    fun admitIfPending(orderId: OrderId, buyerId: AccountId, paymentId: PaymentId, now: Instant): Boolean =
-        orderJpaRepository.admitIfPending(orderId.value, buyerId.value, paymentId.value, now) == 1
-
-    // 그 구매자의 주문이 앞 결제들(replaces) 가운데 하나로 결제 중이고 만료 전이면 새 결제의 몫으로 바꿔 잡는다. 상태는 그대로 PAYMENT_PROCESSING이다.
-    fun replacePayment(orderId: OrderId, buyerId: AccountId, replaces: List<PaymentId>, paymentId: PaymentId, now: Instant): Boolean =
-        orderJpaRepository.replacePayment(orderId.value, buyerId.value, replaces.map { it.value }, paymentId.value, now) == 1
-
-    // 그 결제로 결제 중인 주문을 PAID나 FAILED로 끝낸다.
-    fun closeIfProcessing(orderId: OrderId, paymentId: PaymentId, status: OrderStatus): Boolean =
-        orderJpaRepository.closeIfProcessing(orderId.value, paymentId.value, status.name) == 1
-
-    // 그 결제로 결제 중인 주문을 PENDING으로 되돌린다. 결제 id를 비운다.
-    fun reopenIfProcessing(orderId: OrderId, paymentId: PaymentId): Boolean =
-        orderJpaRepository.reopenIfProcessing(orderId.value, paymentId.value) == 1
+    // 바뀔 수 있는 값(상태, 주문을 잡은 결제)을 저장한다. lock으로 잠근 주문을 같은 트랜잭션에서 넘긴다.
+    fun update(order: Order) {
+        val entity = orderJpaRepository.findById(order.id.value).orElseThrow { IllegalStateException("잠근 주문이 없다") }
+        entity.status = order.status.name
+        entity.paymentId = order.paymentId?.value
+    }
 
     // 만료 시각이 지난 PENDING 주문을 모두 EXPIRED로 바꾼다. 바꾼 수를 돌려준다.
     fun expirePending(now: Instant): Int = orderJpaRepository.expirePending(now)
-
-    private fun OrderEntity.toPaymentState(): OrderPaymentState =
-        OrderPaymentState(OrderStatus.valueOf(status), paymentId?.let { PaymentId(it) })
 
     private fun OrderEntity.toOrder(): Order = Order(
         id = OrderId(orderId),
@@ -109,5 +89,6 @@ class OrderRepository(
         status = OrderStatus.valueOf(status),
         createdAt = createdAt,
         expiresAt = expiresAt,
+        paymentId = paymentId?.let { PaymentId(it) },
     )
 }

@@ -19,10 +19,30 @@ data class Order(
     val createdAt: Instant,
     // 이 시각까지 결제를 시작할 수 있다.
     val expiresAt: Instant,
+    // 이 주문을 잡은 결제. 결제 중이거나 결제가 끝난 주문에만 있다.
+    val paymentId: PaymentId? = null,
 ) {
     // 같은 멱등 키로 다시 온 요청이 처음 요청과 같은 내용인가.
     fun matches(request: OrderRequest): Boolean =
         productCode == request.productCode && contentVersion == request.contentVersion && amount == request.amount
+
+    // 결제를 시작할 수 있는 시각이 지났는가.
+    fun isExpiredAt(now: Instant): Boolean = !expiresAt.isAfter(now)
+
+    // 그 결제가 이 주문을 잡고 결제 중인가.
+    fun isProcessingBy(paymentId: PaymentId): Boolean = status == OrderStatus.PAYMENT_PROCESSING && this.paymentId == paymentId
+
+    // 그 결제로 그 상태(PAID, FAILED)가 된 주문인가.
+    fun isClosedBy(paymentId: PaymentId, status: OrderStatus): Boolean = this.status == status && this.paymentId == paymentId
+
+    // 그 결제의 몫으로 잡는다. 다른 결제가 잡고 있었으면 그 결제로 바꿔 잡는다.
+    fun heldBy(paymentId: PaymentId): Order = copy(status = OrderStatus.PAYMENT_PROCESSING, paymentId = paymentId)
+
+    // 결제 중인 주문을 PAID나 FAILED로 끝낸다. 끝낸 결제는 남긴다.
+    fun closed(status: OrderStatus): Order = copy(status = status)
+
+    // 결제 중인 주문을 PENDING으로 되돌린다. 결제를 비운다.
+    fun reopened(): Order = copy(status = OrderStatus.PENDING, paymentId = null)
 
     companion object {
         // 주문을 만든 뒤 결제할 수 있는 시간.
