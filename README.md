@@ -530,7 +530,7 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
   - 구매분에는 본문의 `orderId`, `buyerId`, `productCode`, `title`, `contentVersion`을 저장한다. 구매 시점의 값이고 이후 상품이 바뀌어도 그대로다. `contentVersion`은 기록이다. 이후 버전도 같은 보유권으로 받는다. 본문의 `paidAt`은 읽지 않는다. 구매분의 시각(`acquired_at`)은 `license`가 저장한 시각이다.
   - 주문 하나에 구매분은 하나다(유일 제약 `order_id`). 같은 메시지를 다시 받으면 그대로 끝낸다. 같은 주문 id에 다른 내용이 와도 덮어쓰지 않는다.
   - 이미 가진 게임인지는 보지 않는다. 같은 구매자가 같은 게임을 다시 사면 구매분이 하나 더 보관함에 들어간다. `order`는 재구매를 막지 않는다.
-  - 받을 수 없는 메시지(읽을 수 없는 본문, 빠진 필드, 규칙에 맞지 않는 값)는 error 로그를 남기고 `order.order-paid.dlt`에 보관한 뒤 넘긴다. 그 밖의 예외(DB에 닿지 못함 등)는 같은 메시지를 다시 읽는다(`api/ConsumerConfiguration`. `order`의 것과 같은 규칙이다).
+  - 받을 수 없는 메시지(읽을 수 없는 본문, 빠진 필드, JSON type이 다른 값, 규칙에 맞지 않는 값)는 error 로그를 남기고 `order.order-paid.dlt`에 보관한 뒤 넘긴다. 그 밖의 예외(DB에 닿지 못함 등)는 같은 메시지를 다시 읽는다(`api/ConsumerConfiguration`. `order`의 것과 같은 규칙이다).
 - table `license`. 구매자는 상품 하나에 등록된 구매분을 하나만 가진다(generated column `registered`를 넣은 유일 제약). 보관함의 구매분은 여럿일 수 있다. 환불에서 쓸 정지·회수 상태와 등록 이력은 환불 단계에서 정한다.
 - 오류 코드의 목록은 `license`의 `api/ErrorCode.kt`에 있다.
 

@@ -95,6 +95,10 @@ class OrderPaidConsumerTest(
         val zeroVersion = newOrderId()
         val missingField = newOrderId()
         val wrongType = newOrderId()
+        val numberCode = newOrderId()
+        val stringVersion = newOrderId()
+        val floatVersion = newOrderId()
+        val numberTitle = newOrderId()
         val notJson = newOrderId()
         val next = newOrderId()
 
@@ -106,15 +110,21 @@ class OrderPaidConsumerTest(
         publish(zeroVersion, buyerId, "bad-game", contentVersion = 0)
         TestKafka.publish(TOPIC, missingField, """{"orderId":"$missingField","buyerId":"$buyerId","productCode":"bad-game","contentVersion":1}""")
         TestKafka.publish(TOPIC, wrongType, """{"orderId":"$wrongType","buyerId":"$buyerId","productCode":"bad-game","title":"t","contentVersion":"abc"}""")
+        // JSON의 type이 다르면 값이 그럴듯해도 받지 않는다. 123을 "123"으로, "3"을 3으로 바꿔 받지 않는다.
+        TestKafka.publish(TOPIC, numberCode, """{"orderId":"$numberCode","buyerId":"$buyerId","productCode":123,"title":"t","contentVersion":1}""")
+        TestKafka.publish(TOPIC, stringVersion, """{"orderId":"$stringVersion","buyerId":"$buyerId","productCode":"bad-game","title":"t","contentVersion":"3"}""")
+        TestKafka.publish(TOPIC, floatVersion, """{"orderId":"$floatVersion","buyerId":"$buyerId","productCode":"bad-game","title":"t","contentVersion":3.7}""")
+        TestKafka.publish(TOPIC, numberTitle, """{"orderId":"$numberTitle","buyerId":"$buyerId","productCode":"bad-game","title":7,"contentVersion":1}""")
         TestKafka.publish(TOPIC, notJson, "not json")
         publish(next, buyerId, "good-game")
         awaitConsumed()
 
-        val skipped = listOf(badBuyer, badCode, blankTitle, longTitle, zeroVersion, missingField, wrongType, notJson)
+        val skipped = listOf(badBuyer, badCode, blankTitle, longTitle, zeroVersion, missingField, wrongType,
+            numberCode, stringVersion, floatVersion, numberTitle, notJson)
         skipped.forEach { assertTrue(rows(it).isEmpty(), it) }
         skipped.forEach { assertEquals(1, deadLetters(it).size, it) }
         assertEquals(1, deadLetters("not-an-id").size)
-        assertEquals(0, count("select count(*) from license where product_code in ('bad-game', 'bad game!')"))
+        assertEquals(0, count("select count(*) from license where product_code in ('bad-game', 'bad game!', '123')"))
         assertEquals("STORED", rows(next).single()["status"])
         // 보관한 메시지는 본문 그대로다. 원래 위치와 예외 이름이 header에 있고 stack trace는 없다.
         val dead = deadLetters(notJson).single()

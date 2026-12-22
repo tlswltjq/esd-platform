@@ -14,7 +14,10 @@ import org.springframework.kafka.listener.DefaultErrorHandler
 import org.springframework.kafka.support.converter.JacksonJsonMessageConverter
 import org.springframework.kafka.support.converter.RecordMessageConverter
 import org.springframework.util.backoff.ExponentialBackOff
+import tools.jackson.databind.cfg.CoercionAction
+import tools.jackson.databind.cfg.CoercionInputShape
 import tools.jackson.databind.json.JsonMapper
+import tools.jackson.databind.type.LogicalType
 
 // Presentation 레이어. Kafka에서 읽는 쪽(Consumer)의 공통 설정이다. Consumer가 Business 호출만 하도록 나머지를 여기서 맡는다.
 // 컨트롤러 쪽의 @RequestBody 변환과 ApiExceptionHandler에 해당한다.
@@ -24,8 +27,23 @@ class ConsumerConfiguration {
 
     // 본문(JSON)을 Consumer의 인자 type(...Message)으로 바꾼다. HTTP와 같은 JsonMapper를 쓴다.
     // 바꾸지 못하면(JSON이 아님, 빠진 필드, 틀린 type) 변환 예외가 나고, 아래 error handler가 그 메시지를 넘긴다.
+    // JSON의 type을 그대로 본다. Jackson은 기본으로 123을 "123"으로, "3"을 3으로, 3.7을 3으로 바꿔 받는데 여기서는 모두 변환 실패다.
+    // 바꿔 받으면 type이 틀린 메시지가 구매분으로 저장되고, 뒤에 온 올바른 메시지는 같은 주문이라 버려진다.
     @Bean
-    fun kafkaMessageConverter(jsonMapper: JsonMapper): RecordMessageConverter = JacksonJsonMessageConverter(jsonMapper)
+    fun kafkaMessageConverter(jsonMapper: JsonMapper): RecordMessageConverter = JacksonJsonMessageConverter(
+        jsonMapper.rebuild()
+            .withCoercionConfig(LogicalType.Textual) {
+                it.setCoercion(CoercionInputShape.Integer, CoercionAction.Fail)
+                it.setCoercion(CoercionInputShape.Float, CoercionAction.Fail)
+                it.setCoercion(CoercionInputShape.Boolean, CoercionAction.Fail)
+            }
+            .withCoercionConfig(LogicalType.Integer) {
+                it.setCoercion(CoercionInputShape.String, CoercionAction.Fail)
+                it.setCoercion(CoercionInputShape.Float, CoercionAction.Fail)
+                it.setCoercion(CoercionInputShape.Boolean, CoercionAction.Fail)
+            }
+            .build(),
+    )
 
     // Consumer에서 예외가 났을 때의 규칙이다. 둘로 나눈다.
     //   다시 읽어도 결과가 같은 것 -> error 로그를 남기고 dead letter topic에 보관한 뒤 넘어간다. order에 되돌려 보내지 않는다.
