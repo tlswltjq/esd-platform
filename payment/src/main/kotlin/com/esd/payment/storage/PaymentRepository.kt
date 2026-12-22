@@ -40,9 +40,21 @@ class PaymentRepository(
     // before 이전에 만든 PROCESSING 결제 가운데 가장 오래된 하나를 잠그고 읽는다. 다른 트랜잭션이 잠근 결제는 건너뛴다.
     // 두 단계다. 후보의 id를 잠금 없이 읽고, primary key로 하나씩 잠근다.
     // REPEATABLE READ에서 조건으로 찾는 잠금 조회는 읽은 index 범위를 모두 잠가서, 새 결제를 넣는 쪽까지 기다리게 한다.
-    fun lockStale(before: Instant): Payment? = paymentJpaRepository.findStaleIds(before, Limit.of(STALE_CANDIDATES))
-        .firstNotNullOfOrNull { paymentJpaRepository.findProcessingForUpdateSkipLocked(it) }
-        ?.toPayment()
+    // 읽은 후보를 하나도 잠그지 못했으면(모두 다른 트랜잭션이 잡고 있다) 그 뒤의 후보를 이어서 읽는다.
+    fun lockStale(before: Instant): Payment? {
+        var afterCreatedAt = Instant.EPOCH
+        var afterId = ""
+        while (true) {
+            val candidates = paymentJpaRepository.findStaleCandidates(before, afterCreatedAt, afterId, Limit.of(STALE_CANDIDATES))
+            if (candidates.isEmpty()) {
+                return null
+            }
+            candidates.firstNotNullOfOrNull { paymentJpaRepository.findProcessingForUpdateSkipLocked(it.paymentId) }
+                ?.let { return it.toPayment() }
+            afterCreatedAt = candidates.last().createdAt
+            afterId = candidates.last().paymentId
+        }
+    }
 
     // 바뀔 수 있는 값(금액, 통화, 상태, 결제 시각)을 저장한다. 트랜잭션 안에서, lock으로 잠근 결제에 쓴다.
     fun update(payment: Payment) {
@@ -54,7 +66,7 @@ class PaymentRepository(
     }
 
     private companion object {
-        // 한 번에 읽는 후보의 수. 앞의 후보를 다른 트랜잭션이 잠갔으면 다음 후보로 넘어간다.
+        // 한 번에 읽는 후보의 수. 모두 다른 트랜잭션이 잠갔으면 그 뒤의 후보를 같은 수만큼 이어서 읽는다.
         const val STALE_CANDIDATES = 10
     }
 

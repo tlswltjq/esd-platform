@@ -42,14 +42,31 @@ class OutboxStore(
     // 조건으로 찾으면 이미 발행한 행들이나 발행을 기다리는 행 전체가 잠기고, 그 간격에 들어오는 insert가 발행이 끝날 때까지 기다린다.
     // id(primary key)로 한 행을 잠그면 그 행 하나만 잠긴다.
     //
-    // 후보는 잠그기 전에 읽은 것이라 그 사이 다른 쪽이 발행했을 수 있다. 그래서 잠글 때 아직 발행 전인지 다시 본다.
+    // 후보는 잠그기 전에 읽은 것이라 그 사이 다른 쪽이 발행했거나, 발행에 실패해 다음 시도 시각을 미뤘을 수 있다.
+    // 그래서 잠글 때 아직 발행 전인지, (relay라면) 시도할 시각이 그대로 지났는지 다시 본다.
     // 후보의 앞선 행은 발행이 끝난 것이고 되돌아가지 않으므로 순서 조건은 다시 보지 않는다.
+    //
+    // 후보는 한 번에 CANDIDATES개씩 읽는다. 읽은 후보를 하나도 잠그지 못했으면(모두 다른 relay가 잡고 있다) 그 뒤의 후보를 이어서 읽는다.
+    // 잠글 수 있는 행이 뒤에 남아 있는데 앞의 몇 개가 잠겼다는 이유로 "없다"고 답하지 않는다.
 
     // 시도할 시각이 된 행 가운데 가장 먼저 넣은 것. relay가 쓴다.
-    fun lockNextDue(now: Instant): OutboxMessage? = jdbcClient.sql(
+    fun lockNextDue(now: Instant): OutboxMessage? {
+        var afterSeq = 0L
+        while (true) {
+            val candidates = dueCandidates(now, afterSeq)
+            if (candidates.isEmpty()) {
+                return null
+            }
+            candidates.firstNotNullOfOrNull { lockPending(it.id, dueBy = now) }?.let { return it }
+            afterSeq = candidates.last().seq
+        }
+    }
+
+    // 시도할 시각이 된 행의 id를 afterSeq 뒤부터 넣은 순서로 읽는다. 잠그지 않는다.
+    private fun dueCandidates(now: Instant, afterSeq: Long): List<Candidate> = jdbcClient.sql(
         """
-        select o.id from outbox o
-        where o.published_at is null and o.next_attempt_at <= :now
+        select o.id, o.seq from outbox o
+        where o.published_at is null and o.next_attempt_at <= :now and o.seq > :afterSeq
           and not exists (
               select 1 from outbox p
               where p.message_key = o.message_key and p.seq < o.seq and p.published_at is null
@@ -57,7 +74,9 @@ class OutboxStore(
         order by o.seq
         limit $CANDIDATES
         """,
-    ).param("now", utc(now)).query(String::class.java).list().filterNotNull().firstNotNullOfOrNull { lockPending(it) }
+    ).param("now", utc(now)).param("afterSeq", afterSeq).query { rs, _ -> Candidate(rs.getString("id"), rs.getLong("seq")) }.list()
+
+    private data class Candidate(val id: String, val seq: Long)
 
     // 그 key의 행 가운데 가장 먼저 넣은 것. 시도할 시각을 기다리지 않는다. commit 직후 바로 전달할 때 쓴다.
     // 다른 곳에서 그 행을 잡고 있으면(전달 중) 건너뛰고 null이다.
@@ -68,12 +87,16 @@ class OutboxStore(
         order by o.seq
         limit 1
         """,
-    ).param("key", key).query(String::class.java).list().filterNotNull().firstNotNullOfOrNull { lockPending(it) }
+    ).param("key", key).query(String::class.java).list().filterNotNull().firstNotNullOfOrNull { lockPending(it, dueBy = null) }
 
     // 그 id의 행이 아직 발행 전이면 잠그고 읽는다. 발행됐거나 다른 곳에서 잠갔으면 null이다.
-    private fun lockPending(id: String): OutboxMessage? =
-        jdbcClient.sql("select * from outbox where id = :id and published_at is null for update skip locked")
-            .param("id", id).query(::toMessage).optional().orElse(null)
+    // dueBy를 주면 다음 시도 시각이 그 시각까지 지난 행만 잡는다. 후보로 읽은 뒤 다른 relay가 발행에 실패해 시각을 미룬 행은 null이다.
+    // 잠금 조회라 조건은 snapshot이 아니라 지금 값으로 본다.
+    private fun lockPending(id: String, dueBy: Instant?): OutboxMessage? {
+        val due = if (dueBy == null) "" else " and next_attempt_at <= :dueBy"
+        val query = jdbcClient.sql("select * from outbox where id = :id and published_at is null$due for update skip locked").param("id", id)
+        return (if (dueBy == null) query else query.param("dueBy", utc(dueBy))).query(::toMessage).optional().orElse(null)
+    }
 
     // 그 key의 모든 행을 넣은 순서대로 읽는다. 잠그지 않는다. 상태를 확인할 때 쓴다.
     fun findByKey(key: String): List<OutboxMessage> =

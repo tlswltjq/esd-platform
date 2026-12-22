@@ -43,13 +43,26 @@ interface PaymentJpaRepository : JpaRepository<PaymentEntity, String> {
         status: String,
     ): PaymentEntity?
 
-    // createdAt이 before 이전인 PROCESSING 결제의 id를 오래된 순으로 읽는다. 잠그지 않는다. 몇 건을 읽을지는 limit으로 준다.
-    @Query("select p.paymentId from PaymentEntity p where p.status = 'PROCESSING' and p.createdAt <= :before order by p.createdAt")
-    fun findStaleIds(@Param("before") before: Instant, limit: Limit): List<String>
+    // createdAt이 before 이전인 PROCESSING 결제를 오래된 순으로 읽는다. 잠그지 않는다. 몇 건을 읽을지는 limit으로 준다.
+    // (afterCreatedAt, afterId) 뒤의 것만 읽는다(keyset). 앞에서 읽은 후보의 다음 후보를 이어서 읽을 때 쓴다.
+    @Query(
+        """
+        select p.paymentId as paymentId, p.createdAt as createdAt from PaymentEntity p
+        where p.status = 'PROCESSING' and p.createdAt <= :before
+          and (p.createdAt > :afterCreatedAt or (p.createdAt = :afterCreatedAt and p.paymentId > :afterId))
+        order by p.createdAt, p.paymentId
+        """,
+    )
+    fun findStaleCandidates(
+        @Param("before") before: Instant,
+        @Param("afterCreatedAt") afterCreatedAt: Instant,
+        @Param("afterId") afterId: String,
+        limit: Limit,
+    ): List<StaleCandidateRow>
 
     // 그 결제가 아직 PROCESSING이면 잠그고 읽는다. 다른 트랜잭션이 잠갔으면 기다리지 않고 null이다
     // (for update skip locked. lock timeout -2가 skip locked를 뜻한다).
-    // 잠금 조회라 지금 값을 본다. findStaleIds로 읽은 뒤에 끝난 결제는 여기서 걸러진다.
+    // 잠금 조회라 지금 값을 본다. findStaleCandidates로 읽은 뒤에 끝난 결제는 여기서 걸러진다.
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @QueryHints(QueryHint(name = "jakarta.persistence.lock.timeout", value = "-2"))
     @Query("select p from PaymentEntity p where p.paymentId = :paymentId and p.status = 'PROCESSING'")
@@ -61,4 +74,10 @@ interface PaymentJpaRepository : JpaRepository<PaymentEntity, String> {
     fun findForUpdate(@Param("paymentId") paymentId: String): PaymentEntity?
 
     fun findByPaymentIdAndAccountId(paymentId: String, accountId: String): PaymentEntity?
+}
+
+// 오래된 결제의 후보. 다음 후보를 이어서 읽는 기준(만든 시각, id)이다.
+interface StaleCandidateRow {
+    val paymentId: String
+    val createdAt: Instant
 }

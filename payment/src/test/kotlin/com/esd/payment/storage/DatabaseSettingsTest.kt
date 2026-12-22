@@ -32,6 +32,7 @@ import org.springframework.transaction.support.TransactionTemplate
 @SpringBootTest
 class DatabaseSettingsTest(
     @param:Autowired private val paymentJpaRepository: PaymentJpaRepository,
+    @param:Autowired private val paymentRepository: PaymentRepository,
     @param:Autowired private val walletJpaRepository: WalletJpaRepository,
     @param:Autowired private val jdbcClient: JdbcClient,
     @param:Autowired private val transactionTemplate: TransactionTemplate,
@@ -127,7 +128,30 @@ class DatabaseSettingsTest(
         // 그 사이 끝난 결제는 후보로 읽었더라도 잠글 때 걸러진다.
         cancel(stale)
         assertNull(transactionTemplate.execute { paymentJpaRepository.findProcessingForUpdateSkipLocked(stale) })
-        assertFalse(paymentJpaRepository.findStaleIds(Instant.parse("2020-01-02T00:00:00Z"), Limit.of(10)).contains(stale))
+        assertFalse(
+            paymentJpaRepository.findStaleCandidates(Instant.parse("2020-01-02T00:00:00Z"), Instant.EPOCH, "", Limit.of(100))
+                .any { it.paymentId == stale },
+        )
+    }
+
+    @Test
+    @DisplayName("오래된 결제의 앞 후보가 모두 잠겨 있어도 그 뒤의 결제를 잡는다")
+    fun takesAStalePaymentBehindLockedCandidates() {
+        // 다른 테스트가 남긴 PROCESSING 결제가 후보에 끼지 않게 정리한다.
+        jdbcClient.sql("update payment set status = 'CANCELED' where status = 'PROCESSING'").update()
+        val base = Instant.parse("2019-01-01T00:00:00Z")
+        // 한 번에 읽는 후보(10개)보다 많이 잠근다. 만든 시각이 같은 것도 섞는다(id로 순서를 가른다).
+        val locked = (1..11).map { n -> paymentId().also { insertPayment(it, "ord_" + suffix(), "usr_" + suffix(), base.plusSeconds((n / 2).toLong())) } }
+        val free = paymentId().also { insertPayment(it, "ord_" + suffix(), "usr_" + suffix(), base.plusSeconds(60)) }
+        val before = base.plusSeconds(3600)
+
+        transactionTemplate.execute {
+            locked.forEach { assertNotNull(paymentJpaRepository.findProcessingForUpdateSkipLocked(it)) }
+
+            val other = CompletableFuture.supplyAsync { transactionTemplate.execute { paymentRepository.lockStale(before)?.id?.value } }
+            assertEquals(free, other.get(5, TimeUnit.SECONDS))
+        }
+        (locked + free).forEach { cancel(it) }
     }
 
     @Test

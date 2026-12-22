@@ -151,6 +151,57 @@ class OutboxLockingTest(
         assertNotEquals(first, transactionTemplate.execute { outboxStore.lockNextDue(later)?.id })
     }
 
+    @Test
+    @DisplayName("앞의 후보가 모두 잠겨 있어도 그 뒤의 행을 잡는다")
+    fun takesARowBehindLockedCandidates() {
+        // 한 번에 읽는 후보(10개)보다 많이 잠근다.
+        val lockedIds = (1..11).map { append("key-locked-$it") }
+        val free = append("key-free")
+        val pool = Executors.newSingleThreadExecutor()
+        try {
+            transactionTemplate.execute {
+                lockedIds.forEach { jdbcClient.sql("select id from outbox where id = :id for update").param("id", it).query(String::class.java).single() }
+
+                val other = pool.submit(Callable { transactionTemplate.execute { outboxStore.lockNextDue(later)?.id } })
+                assertEquals(free, other.get(3, TimeUnit.SECONDS))
+            }
+        } finally {
+            pool.shutdown()
+        }
+    }
+
+    @Test
+    @DisplayName("relay 여럿이 함께 돌 때, 한쪽이 발행에 실패해 미룬 행을 다른 쪽이 시각이 되기 전에 다시 잡지 않는다")
+    fun honoursBackoffSetByAnotherRelay() {
+        val ids = (1..150).map { append("key-backoff-$it") }
+        val pool = Executors.newFixedThreadPool(4)
+        try {
+            val start = CountDownLatch(1)
+            val relays = (1..4).map {
+                pool.submit(Callable {
+                    start.await()
+                    while (true) {
+                        // 발행에 실패한 것처럼 다음 시도 시각을 later보다 뒤로 미룬다. 그 뒤로는 later 기준으로 시각이 된 행이 아니다.
+                        transactionTemplate.execute {
+                            outboxStore.lockNextDue(later)?.also { outboxStore.postpone(it.id, later.plusSeconds(3600)) }?.id
+                        } ?: break
+                    }
+                })
+            }
+            start.countDown()
+            relays.forEach { it.get(60, TimeUnit.SECONDS) }
+
+            // append 때의 즉시 전달이 한 번, relay가 한 번이다. 미룬 행을 다시 잡았으면 3 이상이다.
+            val attempts = ids.associateWith { id -> outboxStore.findByKey(keyOf(id)).single().attempts }
+            assertEquals(emptyMap<String, Int>(), attempts.filterValues { it != 2 })
+        } finally {
+            pool.shutdown()
+        }
+    }
+
+    private fun keyOf(id: String): String =
+        jdbcClient.sql("select message_key from outbox where id = :id").param("id", id).query(String::class.java).single()
+
     // 업무 트랜잭션처럼 한 트랜잭션에서 넣는다. 즉시 전달이 끝날 때까지 기다린다(실패해 다음 시도 시각만 밀린다).
     private fun append(key: String): String {
         val id = transactionTemplate.execute {
