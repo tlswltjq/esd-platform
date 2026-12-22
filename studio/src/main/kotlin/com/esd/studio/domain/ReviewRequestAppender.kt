@@ -21,7 +21,7 @@ class ReviewRequestAppender(
             contentVersion = project.contentVersion,
             buildId = build.id,
             status = ReviewStatus.REQUESTED,
-            // DB(timestamptz)는 마이크로초까지 담는다. 처음 돌려주는 값과 다시 읽은 값이 같도록 미리 맞춘다.
+            // DB(datetime(6))는 마이크로초까지 담는다. 처음 돌려주는 값과 다시 읽은 값이 같도록 미리 맞춘다.
             createdAt = Instant.now(clock),
         )
         val snapshotJson = jsonMapper.writeValueAsString(ReviewSnapshot.of(project, build))

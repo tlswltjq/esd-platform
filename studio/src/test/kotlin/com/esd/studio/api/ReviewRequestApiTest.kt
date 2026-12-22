@@ -2,7 +2,7 @@ package com.esd.studio.api
 
 import com.esd.outbox.OutboxRelay
 import com.esd.outbox.OutboxStore
-import com.esd.studio.PostgresTestConfiguration
+import com.esd.studio.MySqlTestConfiguration
 import com.esd.studio.api.StudioClient.Companion.assertProblem
 import com.esd.studio.api.StudioClient.Companion.buildBody
 import com.esd.studio.api.StudioClient.Companion.field
@@ -26,7 +26,7 @@ import org.springframework.context.annotation.Import
 
 // 실제 포트에 서버를 띄우고 HTTP로 심사를 요청한다. review 자리에는 가짜 consumer(FakeReview)를 세운다.
 @Tag("db")
-@Import(PostgresTestConfiguration::class)
+@Import(MySqlTestConfiguration::class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class ReviewRequestApiTest(
     @param:LocalServerPort private val port: Int,

@@ -1,6 +1,6 @@
 package com.esd.studio.api
 
-import com.esd.studio.PostgresTestConfiguration
+import com.esd.studio.MySqlTestConfiguration
 import com.esd.studio.api.StudioClient.Companion.field
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.DisplayName
@@ -14,7 +14,7 @@ import org.springframework.test.annotation.DirtiesContext
 // relay의 주기 실행을 켠 서버를 띄운다. 다른 테스트의 전달을 가로채지 않게 이 클래스가 끝나면 컨텍스트를 닫는다.
 @Tag("db")
 @DirtiesContext
-@Import(PostgresTestConfiguration::class)
+@Import(MySqlTestConfiguration::class)
 @SpringBootTest(
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
     properties = ["esd.outbox.enabled=true", "esd.outbox.interval=200ms"],

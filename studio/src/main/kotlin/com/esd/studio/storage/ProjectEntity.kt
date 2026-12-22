@@ -36,7 +36,7 @@ class ProjectEntity(
     @Column(name = "video_url", length = 1000)
     var videoUrl: String?,
 
-    @Column(name = "content", nullable = false, columnDefinition = "text")
+    @Column(name = "content", nullable = false, columnDefinition = "mediumtext")
     var content: String,
 
     @Column(name = "price", nullable = false)
