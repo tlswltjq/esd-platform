@@ -490,6 +490,8 @@ class PaymentApiTest(
         assertProblem(payment.pay(order.orderId, buyer), 409, "PAYMENT-010")
         val a = paymentJpaRepository.findAll().single { it.orderId == order.orderId }.paymentId
         assertEquals(a, order.paymentId)
+        // A가 B보다 먼저 만들어진 것이 되게 한다. B는 자동 취소되도록 10분 전에 만든 것으로 넣는다.
+        jdbcClient.sql("update payment set created_at = created_at - interval 20 minute where id = :id").param("id", a).update()
 
         // B: 만들기만 하고 order에 닿기 전에 끊겼다. 오래 PROCESSING으로 남아 자동 취소된다.
         val b = "pay_" + UUID.randomUUID().toString().replace("-", "")
@@ -505,7 +507,8 @@ class PaymentApiTest(
         assertEquals(201, paid.statusCode(), paid.body())
         assertEquals(field(paid, "id"), order.paymentId)
         val last = FakeOrder.requestsFor(order.orderId, "payment-admission").last().body
-        assertTrue(last.contains(a) && last.contains(b), last)
+        // 최근 것부터다. 맨 앞(B)만 보는 구현이면 위에서 409로 끝난다.
+        assertTrue(last.contains("\"replaces\":[\"$b\",\"$a\"]"), last)
     }
 
     @Test

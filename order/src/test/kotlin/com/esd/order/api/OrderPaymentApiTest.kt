@@ -123,6 +123,20 @@ class OrderPaymentApiTest(
     }
 
     @Test
+    @DisplayName("replaces가 아주 많아도 주문을 잡은 결제가 그 안에 있으면 바꿔 잡는다")
+    fun replacesWithManyCanceledPayments() {
+        val placed = place("pay-replace-7")
+        val held = newPaymentId()
+        val next = newPaymentId()
+        admit(placed, held)
+
+        val replaced = admit(placed, next, replaces = (1..1500).map { newPaymentId() } + held)
+
+        assertEquals(200, replaced.statusCode(), replaced.body())
+        assertEquals(next, heldBy(placed))
+    }
+
+    @Test
     @DisplayName("replaces가 지금 주문을 잡은 결제가 아니면 바꿔 잡지 않고 409 ORDER-012다. 늦게 닿은 옛 admission도 그렇다")
     fun keepsPaymentWhenReplacesDoesNotMatch() {
         val placed = place("pay-replace-2")
