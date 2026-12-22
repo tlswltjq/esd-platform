@@ -83,7 +83,7 @@ jobs:
       matrix:
         module: ${{ fromJSON(needs.changes.outputs.modules) }}
     # sng 서버의 esd 전용 러너에서 돈다. JDK 21과 Docker는 서버에 설치된 것을 쓴다.
-    # gateway를 뺀 서비스는 DB 테스트가 PostgreSQL을 Docker 컨테이너로 띄운다.
+    # gateway를 뺀 서비스는 DB 테스트가 MySQL을 Docker 컨테이너로 띄운다.
     runs-on: [self-hosted, esd, sng]
     timeout-minutes: 20
     env:

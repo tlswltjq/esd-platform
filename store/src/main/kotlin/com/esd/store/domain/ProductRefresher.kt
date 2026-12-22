@@ -31,7 +31,7 @@ class ProductRefresher(
             // 목록과 상세 사이에 catalog에서 사라진 상품은 건너뛴다.
             val product = catalogProductReader.find(productCode) ?: continue
             // 사본이 없으면 넣고, 더 높은 버전이면 교체한다. 같거나 낮은 버전이면 그대로 둔다(그 사이 다른 회차가 반영했다).
-            // DB(timestamptz)는 마이크로초까지 담는다.
+            // DB(datetime(6))는 마이크로초까지 담는다.
             if (productRepository.upsertIfNewer(product, Instant.now(clock))) {
                 applied++
             }
