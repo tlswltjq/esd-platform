@@ -23,7 +23,8 @@ spring:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
     producer:
       properties:
-        # broker에 닿지 못할 때 발행이 기다리는 상한. 기본값은 60초다. order는 넘긴 결과를 dead letter topic에 보관할 때만 발행한다.
+        # broker에 닿지 못할 때 발행이 기다리는 상한. 기본값은 60초다. 넘으면 outbox에 남기고 relay가 다시 발행한다.
+        # 넘긴 결제 결과를 dead letter topic에 보관할 때도 이 상한을 쓴다.
         max.block.ms: 5000
     consumer:
       # 같은 group의 인스턴스끼리 partition을 나눠 읽는다. order의 인스턴스는 모두 이 group이다.
@@ -60,6 +61,14 @@ order:
     enabled: ${ORDER_EXPIRY_ENABLED:true}
     # 한 회차가 끝난 뒤 다음 회차까지의 간격. 만료 시각이 지난 주문이 EXPIRED로 바뀌기까지 최대 이만큼 걸린다.
     interval: ${ORDER_EXPIRY_INTERVAL:1m}
+
+# outbox library(libs/outbox)의 설정.
+esd:
+  outbox:
+    # false면 relay를 실행하지 않는다. outbox에는 계속 쌓이고, 결제 결과를 적용한 직후의 즉시 발행만 남는다.
+    enabled: ${ORDER_OUTBOX_ENABLED:true}
+    # 한 회차가 끝난 뒤 다음 회차까지의 간격. 즉시 발행에 실패한 것이 다시 발행되기까지 최소 이만큼 걸린다.
+    interval: ${ORDER_OUTBOX_INTERVAL:1s}
 
 server:
   port: 8096

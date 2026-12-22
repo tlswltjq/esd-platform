@@ -20,8 +20,11 @@ object Kafka {
     // order가 넘긴 결제 결과를 보관하는 dead letter topic.
     const val PAYMENT_RESULT_DLT = "payment.payment-result.dlt"
 
+    // order가 주문이 PAID가 됐다고 발행하는 topic.
+    const val ORDER_PAID = "order.order-paid"
+
     private val broker: EmbeddedKafkaBroker by lazy {
-        EmbeddedKafkaKraftBroker(1, 1, PAYMENT_RESULT, PAYMENT_RESULT_DLT).also { it.afterPropertiesSet() }
+        EmbeddedKafkaKraftBroker(1, 1, PAYMENT_RESULT, PAYMENT_RESULT_DLT, ORDER_PAID).also { it.afterPropertiesSet() }
     }
 
     val bootstrapServers: String get() = broker.brokersAsString

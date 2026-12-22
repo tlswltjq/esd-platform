@@ -67,11 +67,12 @@ class OrderRepository(
     // 잠금 조회라 지금 값을 본다. 구매자는 가리지 않는다. 호출한 쪽이 확인한다.
     fun lock(orderId: OrderId): Order? = orderJpaRepository.findForUpdate(orderId.value)?.toOrder()
 
-    // 바뀔 수 있는 값(상태, 주문을 잡은 결제)을 저장한다. lock으로 잠근 주문을 같은 트랜잭션에서 넘긴다.
+    // 바뀔 수 있는 값(상태, 주문을 잡은 결제, PAID가 된 시각)을 저장한다. lock으로 잠근 주문을 같은 트랜잭션에서 넘긴다.
     fun update(order: Order) {
         val entity = orderJpaRepository.findById(order.id.value).orElseThrow { IllegalStateException("잠근 주문이 없다") }
         entity.status = order.status.name
         entity.paymentId = order.paymentId?.value
+        entity.paidAt = order.paidAt
     }
 
     // 만료 시각이 지난 PENDING 주문을 모두 EXPIRED로 바꾼다. 바꾼 수를 돌려준다.
@@ -90,5 +91,6 @@ class OrderRepository(
         createdAt = createdAt,
         expiresAt = expiresAt,
         paymentId = paymentId?.let { PaymentId(it) },
+        paidAt = paidAt,
     )
 }
