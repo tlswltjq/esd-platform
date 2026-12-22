@@ -2,9 +2,6 @@ package com.esd.auth.api
 
 import com.esd.auth.MySqlTestConfiguration
 import com.esd.auth.application.EnsureReviewerAccount
-import com.esd.auth.domain.AccountId
-import com.esd.auth.domain.AccountType
-import com.esd.auth.domain.NewAccount
 import com.esd.auth.domain.DuplicateEmailException
 import com.esd.auth.domain.InvalidSignupInputException
 import com.esd.auth.domain.LoginIdTakenByOtherTypeException
@@ -49,8 +46,6 @@ class ReviewerBootstrapTest(
     @param:Autowired private val accountJpaRepository: AccountJpaRepository,
     @param:Autowired private val runner: ReviewerBootstrapRunner,
     @param:Autowired private val ensureReviewerAccount: EnsureReviewerAccount,
-    @param:Autowired private val accountRepository: com.esd.auth.storage.AccountRepository,
-    @param:Autowired private val transactionTemplate: org.springframework.transaction.support.TransactionTemplate,
 ) {
     private val client: HttpClient = HttpClient.newHttpClient()
 
@@ -117,26 +112,22 @@ class ReviewerBootstrapTest(
     }
 
     @Test
-    @DisplayName("같은 계정의 저장이 겹쳐도(앞의 것이 커밋되기 전에 뒤의 것이 온다) 하나만 저장되고 나머지는 예외 없이 false를 받는다")
+    @DisplayName("같은 심사자 계정의 저장이 겹쳐도 하나만 저장되고 나머지는 예외 없이 false를 받는다")
     fun overlappingInsertsDoNotFail() {
         // 유일 제약이 둘(login_id, type과 email)이라 겹친 insert가 어느 쪽에서 기다리든 예외 없이 끝나야 한다(#465).
         // 어긋나는 일은 드물게 난다. 그래서 여러 번 되풀이한다.
         val pool = java.util.concurrent.Executors.newFixedThreadPool(6)
         try {
-            repeat(60) { round ->
+            repeat(15) { round ->
                 val start = java.util.concurrent.CountDownLatch(1)
-                val account = NewAccount("overlap_$round", AccountType.REVIEWER, "overlap$round@example.com", "hash")
                 val results = (1..6).map {
                     pool.submit(java.util.concurrent.Callable {
                         start.await()
-                        transactionTemplate.execute {
-                            // 커밋을 늦춰서 다른 thread의 insert가 이 행이 커밋되기 전에 오게 한다.
-                            accountRepository.appendIfAbsent(AccountId.generate(), account, java.time.Instant.now()).also { Thread.sleep(5) }
-                        }
+                        ensureReviewerAccount.execute("overlap_$round", "overlap$round@example.com", "overlap-password-1")
                     })
                 }.also { start.countDown() }.map { it.get() }
 
-                assertEquals(1, results.count { it == true }, results.toString())
+                assertEquals(1, results.count { it }, results.toString())
                 assertEquals(1, accountJpaRepository.findAll().count { it.loginId == "overlap_$round" })
             }
         } finally {

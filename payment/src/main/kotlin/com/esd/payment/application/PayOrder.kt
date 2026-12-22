@@ -6,6 +6,7 @@ import com.esd.payment.domain.PaymentStarter
 import com.esd.payment.domain.PaymentProcessor
 import com.esd.payment.domain.PaymentRequestValidator
 import com.esd.payment.domain.PaymentRetrier
+import com.esd.payment.domain.WalletOpener
 import org.springframework.stereotype.Service
 
 // Business 레이어. 구매자가 주문을 재화로 결제한다.
@@ -23,12 +24,15 @@ import org.springframework.stereotype.Service
 @Service
 class PayOrder(
     private val paymentRequestValidator: PaymentRequestValidator,
+    private val walletOpener: WalletOpener,
     private val paymentRetrier: PaymentRetrier,
     private val paymentStarter: PaymentStarter,
     private val paymentProcessor: PaymentProcessor,
 ) {
     fun execute(accountId: AccountId, rawOrderId: String?): PayResult {
         val orderId = paymentRequestValidator.validate(rawOrderId)
+        // 차감할 잔액 행이 없으면 만들어 둔다(잔액 0). 2의 트랜잭션과 따로 커밋한다.
+        walletOpener.openIfAbsent(accountId)
         // 처리하는 사이 그 결제가 취소되면 새 결제로 1부터 다시 한다(PaymentRetrier).
         return paymentRetrier.retryWhileCanceled {
             // 1.

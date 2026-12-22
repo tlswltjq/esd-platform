@@ -43,6 +43,7 @@ class DatabaseSettingsTest(
     @param:Autowired private val paymentAppender: PaymentAppender,
     @param:Autowired private val paymentStarter: PaymentStarter,
     @param:Autowired private val walletJpaRepository: WalletJpaRepository,
+    @param:Autowired private val walletRepository: WalletRepository,
     @param:Autowired private val jdbcClient: JdbcClient,
     @param:Autowired private val transactionTemplate: TransactionTemplate,
 ) {
@@ -259,8 +260,8 @@ class DatabaseSettingsTest(
             0
         }
 
-    // 수정 쿼리는 transaction 안에서만 실행된다. main 코드에서는 Implement의 transaction이 감싼다.
-    private fun insertWallet(accountId: String): Int = transactionTemplate.execute { walletJpaRepository.insertIfAbsent(accountId, at) }!!
+    // 만들었으면 1, 이미 있으면 0이다. main 코드처럼 transaction 밖에서 부른다(WalletOpener).
+    private fun insertWallet(accountId: String): Int = if (walletRepository.appendIfAbsent(AccountId(accountId), at)) 1 else 0
 
     private fun cancel(paymentId: String) {
         jdbcClient.sql("update payment set status = 'CANCELED' where id = :id").param("id", paymentId).update()

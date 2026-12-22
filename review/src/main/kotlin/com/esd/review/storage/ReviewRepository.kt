@@ -43,21 +43,27 @@ class ReviewRepository(
         )
     }
 
-    // 그 id의 심사가 없을 때만 REQUESTED로 저장한다. 저장했으면 true, 이미 있어서 두었으면 false다.
-    // "있는지 보고 없으면 넣는다"를 DB의 한 문장으로 해서, 같은 요청이 동시에 와도 하나만 들어간다.
-    fun insertIfAbsent(reviewId: ReviewId, snapshot: ReviewSnapshot, requestedAt: Instant, receivedAt: Instant): Boolean =
-        reviewJpaRepository.insertIfAbsent(
-            id = reviewId.value,
-            projectId = snapshot.projectId,
-            productCode = snapshot.productCode,
-            ownerId = snapshot.ownerId,
-            contentVersion = snapshot.contentVersion,
-            title = snapshot.title,
-            snapshot = jsonMapper.writeValueAsString(snapshot),
-            status = ReviewStatus.REQUESTED.name,
-            requestedAt = requestedAt,
-            receivedAt = receivedAt,
-        ) == 1
+    // 새 심사를 REQUESTED로 저장한다. 그 id를 접수 기록(review_receipt)에 먼저 넣은 처리만 부른다(ReviewAppender).
+    // 그래서 같은 id의 심사는 이미 있을 수 없고, 있는지 보지 않는다.
+    fun append(reviewId: ReviewId, snapshot: ReviewSnapshot, requestedAt: Instant, receivedAt: Instant) {
+        reviewJpaRepository.save(
+            ReviewEntity(
+                reviewId = reviewId.value,
+                projectId = snapshot.projectId,
+                productCode = snapshot.productCode,
+                ownerId = snapshot.ownerId,
+                contentVersion = snapshot.contentVersion,
+                title = snapshot.title,
+                snapshot = jsonMapper.writeValueAsString(snapshot),
+                status = ReviewStatus.REQUESTED.name,
+                requestedAt = requestedAt,
+                receivedAt = receivedAt,
+                decidedBy = null,
+                decidedAt = null,
+                rejectionReason = null,
+            ),
+        )
+    }
 
     // 아직 판정하지 않은(REQUESTED) 심사에만 판정을 적는다. 적었으면 true다.
     // "판정 전인지 보고 적는다"를 DB의 한 문장으로 해서, 두 심사자가 동시에 판정해도 먼저 닿은 하나만 적힌다.
