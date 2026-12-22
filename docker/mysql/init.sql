@@ -8,6 +8,7 @@ create database catalog;
 create database store;
 create database orders;
 create database payment;
+create database license;
 
 -- 로컬 실행용 계정. 위 database에만 권한이 있다.
 create user 'esd'@'%' identified by 'esd';
@@ -18,3 +19,4 @@ grant all privileges on catalog.* to 'esd'@'%';
 grant all privileges on store.* to 'esd'@'%';
 grant all privileges on orders.* to 'esd'@'%';
 grant all privileges on payment.* to 'esd'@'%';
+grant all privileges on license.* to 'esd'@'%';
