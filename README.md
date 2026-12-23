@@ -534,7 +534,7 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
   - 받을 수 없는 메시지(읽을 수 없는 본문, 빠진 필드, JSON type이 다른 값, 규칙에 맞지 않는 값)는 error 로그를 남기고 `order.order-paid.dlt`에 보관한 뒤 넘긴다. 그 밖의 예외(DB에 닿지 못함 등)는 같은 메시지를 다시 읽는다(`api/ConsumerConfiguration`. `order`의 것과 같은 규칙이다).
 - 새 구매분은 `EntityManager.persist`로 넣는다(`LicenseRepository.append`). id를 앱이 정해서 `save`는 기존 행으로 보고 먼저 조회하기 때문이다. Entity에 `Persistable`을 두지 않는다. 다른 서비스는 [#535][issue-535]에서 바꾼다.
 - 보관함은 구매자(`MEMBER`)만 쓴다([#530][issue-530]). 다른 계정 타입과 서비스는 403이다.
-  - `GET /storage?page=&size=`는 내 `STORED` 구매분을 최근 순으로 답한다(`items`, `page`, `size`, `total`). 항목의 `registrable`은 지금 등록할 수 있는지다. 같은 게임을 이미 등록했으면 false다.
+  - `GET /storage?page=&size=`는 내 `STORED` 구매분을 최근 순으로 답한다(`items`, `page`, `size`, `total`). 항목의 `registrable`은 지금 등록할 수 있는지다. 같은 게임을 이미 등록했으면 false다. 목록, 전체 수, `registrable`은 읽기 전용 transaction 하나에서 읽어 같은 시점의 값이다.
   - `POST /storage/{licenseId}/registration`은 구매분을 `REGISTERED`로 바꾸고 그 구매분을 답한다(200). 본문은 없다. 이미 등록한 구매분이면 그대로 답한다. 없는 구매분, 남의 구매분, 형식이 틀린 id는 모두 404(`LICENSE-004`)다.
   - 같은 게임을 이미 등록했으면 409(`LICENSE-005`)이고 구매분은 보관함에 남는다. 남는 구매분을 어떻게 쓸지(선물, 환불)는 아직 정하지 않았다.
   - 등록은 구매분의 행을 잠근 뒤 상태를 본다(`PurchaseRegistrar`). 가졌는지는 먼저 조회하지 않고 유일 제약에 맡긴다. 같은 게임의 구매분 둘을 동시에 등록해도 하나만 된다.
