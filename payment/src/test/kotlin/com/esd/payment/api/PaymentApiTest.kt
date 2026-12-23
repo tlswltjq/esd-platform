@@ -177,6 +177,29 @@ class PaymentApiTest(
     }
 
     @Test
+    @DisplayName("충전한 적이 없는 계정의 결제는 409 잔액 부족이고 잔액 행을 만들지 않는다. 충전한 뒤 다시 결제하면 201이다")
+    fun paysWithoutWallet() {
+        val buyerId = newBuyer()
+        val buyer = memberToken(buyerId)
+        val order = FakeOrder.put(buyerId, 12000)
+
+        val refused = payment.pay(order.orderId, buyer)
+
+        assertProblem(refused, 409, "PAYMENT-010")
+        assertEquals(0, jdbcClient.sql("select count(*) from wallet where account_id = :id").param("id", buyerId).query(Int::class.java).single())
+        assertEquals(0, balance(buyer))
+        assertEquals("PENDING", order.status)
+        assertEquals("CANCELED", paymentJpaRepository.findAll().single { it.orderId == order.orderId }.status)
+
+        payment.charge(12000, token = buyer)
+        val paid = payment.pay(order.orderId, buyer)
+
+        assertEquals(201, paid.statusCode(), paid.body())
+        assertEquals(0, balance(buyer))
+        assertEquals("PAID", order.status)
+    }
+
+    @Test
     @DisplayName("없는 주문과 남의 주문은 404이고 차감하지 않는다")
     fun unknownOrder() {
         val buyerId = newBuyer()
