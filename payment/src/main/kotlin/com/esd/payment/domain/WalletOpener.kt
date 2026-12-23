@@ -6,6 +6,7 @@ import java.time.Instant
 import org.springframework.stereotype.Component
 
 // Implement 레이어. 계정의 잔액 행을 만든다(opener = 여는 것. 지갑을 연다).
+// 충전할 때만 쓴다. 결제는 잔액 행을 만들지 않는다(없으면 잔액 부족이다).
 // 잔액을 바꾸는 트랜잭션(WalletBalanceChanger)과 따로 커밋한다. 그래서 그 트랜잭션을 열기 전에 부른다.
 // 잔액 0인 행은 먼저 커밋돼도 뜻이 없다. 뒤의 일이 실패해도 남겨 둔다.
 @Component

@@ -16,7 +16,7 @@
 | `catalog/` | 출시된 상품의 정본 | 8094 | 6단계: `studio`의 출시 요청을 받아 상품으로 저장한다. 외부에 노출하지 않는다 |
 | `store/` | 출시된 상품의 조회 | 8095 | 7단계: `catalog`를 polling해 상품 사본을 동기화하고, 상품 목록·검색, 상세, 장르를 인증 없이 조회한다 |
 | `order/` | 구매자의 주문 | 8096 | 8단계: `catalog`에서 상품을 읽어 주문을 만들고, 구매자가 자기 주문을 조회한다 |
-| `license/` | 구매한 게임의 보관함과 보유권 | 8098 | 뼈대만 있다([#528][issue-528]). 뜨고, 내부 토큰을 확인하고, health에 답한다. 업무 경로는 아직 없다 |
+| `license/` | 구매한 게임의 보관함과 보유권 | 8098 | `order`가 알린 결제 완료를 받아 구매분을 보관함에 넣는다([#529][issue-529]). 구매자가 쓰는 경로는 아직 없다 |
 | `payment/` | 재화(캐시)와 주문 결제 | 8097 | 9단계: 구매자가 재화를 충전하고, 잔액을 조회하고, 주문을 재화로 결제한다 |
 
 `e2e/`는 서비스가 아니다. 서비스를 함께 띄워 검증하는 테스트다([서비스를 함께 띄우는 테스트](#서비스를-함께-띄우는-테스트)).
@@ -69,7 +69,7 @@ JDK 21이 없으면 Gradle이 내려받는다. `auth`, `studio`, `review`, `cata
 | `order` | `INTERNAL_TOKEN_KEYS` | 내부 토큰을 확인하는 키. 발급자를 적지 않은 항목은 `gateway`의 키다. `payment`가 결제용 내부 API를 호출할 때 쓰는 키는 `payment:`로 적는다. 없으면 뜨지 않는다 | `k7:<base64>,payment:k8:<base64>` |
 | `order` | `CATALOG_URL` | `catalog`의 주소. 없으면 뜨지 않는다 | `http://localhost:8094` |
 | `order` | `CATALOG_INTERNAL_TOKEN_KID`, `CATALOG_INTERNAL_TOKEN_KEY` | `catalog`에서 상품을 읽을 때 내부 토큰에 서명하는 키. `catalog`의 `INTERNAL_TOKEN_KEYS`에 `order:`로 적힌 짝과 같아야 한다. 없으면 뜨지 않는다 | `k6`, `<base64>` |
-| `catalog`, `order`, `payment`, `review`, `studio` | `KAFKA_BOOTSTRAP_SERVERS` | Kafka broker의 주소(기본 `localhost:9092`) | `localhost:9092` |
+| `catalog`, `license`, `order`, `payment`, `review`, `studio` | `KAFKA_BOOTSTRAP_SERVERS` | Kafka broker의 주소(기본 `localhost:9092`) | `localhost:9092` |
 | `order` | `ORDER_EXPIRY_INTERVAL`, `ORDER_EXPIRY_ENABLED` | 만료 처리 간격(기본 `1m`)과 주기 만료 처리 여부(기본 `true`) | `1m`, `true` |
 | `order` | `ORDER_OUTBOX_INTERVAL`, `ORDER_OUTBOX_ENABLED` | outbox relay의 간격(기본 `1s`)과 주기 실행 여부(기본 `true`) | `1s`, `true` |
 | `payment` | `SPRING_DATASOURCE_URL`, `..._USERNAME`, `..._PASSWORD` | `auth`와 같은 뜻. 데이터베이스는 따로 둔다 | `jdbc:mysql://localhost:3306/payment` |
@@ -401,7 +401,7 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
   - 받아들일 수 없는 결과(읽을 수 없는 본문, 규칙에 맞지 않는 입력, 없는 주문, 그 결제로 진행 중이 아닌 주문)는 error 로그를 남기고 `payment.payment-result.dlt`에 보관한 뒤 넘긴다([#464][issue-464]). `payment`에 되돌려 보내지 않는다.
   - `CANCELED`는 다르다. 그 결제가 잡고 있지 않은 주문이면 되돌릴 것이 없으므로 그대로 둔다([#463][issue-463]). 없는 주문의 `CANCELED`도 같아서 dead letter topic에 남기지 않는다([#471][issue-471]). `payment`는 admission을 받기 전에 끊긴 결제도 취소하고 알리기 때문이다. 그 결제로 이미 끝난 주문(`PAID`, `FAILED`)의 `CANCELED`만 넘긴다.
   - 그 밖의 예외(DB에 닿지 못함 등)는 같은 메시지를 다시 읽는다. 간격은 1초에서 시작해 두 배씩 늘고 30초를 넘지 않는다. 횟수 제한은 없다. 그동안 그 partition의 뒤 메시지는 기다린다(`api/ConsumerConfiguration`).
-- 주문이 `PAID`가 되면 그 사실을 Kafka에 발행한다([#527][issue-527]). topic은 `order.order-paid`, key는 주문 id다. "누가 무엇을 샀는지"를 읽는 쪽이 `order`를 다시 조회하지 않게 한다. `license`가 읽을 예정이다([#526][issue-526]).
+- 주문이 `PAID`가 되면 그 사실을 Kafka에 발행한다([#527][issue-527]). topic은 `order.order-paid`, key는 주문 id다. "누가 무엇을 샀는지"를 읽는 쪽이 `order`를 다시 조회하지 않게 한다. `license`가 읽는다([#526][issue-526], [#529][issue-529]).
   - 본문은 `orderId`, `buyerId`, `productCode`, `title`, `contentVersion`, `paidAt`이다. `title`과 `contentVersion`은 주문에 저장된 구매 시점의 값이다. `paidAt`은 `order`가 결제 결과를 적용한 시각이고 `orders.paid_at`에 저장한다.
   - 주문을 `PAID`로 바꾸는 transaction에서 table `outbox`에 한 행을 넣는다(`ApplyPaymentResult`). 커밋한 직후 한 번 발행하고, 실패하면 relay가 `ORDER_OUTBOX_INTERVAL`(기본 1초)마다 다시 발행한다. `payment`의 `PAID`가 아니라 `order`가 받아들인 `PAID`만 발행된다. 넘긴 결과는 발행하지 않는다.
   - 주문 하나에 한 행만 넣는다. 같은 `PAID` 결과를 다시 받으면 주문이 이미 `PAID`라 넣지 않는다. 발행은 at-least-once라 같은 메시지가 topic에 두 번 들어갈 수 있다. 읽는 쪽이 `orderId`에 멱등해야 한다.
@@ -473,7 +473,8 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 - PG가 없다([#387][issue-387]). 충전은 요청한 금액을 그대로 잔액에 더한다. PG가 붙으면 충전 앞에 승인이 들어간다.
 - 한 번의 충전은 1,000 이상 1,000,000 이하이고, 잔액의 상한은 10,000,000이다.
 - table은 `wallet`(계정당 잔액 한 행)과 `wallet_entry`(원장)다. 잔액이 바뀔 때마다 원장에 한 줄을 넣고, 원장은 고치거나 지우지 않는다. 원장의 한 줄에는 그때의 잔액(`balance_after`)이 남는다.
-- 충전과 결제는 먼저 잔액 행이 없으면 잔액 0으로 만들어 따로 commit한다(`WalletOpener`, [#523][issue-523]). 같은 계정의 첫 요청이 겹치면 늦은 쪽은 유일 제약 위반을 받고 넘어간다.
+- 충전은 먼저 잔액 행이 없으면 잔액 0으로 만들어 따로 commit한다(`WalletOpener`, [#523][issue-523]). 같은 계정의 첫 충전이 겹치면 늦은 쪽은 유일 제약 위반을 받고 넘어간다.
+- 결제는 잔액 행을 만들지 않는다. 잔액 행이 없는 계정(충전한 적이 없다)의 결제는 잔액 부족(`PAYMENT-010`)이다. 없는 행은 잠그지 않고 조회로 먼저 본다. 없는 행을 `select ... for update`로 잠그면 gap lock이 다른 계정의 첫 충전까지 기다리게 한다.
 - 충전의 나머지는 transaction 하나다. 잔액 행을 잠그고(`select ... for update`), 멱등 키를 확인하고, 잔액을 바꾸고, 원장에 기록한다. 잠금을 먼저 잡아서 같은 계정의 요청은 하나씩 순서대로 처리된다.
 - 멱등 키는 본문의 `requestId`다. unique는 (계정, `requestId`)다. 같은 키의 재요청은 잔액을 바꾸지 않고 저장된 충전을 응답한다. `balanceAfter`도 그때의 값이다. 대소문자만 다른 UUID는 같은 키다.
 - 응답에 계정 id는 없다. 누구의 잔액인지는 내부 토큰의 계정으로 정한다.
@@ -521,6 +522,19 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 - 오류 코드의 목록은 `payment`의 `api/ErrorCode.kt`에 있다.
 
 (근거: [#385][issue-385], [#392][issue-392], [#393][issue-393], [#401][issue-401], [#407][issue-407])
+
+## license
+
+구매한 게임의 보관함과 보유권을 맡는다([#526][issue-526]). 결제된 주문 하나가 구매분 하나다. 구매분은 보관함에 들어가고(`STORED`), 구매자가 등록하면 보유권이 된다(`REGISTERED`). 등록과 조회는 아직 없다([#530][issue-530], [#531][issue-531]).
+
+- 결제 완료는 Kafka로 받는다([#529][issue-529]). topic `order.order-paid`를 group `license`로 읽어(`OrderPaidConsumer`) 구매분을 `STORED`로 저장한다(`StorePaidOrder`). 다른 서비스를 호출하지 않는다.
+  - 구매분에는 본문의 `orderId`, `buyerId`, `productCode`, `title`, `contentVersion`을 저장한다. 구매 시점의 값이고 이후 상품이 바뀌어도 그대로다. `contentVersion`은 기록이다. 이후 버전도 같은 보유권으로 받는다. 본문의 `paidAt`은 읽지 않는다. 구매분의 시각(`acquired_at`)은 `license`가 저장한 시각이다.
+  - 주문 하나에 구매분은 하나다(유일 제약 `order_id`). 같은 메시지를 다시 받으면 그대로 끝낸다. 같은 주문 id에 다른 내용이 와도 덮어쓰지 않는다.
+  - 이미 가진 게임인지는 보지 않는다. 같은 구매자가 같은 게임을 다시 사면 구매분이 하나 더 보관함에 들어간다. `order`는 재구매를 막지 않는다.
+  - 받을 수 없는 메시지(읽을 수 없는 본문, 빠진 필드, JSON type이 다른 값, 규칙에 맞지 않는 값)는 error 로그를 남기고 `order.order-paid.dlt`에 보관한 뒤 넘긴다. 그 밖의 예외(DB에 닿지 못함 등)는 같은 메시지를 다시 읽는다(`api/ConsumerConfiguration`. `order`의 것과 같은 규칙이다).
+- 새 구매분은 `EntityManager.persist`로 넣는다(`LicenseRepository.append`). id를 앱이 정해서 `save`는 기존 행으로 보고 먼저 조회하기 때문이다. Entity에 `Persistable`을 두지 않는다. 다른 서비스는 [#535][issue-535]에서 바꾼다.
+- table `license`. 구매자는 상품 하나에 등록된 구매분을 하나만 가진다(generated column `registered`를 넣은 유일 제약). 보관함의 구매분은 여럿일 수 있다. 환불에서 쓸 정지·회수 상태와 등록 이력은 환불 단계에서 정한다.
+- 오류 코드의 목록은 `license`의 `api/ErrorCode.kt`에 있다.
 
 ## 코드 규칙
 
@@ -839,5 +853,8 @@ CI는 `e2e/`, `payment/`, `order/`, `libs/outbox/`가 바뀌면 이 테스트를
 [issue-527]: https://github.com/tlswltjq/esd-platform/issues/527
 [issue-523]: https://github.com/tlswltjq/esd-platform/issues/523
 [issue-528]: https://github.com/tlswltjq/esd-platform/issues/528
+[issue-529]: https://github.com/tlswltjq/esd-platform/issues/529
+[issue-530]: https://github.com/tlswltjq/esd-platform/issues/530
 [issue-531]: https://github.com/tlswltjq/esd-platform/issues/531
+[issue-535]: https://github.com/tlswltjq/esd-platform/issues/535
 [issues]: https://github.com/tlswltjq/esd/issues?q=is%3Aissue
