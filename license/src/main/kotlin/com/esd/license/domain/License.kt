@@ -18,7 +18,10 @@ data class License(
     val acquiredAt: Instant,
     // 구매자가 등록한 시각. 등록하기 전에는 없다.
     val registeredAt: Instant? = null,
-)
+) {
+    // 등록된 구매분. 보관함에 있던 것만 넘긴다.
+    fun registered(now: Instant): License = copy(status = LicenseStatus.REGISTERED, registeredAt = now)
+}
 
 // STORED -> REGISTERED.
 enum class LicenseStatus {

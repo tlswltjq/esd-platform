@@ -16,7 +16,7 @@
 | `catalog/` | 출시된 상품의 정본 | 8094 | 6단계: `studio`의 출시 요청을 받아 상품으로 저장한다. 외부에 노출하지 않는다 |
 | `store/` | 출시된 상품의 조회 | 8095 | 7단계: `catalog`를 polling해 상품 사본을 동기화하고, 상품 목록·검색, 상세, 장르를 인증 없이 조회한다 |
 | `order/` | 구매자의 주문 | 8096 | 8단계: `catalog`에서 상품을 읽어 주문을 만들고, 구매자가 자기 주문을 조회한다 |
-| `license/` | 구매한 게임의 보관함과 보유권 | 8098 | `order`가 알린 결제 완료를 받아 구매분을 보관함에 넣는다([#529][issue-529]). 구매자가 쓰는 경로는 아직 없다 |
+| `license/` | 구매한 게임의 보관함과 보유권 | 8098 | `order`가 알린 결제 완료를 받아 구매분을 보관함에 넣는다([#529][issue-529]). 구매자는 보관함을 보고 구매분을 등록한다([#530][issue-530]). `gateway`의 route는 아직 없다([#531][issue-531]) |
 | `payment/` | 재화(캐시)와 주문 결제 | 8097 | 9단계: 구매자가 재화를 충전하고, 잔액을 조회하고, 주문을 재화로 결제한다 |
 
 `e2e/`는 서비스가 아니다. 서비스를 함께 띄워 검증하는 테스트다([서비스를 함께 띄우는 테스트](#서비스를-함께-띄우는-테스트)).
@@ -525,7 +525,7 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
 
 ## license
 
-구매한 게임의 보관함과 보유권을 맡는다([#526][issue-526]). 결제된 주문 하나가 구매분 하나다. 구매분은 보관함에 들어가고(`STORED`), 구매자가 등록하면 보유권이 된다(`REGISTERED`). 등록과 조회는 아직 없다([#530][issue-530], [#531][issue-531]).
+구매한 게임의 보관함과 보유권을 맡는다([#526][issue-526]). 결제된 주문 하나가 구매분 하나다. 구매분은 보관함에 들어가고(`STORED`), 구매자가 등록하면 보유권이 된다(`REGISTERED`). 보유한 게임의 조회는 아직 없다([#531][issue-531]).
 
 - 결제 완료는 Kafka로 받는다([#529][issue-529]). topic `order.order-paid`를 group `license`로 읽어(`OrderPaidConsumer`) 구매분을 `STORED`로 저장한다(`StorePaidOrder`). 다른 서비스를 호출하지 않는다.
   - 구매분에는 본문의 `orderId`, `buyerId`, `productCode`, `title`, `contentVersion`을 저장한다. 구매 시점의 값이고 이후 상품이 바뀌어도 그대로다. `contentVersion`은 기록이다. 이후 버전도 같은 보유권으로 받는다. 본문의 `paidAt`은 읽지 않는다. 구매분의 시각(`acquired_at`)은 `license`가 저장한 시각이다.
@@ -533,6 +533,11 @@ curl -i localhost:8080/payments -H 'Authorization: Bearer <accessToken>' -H 'Con
   - 이미 가진 게임인지는 보지 않는다. 같은 구매자가 같은 게임을 다시 사면 구매분이 하나 더 보관함에 들어간다. `order`는 재구매를 막지 않는다.
   - 받을 수 없는 메시지(읽을 수 없는 본문, 빠진 필드, JSON type이 다른 값, 규칙에 맞지 않는 값)는 error 로그를 남기고 `order.order-paid.dlt`에 보관한 뒤 넘긴다. 그 밖의 예외(DB에 닿지 못함 등)는 같은 메시지를 다시 읽는다(`api/ConsumerConfiguration`. `order`의 것과 같은 규칙이다).
 - 새 구매분은 `EntityManager.persist`로 넣는다(`LicenseRepository.append`). id를 앱이 정해서 `save`는 기존 행으로 보고 먼저 조회하기 때문이다. Entity에 `Persistable`을 두지 않는다. 다른 서비스는 [#535][issue-535]에서 바꾼다.
+- 보관함은 구매자(`MEMBER`)만 쓴다([#530][issue-530]). 다른 계정 타입과 서비스는 403이다.
+  - `GET /storage?page=&size=`는 내 `STORED` 구매분을 최근 순으로 답한다(`items`, `page`, `size`, `total`). 항목의 `registrable`은 지금 등록할 수 있는지다. 같은 게임을 이미 등록했으면 false다. 목록, 전체 수, `registrable`은 읽기 전용 transaction 하나에서 읽어 같은 시점의 값이다.
+  - `POST /storage/{licenseId}/registration`은 구매분을 `REGISTERED`로 바꾸고 그 구매분을 답한다(200). 본문은 없다. 이미 등록한 구매분이면 그대로 답한다. 없는 구매분, 남의 구매분, 형식이 틀린 id는 모두 404(`LICENSE-004`)다.
+  - 같은 게임을 이미 등록했으면 409(`LICENSE-005`)이고 구매분은 보관함에 남는다. 남는 구매분을 어떻게 쓸지(선물, 환불)는 아직 정하지 않았다.
+  - 등록은 구매분의 행을 잠근 뒤 상태를 본다(`PurchaseRegistrar`). 가졌는지는 먼저 조회하지 않고 유일 제약에 맡긴다. 같은 게임의 구매분 둘을 동시에 등록해도 하나만 된다.
 - table `license`. 구매자는 상품 하나에 등록된 구매분을 하나만 가진다(generated column `registered`를 넣은 유일 제약). 보관함의 구매분은 여럿일 수 있다. 환불에서 쓸 정지·회수 상태와 등록 이력은 환불 단계에서 정한다.
 - 오류 코드의 목록은 `license`의 `api/ErrorCode.kt`에 있다.
 
