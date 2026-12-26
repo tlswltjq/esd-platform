@@ -1,0 +1,41 @@
+name: ADE OCI install (temporary)
+
+# 임시 workflow다. 설치가 끝나면 이 브랜치와 함께 지운다. main에 병합하지 않는다.
+# 공개 저장소라 log도 공개된다. secret의 값, 서버 주소는 출력하지 않는다.
+on:
+  push:
+    branches: [claude/project-thread-hsy6lr]
+    paths: [.github/workflows/ade-oci-install.yml]
+
+permissions: {}
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      # 값은 runner로 보내지 않고, 있는지(true/false)만 본다.
+      - name: Which secrets exist
+        run: |
+          echo "OCI_HOST=${{ secrets.OCI_HOST != '' }}"
+          echo "OCI_USER=${{ secrets.OCI_USER != '' }}"
+          echo "OCI_SSH_KEY=${{ secrets.OCI_SSH_KEY != '' }}"
+          echo "OCI_KEY=${{ secrets.OCI_KEY != '' }}"
+          echo "OCI_SSH_PRIVATE_KEY=${{ secrets.OCI_SSH_PRIVATE_KEY != '' }}"
+          echo "HOST=${{ secrets.HOST != '' }}"
+          echo "USERNAME=${{ secrets.USERNAME != '' }}"
+          echo "KEY=${{ secrets.KEY != '' }}"
+          echo "PORT=${{ secrets.PORT != '' }}"
+          echo "SSH_HOST=${{ secrets.SSH_HOST != '' }}"
+          echo "SSH_USER=${{ secrets.SSH_USER != '' }}"
+          echo "SSH_USERNAME=${{ secrets.SSH_USERNAME != '' }}"
+          echo "SSH_KEY=${{ secrets.SSH_KEY != '' }}"
+          echo "SSH_PRIVATE_KEY=${{ secrets.SSH_PRIVATE_KEY != '' }}"
+          echo "PRIVATE_KEY=${{ secrets.PRIVATE_KEY != '' }}"
+          echo "SERVER_HOST=${{ secrets.SERVER_HOST != '' }}"
+          echo "SERVER_USER=${{ secrets.SERVER_USER != '' }}"
+          echo "SERVER_SSH_KEY=${{ secrets.SERVER_SSH_KEY != '' }}"
+          echo "DEPLOY_HOST=${{ secrets.DEPLOY_HOST != '' }}"
+          echo "DEPLOY_USER=${{ secrets.DEPLOY_USER != '' }}"
+          echo "DEPLOY_KEY=${{ secrets.DEPLOY_KEY != '' }}"
+          echo "DEPLOY_SSH_KEY=${{ secrets.DEPLOY_SSH_KEY != '' }}"
