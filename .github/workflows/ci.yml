@@ -21,7 +21,7 @@ jobs:
     # - 루트 Gradle 파일(settings.gradle.kts, gradlew*, gradle/)이나 .github/workflows/가 바뀌면 전부 돈다.
     # - push와, diff를 구하지 못한 경우도 전부 돈다.
     # - 그 밖의 경로(문서 등)만 바뀌면 아무 서비스도 돌지 않는다.
-    runs-on: [self-hosted, esd, sng]
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       modules: ${{ steps.filter.outputs.modules }}
@@ -82,29 +82,41 @@ jobs:
       fail-fast: false
       matrix:
         module: ${{ fromJSON(needs.changes.outputs.modules) }}
-    # sng 서버의 esd 전용 러너에서 돈다. JDK 21과 Docker는 서버에 설치된 것을 쓴다.
+    # GitHub가 제공하는 러너에서 돈다. 공개 저장소라 밖에서 연 PR의 코드도 돌 수 있어 self-hosted 러너를 쓰지 않는다.
+    # Docker는 러너에 설치된 것을 쓴다.
     # gateway를 뺀 서비스는 DB 테스트가 MySQL을 Docker 컨테이너로 띄운다.
-    runs-on: [self-hosted, esd, sng]
+    runs-on: ubuntu-latest
     timeout-minutes: 20
-    env:
-      # 같은 서버의 다른 러너와 Gradle 설정·캐시를 공유하지 않도록 esd 전용 경로를 쓴다.
-      GRADLE_USER_HOME: /opt/actions-runner-esd/gradle-home
     defaults:
       run:
         working-directory: ${{ matrix.module }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: JDK 확인
-        run: java -version
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
       - name: 빌드와 테스트
         run: ./gradlew build --no-daemon
+      # 러너는 job이 끝나면 사라진다. 실패한 까닭을 볼 수 있게 테스트 보고서와 e2e가 남긴 서비스 로그를 올려 둔다.
+      - name: 실패한 테스트의 기록 올리기
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          # 이름에는 /를 쓸 수 없어(libs/outbox) 서비스 이름 대신 job의 번호를 붙인다.
+          name: test-logs-${{ strategy.job-index }}
+          path: |
+            ${{ matrix.module }}/build/reports/tests/
+            ${{ matrix.module }}/build/test-results/
+            ${{ matrix.module }}/build/service-logs/
+          retention-days: 7
 
   ci:
     # 항상 도는 집계 job이다. required check는 이것 하나만 건다.
     # 서비스 job이 건너뛰어져도(skipped) 통과하고, 실패하거나 취소되면 실패한다.
     needs: [changes, build]
     if: always()
-    runs-on: [self-hosted, esd, sng]
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: 결과 확인
