@@ -752,7 +752,7 @@ Kafka 발행([#422][issue-422], [#445][issue-445]):
 - 서비스의 코드를 참조하지 않는다. `payment`와 `order`의 실행 jar(`bootJar`)를 만들어 각각 프로세스로 띄우고, 운영과 같이 환경 변수로 설정한다. 두 서비스는 `application.yml`과 `db/migration`의 경로가 같아서 한 JVM에 함께 띄울 수 없다.
 - 띄우는 것: MySQL 하나(Docker 컨테이너, database는 서비스마다 하나), Kafka broker 하나(embedded), `order` 한 프로세스, `payment` 두 프로세스. `gateway`, `auth`, `catalog`는 띄우지 않는다. 내부 토큰은 테스트가 서명하고, `catalog`는 가짜 서버가 대신한다.
 - `payment`는 `order`를 proxy(`OrderProxy`)를 거쳐 호출한다. proxy가 `order`의 답을 버리거나 늦춰서 "`order`는 처리했는데 `payment`는 답을 못 받았다"를 만든다. 두 서비스의 코드는 바꾸지 않는다.
-- 고정된 시간만큼 기다리지 않는다. 제한 시간(30초) 안에서 최종 상태를 반복해 확인하고(`eventually`), 시간이 지나면 주문, 결제, outbox, 원장, topic의 내용을 함께 출력하고 실패한다. 서비스의 로그는 `e2e/build/service-logs/`에 남는다.
+- 고정된 시간만큼 기다리지 않는다. 제한 시간(30초) 안에서 최종 상태를 반복해 확인하고(`eventually`), 시간이 지나면 주문, 결제, outbox, 원장, topic의 내용을 함께 출력하고 실패한다. 서비스의 로그는 `e2e/build/service-logs/`에 남는다. CI에서 실패하면 이 로그와 테스트 보고서를 그 실행의 artifact(`test-logs-*`)로 7일 동안 둔다.
 - 확인하는 것(`PaymentOrderTest`)
   - 결제하면 결제와 주문이 모두 `PAID`가 되고, 같은 결과를 다시 받아도(메시지 재발행, 결제 재요청) 차감은 한 건이다.
   - 잔액이 부족하면 차감 없이 결제가 취소되고 주문은 `PENDING`으로 돌아와 다시 결제할 수 있다.

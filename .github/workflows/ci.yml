@@ -98,6 +98,18 @@ jobs:
           java-version: 21
       - name: 빌드와 테스트
         run: ./gradlew build --no-daemon
+      # 러너는 job이 끝나면 사라진다. 실패한 까닭을 볼 수 있게 테스트 보고서와 e2e가 남긴 서비스 로그를 올려 둔다.
+      - name: 실패한 테스트의 기록 올리기
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          # 이름에는 /를 쓸 수 없어(libs/outbox) 서비스 이름 대신 job의 번호를 붙인다.
+          name: test-logs-${{ strategy.job-index }}
+          path: |
+            ${{ matrix.module }}/build/reports/tests/
+            ${{ matrix.module }}/build/test-results/
+            ${{ matrix.module }}/build/service-logs/
+          retention-days: 7
 
   ci:
     # 항상 도는 집계 job이다. required check는 이것 하나만 건다.
